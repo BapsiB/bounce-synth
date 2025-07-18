@@ -1,0 +1,4 @@
+.DS_Store
+bounce-docs.zip
+build/
+tools/refsim/.venv/
