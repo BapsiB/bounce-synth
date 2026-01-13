@@ -1,0 +1,9 @@
+{
+  "calibration_count": 3,
+  "heldout_count": 32,
+  "heldout_manifest_sha256": "cf6084dd21cd01f8977ca39b03077be1a8e37539de55790ef2e61f1345747598",
+  "lock_version": "1",
+  "note": "Held-out scenarios readable only when BOUNCE_HELDOUT_LOCK=1 (gate runner sets this).",
+  "schema_version": "1",
+  "split_locked": true
+}
