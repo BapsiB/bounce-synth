@@ -1,135 +1,139 @@
 {
-  "description": "Full held-out corpus: 16 Tier-1 (I-003-T2-R1) + 16 Tier-2 (I-003-T3-R1).",
+  "description": "Corpus-B gate-bearing held-out: 33 HOB-* fixtures (I-003-T5).",
   "locked": true,
   "scenarios": [
     {
-      "scenario_id": "HO-flat-settle-1",
-      "sha256": "684809757ce90e326e416dd6ae801cc8bd4d47bfbe75c130a1cfe54a9daf2c2c"
+      "scenario_id": "HOB-flat-settle-1",
+      "sha256": "cffa7affd0cd804d09e37dff0f126d5417f93dd9fc1d34204d3ec178311256e7"
     },
     {
-      "scenario_id": "HO-flat-settle-2",
-      "sha256": "520105ead89a2a3f7f82953f3ad11dbb302aaf2a309e609fef5171800ddb53b9"
+      "scenario_id": "HOB-flat-settle-2",
+      "sha256": "dd3d27521aa68d6a300264d524997478f22828b89bd15c33e963e8d465e222fe"
     },
     {
-      "scenario_id": "HO-flat-settle-3",
-      "sha256": "832f8bf04f41c5bd11f603ff57730e877432f0641c9eab2307fce5fc1b8d2803"
+      "scenario_id": "HOB-flat-settle-3",
+      "sha256": "93a9d7da7c0fd338dc39de63763b9a1a3c6b4ef61cb2c7cbfb47c4e32a730028"
     },
     {
-      "scenario_id": "HO-flat-settle-4",
-      "sha256": "82f788302e4e38df9a1d8f1ce0cd7036d502030f90dee3762192579b2500b95a"
+      "scenario_id": "HOB-flat-settle-4",
+      "sha256": "4ec9b96a994850f664c171f8c343a4707d66d15bc8cfe746482a5e76898353ef"
     },
     {
-      "scenario_id": "HO-flat-periodic-1",
-      "sha256": "807a15a7cf4a7a85b6a6565fd04d90c873de1327de10f7fdc47f086c83ed5d3c"
+      "scenario_id": "HOB-flat-periodic-1",
+      "sha256": "c15f82291a7dd5c73efe4b23e59778a9db2b60ee3364a657875c67f878820dc2"
     },
     {
-      "scenario_id": "HO-flat-periodic-2",
-      "sha256": "afa4d0ead711683d08d35a88ca9c6886e9982694c01c91ccc8a47aa0e84852c1"
+      "scenario_id": "HOB-flat-periodic-2",
+      "sha256": "13cd5f0a210f9395163445548de5b473fd5e97098ead1e5cc0b905263df6b799"
     },
     {
-      "scenario_id": "HO-flat-periodic-3",
-      "sha256": "c50881d560b5cfb21092e6f1473b16f4d84c5086e96e45429997c613fdc4df4a"
+      "scenario_id": "HOB-flat-periodic-3",
+      "sha256": "7caf84983547fdaa06f88a2dabe8a7b098d27d4d93767c9a9260646035c7dce6"
     },
     {
-      "scenario_id": "HO-parabola-settle-1",
-      "sha256": "46c134e9835a72a128184cf2224802495703495702fbf8309358b373f511c425"
+      "scenario_id": "HOB-parabola-settle-1",
+      "sha256": "40482dabf047f14432b46b0c7af79653b3150d76b0644a5410f208e1be76e59b"
     },
     {
-      "scenario_id": "HO-parabola-settle-2",
-      "sha256": "83d0999d1584229aee468fb01a0922b2a65f008d03ab81fc1d3339edb9b3840f"
+      "scenario_id": "HOB-parabola-settle-2",
+      "sha256": "f3e79b94666a4f4d6a0ec9e7cdbea57c37b4d1ead2b95307c598a87150248594"
     },
     {
-      "scenario_id": "HO-parabola-settle-3",
-      "sha256": "6af2f952361301006ff411ab22907948874f74284c6cac3e786e827b0f103f95"
+      "scenario_id": "HOB-parabola-settle-3",
+      "sha256": "646a9770d3d3d97ff557c5a8045cd086f49686a215fb62f80889ea6eb7584fce"
     },
     {
-      "scenario_id": "HO-parabola-settle-4",
-      "sha256": "ffbbb8d89b5cdfee9abeb14bf39bf8ff66cdb61cde74d276584c901524b98b89"
+      "scenario_id": "HOB-parabola-settle-4",
+      "sha256": "89c872727d3c17f039fb7570440c44309ecea4ed6a0cc842bceffec19d5fc7ed"
     },
     {
-      "scenario_id": "HO-parabola-periodic-1",
-      "sha256": "66622b0d10e35542f2beb4cecc6e58b76ee0aa34077cef89fee50c22008e5afb"
+      "scenario_id": "HOB-parabola-periodic-1",
+      "sha256": "24f5213aa49a8dde83ec4cd17f3f99a8998389b590a6a42b27923701803e5415"
     },
     {
-      "scenario_id": "HO-parabola-periodic-2",
-      "sha256": "6be4bcd940fa16ecdd8a2fc13bf9716bf0e9a5908fce6c6d2e7feb96818c9ba8"
+      "scenario_id": "HOB-parabola-periodic-2",
+      "sha256": "8707f534cb9f6fcd2c48d81521d3f78f4993c731edfab3b9f43fc4e76f7cbf26"
     },
     {
-      "scenario_id": "HO-graze-parabola-1",
-      "sha256": "6dcdb20d957baf160b45ebbab3e2ba3a9a417e3329623565d8a8e0ef6267cf59"
+      "scenario_id": "HOB-graze-parabola-1",
+      "sha256": "b67e56fd09929a0a05c0d94d0f5c831b10e15df01a0587d440d24c7398df2cdd"
     },
     {
-      "scenario_id": "HO-graze-parabola-2",
-      "sha256": "e056c6f3ab3dae0e04204f414e9e0e5e222d6be09f1c0b8be8cb2b2dab2714d7"
+      "scenario_id": "HOB-graze-parabola-2",
+      "sha256": "75b71fca6d0b8f974f287c2d5deccb4a3f24f07149895429d0e8997b5153996b"
     },
     {
-      "scenario_id": "HO-graze-parabola-3",
-      "sha256": "a753f618be6aa7b5c0ffd10ed47680d5d66c15ef88e9b85e1312b227c2a7b1b5"
+      "scenario_id": "HOB-graze-parabola-3",
+      "sha256": "b505b446548030652022a789cbebbc90a919609c1ed1e0b55dcdfe833d9c8573"
     },
     {
-      "scenario_id": "HO-poly-settle-3",
-      "sha256": "cb19c861e1230cb9e9f70a2c7b3545864a8eee58d484e26b92b150ec64a040e2"
+      "scenario_id": "HOB-poly-settle-3",
+      "sha256": "ececd73c4638e11e44b3b0ba10c973e05eb5af6198a66becf404639b35560b55"
     },
     {
-      "scenario_id": "HO-poly-settle-4",
-      "sha256": "6acc07e15cb14f9082aa6c3d4f9c0a0bcc93c4ea678ea404d549d5cebaea348a"
+      "scenario_id": "HOB-poly-settle-4",
+      "sha256": "391b0d7c92e7d2feb48675fa2090014011f59dc60fefbeb042de6b3f2394b40f"
     },
     {
-      "scenario_id": "HO-poly-settle-5",
-      "sha256": "4620fc722c63520697caf8741aa7f5153e7daabb9e9dc117e14888ad30d9dbef"
+      "scenario_id": "HOB-poly-settle-5",
+      "sha256": "c353037eb3151a70ee828f2ef577d44f0bd3e60aeb6fbfdc115f62d4321885d1"
     },
     {
-      "scenario_id": "HO-poly-settle-6",
-      "sha256": "9c178e99008dab0e1a0cc8494e57a552727fce1992ea2ab01586a33bf6debf16"
+      "scenario_id": "HOB-poly-settle-6",
+      "sha256": "27d141dea52344d547206fd68cccf8c550f9cf194473fe2b2d06743417a3fd07"
     },
     {
-      "scenario_id": "HO-poly-periodic-1",
-      "sha256": "4e63abfde3228aacc7ef28a903c9be56aaa9bc346d94f1a86d5605f2218e5992"
+      "scenario_id": "HOB-poly-periodic-1",
+      "sha256": "70459c4b6a8096249eaaa29bee5ea6992d3b395a3d32d52dc13c62b1670bdb1e"
     },
     {
-      "scenario_id": "HO-poly-periodic-2",
-      "sha256": "6e7284abb4c7f5e8a0b639e424b4f4c5d61133033e922662a157b0c49248b5ef"
+      "scenario_id": "HOB-poly-periodic-2",
+      "sha256": "90e4ec8c5b532e5996d69a4689801da8466f3fe98191ec6d2cb8fee8d019907a"
     },
     {
-      "scenario_id": "HO-poly-quasichaotic-1",
-      "sha256": "52aeb8983fe42af7d5346009d400140cdd3ed5f0e1bee668b943d7fb9a4adc08"
+      "scenario_id": "HOB-poly-quasichaotic-1",
+      "sha256": "ac8bdaf5fb1780ea961f9dccce1753bfbd58505fa8dcf478ac033ba0db8cdbd5"
     },
     {
-      "scenario_id": "HO-poly-quasichaotic-2",
-      "sha256": "5250c64b4caf06bc0d50a2abd8a5a94b9b8b3bb3de80df00048816fea5408712"
+      "scenario_id": "HOB-poly-quasichaotic-2",
+      "sha256": "51ce5b7aa6bdd9ae1b6ea5b4dded8167900b1a99296f3aade4d779055fc9cfcf"
     },
     {
-      "scenario_id": "HO-poly-quasichaotic-3",
-      "sha256": "61c5ba9eb1edd53e040502b10199eac94216dcb5f9a0f9cd8943ed7ba1571ac9"
+      "scenario_id": "HOB-poly-quasichaotic-3",
+      "sha256": "8b7f01ca503fec517f4ec0e89e0b48b934f903eb0deb7c5cd44353f688cecf6c"
     },
     {
-      "scenario_id": "HO-poly-quasichaotic-4",
-      "sha256": "aa20a8f854a5b6fd8015e31a2290f96f287b22985671f0e35c49947888351a91"
+      "scenario_id": "HOB-poly-quasichaotic-4",
+      "sha256": "5d564dc38c9a20c5dc7ed9e6716759a0ba6311658e7905bb583fa2043d854310"
     },
     {
-      "scenario_id": "HO-bezier-settle-1",
-      "sha256": "b889d607f29166eec86bb5957d734ae79917af70ae96d8512113decfa89943a3"
+      "scenario_id": "HOB-bezier-settle-1",
+      "sha256": "fcf3fa3129324fdc6902f8abfc01300d9b5630ad4cba33dd74b57e71aa737845"
     },
     {
-      "scenario_id": "HO-bezier-settle-2",
-      "sha256": "b2704a1d80be02f7a2d943eed111326544d262f16f72430607571aad45484008"
+      "scenario_id": "HOB-bezier-settle-2",
+      "sha256": "c063c821777404e745ef2d89cdb7b2327a32d7fb78b9f7e3fc086d435a907257"
     },
     {
-      "scenario_id": "HO-bezier-settle-3",
-      "sha256": "812e998bd80f5d18e874fd6ce3ffd3136d8b44406b335224cd2dab80ef23a4c3"
+      "scenario_id": "HOB-bezier-settle-3",
+      "sha256": "f5a56e645c2def42dd3b2dc9ad943169ca3d48c52acf679f5db3f96e2cb5be87"
     },
     {
-      "scenario_id": "HO-bezier-periodic-1",
-      "sha256": "10ed031dad34f09865f120761e4fedc7675ff64806b63eb431bc4b2c789dfaa8"
+      "scenario_id": "HOB-bezier-periodic-1",
+      "sha256": "a27487951b48453c87d1fb21189026a303372703b33401ed6fc1e4f1d04faa21"
     },
     {
-      "scenario_id": "HO-bezier-periodic-2",
-      "sha256": "f265e2ab25f461524f4e5defcb1d46f0cc5ffd57b126a6b12e5d23938e832d27"
+      "scenario_id": "HOB-bezier-periodic-2",
+      "sha256": "c8948100500d152a9d3e4ad292c4c168af6925abea4593009d2805c9db8c48dc"
     },
     {
-      "scenario_id": "HO-poly-double-root-1",
-      "sha256": "0495033e158c8e043c0ab573bbb282a685987209f8ecd186856640686ad5e0cc"
+      "scenario_id": "HOB-poly-double-root-1",
+      "sha256": "16d95c186218f3693c6816f350825a2dd33d63731d0a74e917da3f3f1c955611"
+    },
+    {
+      "scenario_id": "HOB-parabola-D4scene-1",
+      "sha256": "f967b3552427b6b0e9e529e885957ecd0b5feee804fced51dca431198b76f88e"
     }
   ],
-  "schema_version": "1"
+  "schema_version": "1.1"
 }

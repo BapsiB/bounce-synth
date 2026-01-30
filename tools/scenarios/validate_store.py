@@ -20,6 +20,7 @@ HELDOUT_DIR = os.path.join(SCENARIOS_ROOT, "heldout")
 SPLIT_LOCK_PATH = os.path.join(SCENARIOS_ROOT, "split-lock.json")
 HELDOUT_MANIFEST_PATH = os.path.join(HELDOUT_DIR, "MANIFEST.json")
 SCHEMA_PATH = os.path.join(REPO_ROOT, "config", "scenario-fixture-schema-v1.json")
+SCHEMA_V11_PATH = os.path.join(REPO_ROOT, "config", "scenario-fixture-schema-v1.1.json")
 
 HELDOUT_LOCK_ENV = "BOUNCE_HELDOUT_LOCK"
 
@@ -34,6 +35,8 @@ REQUIRED_SCENARIO_KEYS = (
     "reference_events",
     "verification",
 )
+
+REQUIRED_SCENARIO_KEYS_V11 = REQUIRED_SCENARIO_KEYS + ("reference_termination",)
 
 
 def sha256_file(path: str) -> str:
@@ -50,11 +53,25 @@ def load_json(path: str) -> object:
 
 
 def validate_scenario_record(record: dict, path: str) -> None:
-    missing = [key for key in REQUIRED_SCENARIO_KEYS if key not in record]
-    if missing:
-        raise ValueError(f"{path}: missing required keys: {missing}")
-    if record["schema_version"] != "1":
-        raise ValueError(f"{path}: schema_version must be '1'")
+    schema_ver = record.get("schema_version")
+    if schema_ver == "1.1":
+        missing = [key for key in REQUIRED_SCENARIO_KEYS_V11 if key not in record]
+        if missing:
+            raise ValueError(f"{path}: missing required keys: {missing}")
+        term = record["reference_termination"]
+        mode = term.get("mode")
+        if mode not in ("settle", "horizon", "cap"):
+            raise ValueError(f"{path}: invalid reference_termination mode")
+        if mode in ("horizon", "cap") and not isinstance(term.get("n_events"), int):
+            raise ValueError(f"{path}: reference_termination missing n_events")
+        if mode == "settle" and "n_events" in term:
+            raise ValueError(f"{path}: settle mode must not carry n_events")
+    elif schema_ver == "1":
+        missing = [key for key in REQUIRED_SCENARIO_KEYS if key not in record]
+        if missing:
+            raise ValueError(f"{path}: missing required keys: {missing}")
+    else:
+        raise ValueError(f"{path}: schema_version must be '1' or '1.1'")
     if record["provenance_tier"] not in (1, 2):
         raise ValueError(f"{path}: invalid provenance_tier")
     curve = record["curve"]
@@ -80,6 +97,9 @@ def validate_scenario_record(record: dict, path: str) -> None:
     for key in ("method", "residual_max"):
         if key not in record["verification"]:
             raise ValueError(f"{path}: verification missing {key}")
+    if schema_ver == "1.1" and record["provenance_tier"] == 2:
+        if record["verification"].get("reference_converged") is not True:
+            raise ValueError(f"{path}: tier-2 v1.1 requires reference_converged=true")
 
 
 def list_calibration_scenarios() -> list[str]:
@@ -106,6 +126,9 @@ def validate_calibration() -> int:
     if not os.path.isfile(SCHEMA_PATH):
         raise FileNotFoundError(f"missing schema: {SCHEMA_PATH}")
     load_json(SCHEMA_PATH)
+    if not os.path.isfile(SCHEMA_V11_PATH):
+        raise FileNotFoundError(f"missing schema: {SCHEMA_V11_PATH}")
+    load_json(SCHEMA_V11_PATH)
     names = list_calibration_scenarios()
     if not names:
         raise ValueError("calibration corpus empty")
@@ -127,8 +150,8 @@ def validate_split_lock(calibration_count: int) -> int:
     lock = load_json(SPLIT_LOCK_PATH)
     if not isinstance(lock, dict):
         raise ValueError("split-lock.json must be an object")
-    if lock.get("schema_version") != "1":
-        raise ValueError("split-lock schema_version must be '1'")
+    if lock.get("schema_version") not in ("1", "1.1"):
+        raise ValueError("split-lock schema_version must be '1' or '1.1'")
     if lock.get("split_locked") is not True:
         raise ValueError("split_locked must be true")
     if lock.get("heldout_manifest_sha256") != manifest_hash:

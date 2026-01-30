@@ -1,0 +1,109 @@
+{
+  "curve": {
+    "coeffs": [
+      "0"
+    ],
+    "curve_id": "HOB-flat-settle-2-curve",
+    "domain": [
+      "0",
+      "100"
+    ],
+    "family": "polynomial"
+  },
+  "family": "FL-HO",
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": {
+        "x": "0",
+        "y": "8"
+      },
+      "radius": "0.12",
+      "restitution": "2/3",
+      "vel": {
+        "vx": "5/4",
+        "vy": "0"
+      }
+    }
+  ],
+  "physics": {
+    "gravity": "4"
+  },
+  "provenance": {
+    "generator_git_commit": "9e63fb933d0e5e991082dae792c4bb7a13ee7ae2",
+    "mpmath_version": "1.3.0",
+    "tier": 1
+  },
+  "provenance_tier": 1,
+  "reference_events": [
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "5/2",
+        "y": "0"
+      },
+      "seq": 0,
+      "t": "2",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "35/6",
+        "y": "0"
+      },
+      "seq": 1,
+      "t": "14/3",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "145/18",
+        "y": "0"
+      },
+      "seq": 2,
+      "t": "58/9",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "515/54",
+        "y": "0"
+      },
+      "seq": 3,
+      "t": "206/27",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "1705/162",
+        "y": "0"
+      },
+      "seq": 4,
+      "t": "682/81",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "5435/486",
+        "y": "0"
+      },
+      "seq": 5,
+      "t": "2174/243",
+      "tier": 1
+    }
+  ],
+  "reference_termination": {
+    "mode": "settle"
+  },
+  "scenario_id": "HOB-flat-settle-2",
+  "schema_version": "1.1",
+  "verification": {
+    "method": "refsim-cas-tier1",
+    "residual_max": "0"
+  }
+}

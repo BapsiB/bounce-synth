@@ -1,0 +1,75 @@
+{
+  "curve": {
+    "coeffs": [
+      "0",
+      "0",
+      "0",
+      "0",
+      "0",
+      "1/20"
+    ],
+    "curve_id": "HOB-poly-settle-5-curve",
+    "domain": [
+      "0",
+      "100"
+    ],
+    "family": "polynomial"
+  },
+  "family": "POLY-HO",
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": {
+        "x": "0",
+        "y": "6"
+      },
+      "radius": "0.12",
+      "restitution": "3/5",
+      "vel": {
+        "vx": "0.55",
+        "vy": "0"
+      }
+    }
+  ],
+  "physics": {
+    "gravity": "12"
+  },
+  "provenance": {
+    "generator_git_commit": "9e63fb933d0e5e991082dae792c4bb7a13ee7ae2",
+    "mpmath_version": "1.3.0",
+    "tier": 2
+  },
+  "provenance_tier": 2,
+  "reference_events": [
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "0.54988477269336241436749246271545281993446286322447",
+        "y": "0.0025137869745946957402775841019067540177500603297541"
+      },
+      "seq": 0,
+      "t": "0.9997904958061134806681681140280960362444779331354",
+      "tier": 2
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "0.68316684739317844164928128530520194536640787785732",
+        "y": "0.0074405307942281426563019514130597870409051711451585"
+      },
+      "seq": 1,
+      "t": "2.2005352620558938829751444698778145699911319587421",
+      "tier": 2
+    }
+  ],
+  "reference_termination": {
+    "mode": "settle"
+  },
+  "scenario_id": "HOB-poly-settle-5",
+  "schema_version": "1.1",
+  "verification": {
+    "method": "refsim-cas-tier2",
+    "reference_converged": true,
+    "residual_max": "0"
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "curve": {
+    "coeffs": [
+      "0"
+    ],
+    "curve_id": "HOB-flat-periodic-2-curve",
+    "domain": [
+      "0",
+      "100"
+    ],
+    "family": "polynomial"
+  },
+  "family": "FL-HO",
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": {
+        "x": "0",
+        "y": "5.0"
+      },
+      "radius": "0.12",
+      "restitution": "1",
+      "vel": {
+        "vx": "0.4",
+        "vy": "0"
+      }
+    }
+  ],
+  "physics": {
+    "gravity": "20.0"
+  },
+  "provenance": {
+    "generator_git_commit": "9e63fb933d0e5e991082dae792c4bb7a13ee7ae2",
+    "mpmath_version": "1.3.0",
+    "non_dyadicity_check": {
+      "gap": "1.9078816970716601960018776297590916e-16",
+      "nearest_double": "3.1622776601683795",
+      "pass": true,
+      "period_50_digits": "3.1622776601683793319988935444327185337195551393252",
+      "period_closed_form": "sqrt(10)"
+    },
+    "tier": 1
+  },
+  "provenance_tier": 1,
+  "reference_events": [
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "0.28284271247461900976033774484193961571393437507539",
+        "y": "0"
+      },
+      "seq": 0,
+      "t": "0.70710678118654752440084436210484903928483593768847",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "0.84852813742385702928101323452581884714180312522617",
+        "y": "0"
+      },
+      "seq": 1,
+      "t": "2.1213203435596425732025330863145471178545078130654",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "1.4142135623730950488016887242096980785696718753769",
+        "y": "0"
+      },
+      "seq": 2,
+      "t": "3.5355339059327376220042218105242451964241796884424",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": {
+        "x": "1.9798989873223330683223642138935773099975406255277",
+        "y": "0"
+      },
+      "seq": 3,
+      "t": "4.9497474683058326708059105347339432749938515638193",
+      "tier": 1
+    }
+  ],
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 200
+  },
+  "scenario_id": "HOB-flat-periodic-2",
+  "schema_version": "1.1",
+  "verification": {
+    "method": "refsim-cas-tier1",
+    "residual_max": "0"
+  }
+}
