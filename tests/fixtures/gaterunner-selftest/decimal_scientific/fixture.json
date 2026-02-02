@@ -1,7 +1,12 @@
 {
   "scenario_id": "SELFTEST-decimal-scientific",
+  "schema_version": "1.1",
   "family": "FL-HO",
   "provenance_tier": 1,
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 2
+  },
   "reference_events": [
     {
       "ball_id": 0,

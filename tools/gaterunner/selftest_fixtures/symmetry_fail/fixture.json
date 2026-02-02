@@ -1,0 +1,27 @@
+{
+  "scenario_id": "HOB-parabola-D4scene-1",
+  "schema_version": "1.1",
+  "family": "PB-HO",
+  "provenance_tier": 1,
+  "reference_termination": {
+    "mode": "settle"
+  },
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": { "x": "0.0", "y": "6.0" },
+      "vel": { "vx": "0", "vy": "0" },
+      "radius": "0.1",
+      "restitution": "3/5"
+    }
+  ],
+  "reference_events": [
+    {
+      "ball_id": 0,
+      "contact": { "x": "0.0", "y": "0.0" },
+      "seq": 0,
+      "t": "1",
+      "tier": 1
+    }
+  ]
+}

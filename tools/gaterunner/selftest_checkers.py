@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checker shape self-test for GATE-P1-R3 pre-flight D7 (L-17)."""
+"""Checker shape self-test for GATE-P1 pre-flight (L-17 v2)."""
 from __future__ import annotations
 
 import json
@@ -11,9 +11,17 @@ from typing import Any, Callable
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "gaterunner"))
 
-from check_p1a import compare_reference_agreement, read_engine_events  # noqa: E402
+from check_p1a import (  # noqa: E402
+    check_center_ball_symmetry,
+    compare_reference_agreement,
+    read_engine_events,
+)
+from ref_parse import derive_confirmatory_window  # noqa: E402
 
-FIXTURE_ROOT = os.path.join(REPO_ROOT, "tests", "fixtures", "gaterunner-selftest")
+FIXTURE_ROOTS = [
+    os.path.join(REPO_ROOT, "tools", "gaterunner", "selftest_fixtures"),
+    os.path.join(REPO_ROOT, "tests", "fixtures", "gaterunner-selftest"),
+]
 
 
 @dataclass
@@ -22,6 +30,8 @@ class VectorSpec:
     expect_pass: bool
     expected_fail: bool = False
     zero_event: bool = False
+    symmetry: bool = False
+    window_assert: int | None = None
 
 
 VECTORS: list[VectorSpec] = [
@@ -31,34 +41,54 @@ VECTORS: list[VectorSpec] = [
     VectorSpec("within_tolerance", expect_pass=True),
     VectorSpec("over_tolerance", expect_pass=False, expected_fail=True),
     VectorSpec("rational_hexfloat_mixed", expect_pass=True),
+    VectorSpec("short_stream_fail", expect_pass=False, expected_fail=True, window_assert=3),
+    VectorSpec("symmetry_fail", expect_pass=False, expected_fail=True, symmetry=True),
+    VectorSpec("termination_settle", expect_pass=True, window_assert=2),
+    VectorSpec("termination_horizon", expect_pass=True, window_assert=2),
+    VectorSpec("termination_cap", expect_pass=True, window_assert=12),
 ]
 
 
-def load_vector(name: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    vector_dir = os.path.join(FIXTURE_ROOT, name)
+def resolve_vector_dir(name: str) -> str:
+    for root in FIXTURE_ROOTS:
+        candidate = os.path.join(root, name)
+        if os.path.isdir(candidate):
+            return candidate
+    raise FileNotFoundError(f"selftest vector not found: {name}")
+
+
+def load_vector(name: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    vector_dir = resolve_vector_dir(name)
     fixture_path = os.path.join(vector_dir, "fixture.json")
     events_path = os.path.join(vector_dir, "events.jsonl")
     with open(fixture_path, encoding="utf-8") as handle:
         fixture = json.load(handle)
     refs = fixture.get("reference_events", [])
     eng = read_engine_events(events_path)
-    return refs, eng
+    return fixture, refs, eng
 
 
 def run_vector(spec: VectorSpec) -> tuple[str, str, str]:
-    refs, eng = load_vector(spec.name)
+    fixture, refs, eng = load_vector(spec.name)
+    scenario_id = fixture.get("scenario_id", spec.name)
+
     if spec.zero_event:
         passed = len(refs) == 0 and len(eng) == 0
         detail = "count-only empty reference and engine"
+    elif spec.symmetry:
+        window = derive_confirmatory_window(fixture, scenario_id)
+        sym_ok, sym_note = check_center_ball_symmetry(scenario_id, fixture, refs, eng, window)
+        passed = sym_ok
+        detail = sym_note or f"window={window}"
     else:
-        passed, worst_dt, worst_ds = compare_reference_agreement(refs, eng, window=len(refs) or None)
-        detail = f"worst_|dt|={worst_dt:.6e} worst_|ds|={worst_ds:.6e}"
+        window = derive_confirmatory_window(fixture, scenario_id)
+        if spec.window_assert is not None and window != spec.window_assert:
+            return spec.name, "FAIL", f"window={window} expected {spec.window_assert}"
+        passed, worst_dt, worst_ds = compare_reference_agreement(refs, eng, window)
+        detail = f"window={window} worst_|dt|={worst_dt:.6e} worst_|ds|={worst_ds:.6e}"
 
     if spec.expected_fail:
-        if not passed:
-            status = "expected-fail ok"
-        else:
-            status = "FAIL"
+        status = "expected-fail ok" if not passed else "FAIL"
     elif passed == spec.expect_pass:
         status = "PASS"
     else:

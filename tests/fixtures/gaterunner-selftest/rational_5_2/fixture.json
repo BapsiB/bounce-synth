@@ -1,7 +1,12 @@
 {
   "scenario_id": "SELFTEST-rational-5-2",
+  "schema_version": "1.1",
   "family": "FL-HO",
   "provenance_tier": 1,
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 1
+  },
   "reference_events": [
     {
       "ball_id": 0,

@@ -1,6 +1,10 @@
 {
   "scenario_id": "SELFTEST-zero-event",
+  "schema_version": "1.1",
   "family": "PB-HO",
   "provenance_tier": 1,
+  "reference_termination": {
+    "mode": "settle"
+  },
   "reference_events": []
 }

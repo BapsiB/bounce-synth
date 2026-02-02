@@ -20,6 +20,10 @@ from ref_parse import (  # noqa: E402
     TOL_S as EXACT_TOL_S,
     TOL_T as EXACT_TOL_T,
     compare_event_deltas,
+    derive_confirmatory_window,
+    engine_event_fraction,
+    is_quasi_cap_fixture,
+    parse_reference_number,
 )
 
 HELDOUT_DIR = os.path.join(REPO_ROOT, "data", "scenarios", "heldout")
@@ -27,12 +31,13 @@ EVENTS_DIR = os.path.join(REPO_ROOT, "tools", "gaterunner", "events")
 MANIFESTS_DIR = os.path.join(REPO_ROOT, "tools", "gaterunner", "manifests")
 QUASI_WINDOW = 12
 EXPLORATORY_END = 25
+D4_SCENE_SCENARIO = "HOB-parabola-D4scene-1"
 
 QUASI_IDS = {
-    "HO-poly-quasichaotic-1",
-    "HO-poly-quasichaotic-2",
-    "HO-poly-quasichaotic-3",
-    "HO-poly-quasichaotic-4",
+    "HOB-poly-quasichaotic-1",
+    "HOB-poly-quasichaotic-2",
+    "HOB-poly-quasichaotic-3",
+    "HOB-poly-quasichaotic-4",
 }
 
 
@@ -68,24 +73,22 @@ def parse_family_regime(scenario_id: str, fixture: dict[str, Any]) -> tuple[str,
     else:
         regime = "other"
     family = fixture.get("family", "unknown")
-    if scenario_id.startswith("HO-flat"):
+    if scenario_id.startswith(("HO-flat", "HOB-flat")):
         curve_family = "flat"
-    elif scenario_id.startswith("HO-parabola") or scenario_id.startswith("HO-graze-parabola"):
+    elif scenario_id.startswith(("HO-parabola", "HOB-parabola", "HO-graze-parabola", "HOB-graze-parabola")):
         curve_family = "parabola"
-    elif scenario_id.startswith("HO-poly"):
+    elif scenario_id.startswith(("HO-poly", "HOB-poly")):
         curve_family = "deg3-6"
-    elif scenario_id.startswith("HO-bezier"):
+    elif scenario_id.startswith(("HO-bezier", "HOB-bezier")):
         curve_family = "bezier"
     else:
         curve_family = family
     return curve_family, regime
 
 
-def confirmatory_window(scenario_id: str, ref_len: int, eng_len: int) -> int:
-    base = min(200, ref_len if ref_len else eng_len, eng_len)
-    if scenario_id in QUASI_IDS:
-        return min(QUASI_WINDOW, base, ref_len, eng_len)
-    return min(200, ref_len if ref_len else eng_len, eng_len)
+def confirmatory_window(fixture: dict[str, Any], scenario_id: str) -> int:
+    """Registered confirmatory window W — never shrinks to engine length."""
+    return derive_confirmatory_window(fixture, scenario_id)
 
 
 def parse_event_line(line: str) -> dict[str, Any]:
@@ -109,14 +112,15 @@ def read_engine_events(path: str) -> list[dict[str, Any]]:
 def compare_reference_agreement(
     refs: list[dict[str, Any]],
     eng: list[dict[str, Any]],
-    window: int | None = None,
+    window: int,
 ) -> tuple[bool, float, float]:
-    """Compare reference events to engine events using exact rational tolerances."""
+    """Compare reference events to engine events using exact rational tolerances.
+
+    Pairing is by positional index i in range(window). ball_id/seq mismatches at any
+    index fail primary; value comparison still runs for diagnostics.
+  """
     if len(refs) == 0 and len(eng) == 0:
         return True, 0.0, 0.0
-
-    if window is None:
-        window = min(200, len(refs) if refs else len(eng), len(eng))
 
     worst_dt = Fraction(0)
     worst_ds = Fraction(0)
@@ -139,6 +143,80 @@ def compare_reference_agreement(
     return ok, float(worst_dt), float(worst_ds)
 
 
+def engine_contact_x(event: dict[str, Any]) -> Fraction:
+    contact = event.get("contact", {})
+    if "x" in contact:
+        return parse_reference_number(str(contact["x"]))
+    return engine_event_fraction(event, "s", "s_hex")
+
+
+def engine_post_vx(event: dict[str, Any]) -> Fraction | None:
+    if "vx_hex" in event:
+        value = float.fromhex(str(event["vx_hex"]))
+        return Fraction(*value.as_integer_ratio())
+    if "vx" in event:
+        value = float(event["vx"])
+        return Fraction(*value.as_integer_ratio())
+    return None
+
+
+def center_ball_id(fixture: dict[str, Any]) -> int | None:
+    for ball in fixture.get("initial_state", []):
+        x = parse_reference_number(str(ball["pos"]["x"]))
+        vx = parse_reference_number(str(ball["vel"]["vx"]))
+        if x == 0 and vx == 0:
+            return int(ball["ball_id"])
+    return None
+
+
+def check_center_ball_symmetry(
+    scenario_id: str,
+    fixture: dict[str, Any],
+    refs: list[dict[str, Any]],
+    eng: list[dict[str, Any]],
+    window: int,
+) -> tuple[bool, str]:
+    if scenario_id != D4_SCENE_SCENARIO:
+        return True, ""
+
+    center = center_ball_id(fixture)
+    if center is None:
+        return False, "no center ball with x=0 and vx=0 in initial_state"
+
+    ref_window = refs[:window]
+    center_ref_seqs = {
+        int(ref["seq"])
+        for ref in ref_window
+        if int(ref["ball_id"]) == center
+    }
+    if not center_ref_seqs:
+        return True, ""
+
+    eng_by_seq = {
+        int(ev.get("seq", -1)): ev
+        for ev in eng
+        if int(ev.get("ball_id", -1)) == center
+    }
+
+    for seq in sorted(center_ref_seqs):
+        ev = eng_by_seq.get(seq)
+        if ev is None:
+            return False, f"center ball seq={seq} missing in engine stream"
+        contact_x = engine_contact_x(ev)
+        if contact_x != 0:
+            return False, f"center ball seq={seq} contact.x={contact_x} != 0"
+        vx = engine_post_vx(ev)
+        if vx is not None:
+            if vx != 0:
+                return False, f"center ball seq={seq} vx={vx} != 0"
+        else:
+            normal_x = engine_event_fraction(ev, "normal_x", "normal_x_hex")
+            if normal_x != 0:
+                return False, f"center ball seq={seq} normal_x={normal_x} != 0 (vx proxy)"
+
+    return True, ""
+
+
 def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] | None]:
     fixture_path = os.path.join(HELDOUT_DIR, scenario_id + ".json")
     event_path = os.path.join(EVENTS_DIR, "P1-A", scenario_id + ".jsonl")
@@ -148,7 +226,7 @@ def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] |
     refs = fixture.get("reference_events", [])
     eng = read_engine_events(event_path) if os.path.isfile(event_path) else []
 
-    if scenario_id == "HO-graze-parabola-1":
+    if scenario_id in ("HO-graze-parabola-1", "HOB-graze-parabola-1"):
         ok = len(refs) == 0 and len(eng) == 0
         return (
             ScenarioResult(
@@ -158,11 +236,15 @@ def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] |
             None,
         )
 
-    window = confirmatory_window(scenario_id, len(refs), len(eng))
+    window = confirmatory_window(fixture, scenario_id)
     ok, worst_dt, worst_ds = compare_reference_agreement(refs, eng, window)
+    sym_ok, sym_note = check_center_ball_symmetry(scenario_id, fixture, refs, eng, window)
+    if not sym_ok:
+        ok = False
+    notes = sym_note
 
     exploratory = None
-    if scenario_id in QUASI_IDS:
+    if is_quasi_cap_fixture(fixture, scenario_id) or scenario_id in QUASI_IDS:
         exploratory = {"scenario_id": scenario_id, "rows": []}
         for i in range(QUASI_WINDOW, min(EXPLORATORY_END, len(refs), len(eng))):
             ref = refs[i]
@@ -179,7 +261,7 @@ def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] |
     return (
         ScenarioResult(
             scenario_id, family, regime, tier, window, len(refs), len(eng),
-            worst_dt, worst_ds, ok,
+            worst_dt, worst_ds, ok, notes,
         ),
         exploratory,
     )
