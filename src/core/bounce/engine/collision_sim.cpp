@@ -81,6 +81,8 @@ BallSimResult simulate_ball_collisions(const curve::CompiledPolynomial& curve_y,
     }
     const double t_abs = abs_time + step.t;
     const auto n = curve::normal(curve_y, step.x);
+    const ReflectedVelocity reflected =
+        reflect_velocity(curve_y, step.x, init.vx, vy_contact, restitution);
     events::CollisionEvent event{};
     event.t = t_abs;
     event.ball_id = ball_id;
@@ -88,12 +90,11 @@ BallSimResult simulate_ball_collisions(const curve::CompiledPolynomial& curve_y,
     event.impact_speed = step.impact_speed;
     event.normal_x = n.nx;
     event.normal_y = n.ny;
+    event.vx = reflected.vx;
     event.seq = out.count;
     event.schema_version = 1;
     out.events[static_cast<std::size_t>(out.count)] = event;
     ++out.count;
-    const ReflectedVelocity reflected =
-        reflect_velocity(curve_y, step.x, init.vx, vy_contact, restitution);
     if (reflected.normal_speed_out < kVSettle) {
       out.settled = true;
       break;
@@ -167,6 +168,8 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
       continue;
     }
     const auto n = curve::normal(curve_y, chosen_step.x);
+    const ReflectedVelocity reflected = reflect_velocity(curve_y, chosen_step.x, ball.init.vx,
+                                                         vy_contact, ball.restitution);
     events::CollisionEvent event{};
     event.t = chosen_t_abs;
     event.ball_id = ball.ball_id;
@@ -174,6 +177,7 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
     event.impact_speed = chosen_step.impact_speed;
     event.normal_x = n.nx;
     event.normal_y = n.ny;
+    event.vx = reflected.vx;
     event.seq = out.count;
     event.schema_version = 1;
     if (sink != nullptr && sink->on_event != nullptr) {
@@ -183,8 +187,6 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
     }
     out.events.push_back(event);
     ++out.count;
-    const ReflectedVelocity reflected = reflect_velocity(curve_y, chosen_step.x, ball.init.vx,
-                                                         vy_contact, ball.restitution);
     if (reflected.normal_speed_out < kVSettle) {
       ball.settled = true;
     } else {
@@ -287,6 +289,8 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
       continue;
     }
     const auto n = curve::normal(segment, chosen_step.segment_s);
+    const ReflectedVelocity reflected = reflect_velocity_bezier(
+        segment, chosen_step.segment_s, ball.init.vx, vy_contact, ball.restitution);
     events::CollisionEvent event{};
     event.t = chosen_t_abs;
     event.ball_id = ball.ball_id;
@@ -294,6 +298,7 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
     event.impact_speed = chosen_step.impact_speed;
     event.normal_x = n.nx;
     event.normal_y = n.ny;
+    event.vx = reflected.vx;
     event.seq = out.count;
     event.schema_version = 1;
     if (sink != nullptr && sink->on_event != nullptr) {
@@ -303,8 +308,6 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
     }
     out.events.push_back(event);
     ++out.count;
-    const ReflectedVelocity reflected = reflect_velocity_bezier(
-        segment, chosen_step.segment_s, ball.init.vx, vy_contact, ball.restitution);
     if (reflected.normal_speed_out < kVSettle) {
       ball.settled = true;
     } else {

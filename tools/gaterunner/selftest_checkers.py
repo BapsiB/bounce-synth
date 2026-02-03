@@ -43,6 +43,7 @@ VECTORS: list[VectorSpec] = [
     VectorSpec("rational_hexfloat_mixed", expect_pass=True),
     VectorSpec("short_stream_fail", expect_pass=False, expected_fail=True, window_assert=3),
     VectorSpec("symmetry_fail", expect_pass=False, expected_fail=True, symmetry=True),
+    VectorSpec("symmetry_missing_vx", expect_pass=False, expected_fail=True, symmetry=True),
     VectorSpec("termination_settle", expect_pass=True, window_assert=2),
     VectorSpec("termination_horizon", expect_pass=True, window_assert=2),
     VectorSpec("termination_cap", expect_pass=True, window_assert=12),

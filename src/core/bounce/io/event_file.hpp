@@ -3,7 +3,7 @@
 // Canonical bounce-events-v1 JSONL serialization (PROJECT §6 CollisionEvent).
 // Fixed per-event key order (hexfloat authoritative for all floating-point fields):
 //   t_hex, t, ball_id, s_hex, s, impact_speed_hex, impact_speed,
-//   normal_x_hex, normal_x, normal_y_hex, normal_y, seq, schema_version
+//   normal_x_hex, normal_x, normal_y_hex, normal_y, vx_hex, vx, seq, schema_version
 #pragma once
 
 #include "bounce/engine/collision_sim.hpp"

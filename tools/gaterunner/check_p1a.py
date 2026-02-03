@@ -206,13 +206,10 @@ def check_center_ball_symmetry(
         if contact_x != 0:
             return False, f"center ball seq={seq} contact.x={contact_x} != 0"
         vx = engine_post_vx(ev)
-        if vx is not None:
-            if vx != 0:
-                return False, f"center ball seq={seq} vx={vx} != 0"
-        else:
-            normal_x = engine_event_fraction(ev, "normal_x", "normal_x_hex")
-            if normal_x != 0:
-                return False, f"center ball seq={seq} normal_x={normal_x} != 0 (vx proxy)"
+        if vx is None:
+            return False, f"center ball seq={seq} missing vx/vx_hex (required for v1.5)"
+        if vx != 0:
+            return False, f"center ball seq={seq} vx={vx} != 0"
 
     return True, ""
 

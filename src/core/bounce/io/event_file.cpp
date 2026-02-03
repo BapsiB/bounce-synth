@@ -92,12 +92,14 @@ std::string event_line(const events::CollisionEvent& event) {
   return std::format(
       "{{\"t_hex\":\"{}\",\"t\":{},\"ball_id\":{},\"s_hex\":\"{}\",\"s\":{},"
       "\"impact_speed_hex\":\"{}\",\"impact_speed\":{},\"normal_x_hex\":\"{}\",\"normal_x\":{},"
-      "\"normal_y_hex\":\"{}\",\"normal_y\":{},\"seq\":{},\"schema_version\":{}}}",
+      "\"normal_y_hex\":\"{}\",\"normal_y\":{},\"vx_hex\":\"{}\",\"vx\":{},\"seq\":{},"
+      "\"schema_version\":{}}}",
       format_hexfloat(event.t), format_decimal(event.t), event.ball_id, format_hexfloat(event.s),
       format_decimal(event.s), format_hexfloat(event.impact_speed),
       format_decimal(event.impact_speed), format_hexfloat(event.normal_x),
       format_decimal(event.normal_x), format_hexfloat(event.normal_y),
-      format_decimal(event.normal_y), event.seq, event.schema_version);
+      format_decimal(event.normal_y), format_hexfloat(event.vx), format_decimal(event.vx),
+      event.seq, event.schema_version);
 }
 
 bool parse_event_line(std::string_view line, events::CollisionEvent& event) {
@@ -118,6 +120,13 @@ bool parse_event_line(std::string_view line, events::CollisionEvent& event) {
   if (!extract_string_field(line, "normal_y_hex", hex) || !parse_hex_double(hex, event.normal_y)) {
     return false;
   }
+  if (extract_string_field(line, "vx_hex", hex)) {
+    if (!parse_hex_double(hex, event.vx)) {
+      return false;
+    }
+  } else {
+    event.vx = 0.0;
+  }
   if (!extract_int_field(line, "ball_id", event.ball_id) || !extract_int_field(line, "seq", event.seq) ||
       !extract_int_field(line, "schema_version", event.schema_version)) {
     return false;
@@ -129,7 +138,7 @@ bool parse_event_line(std::string_view line, events::CollisionEvent& event) {
 
 bool events_equal(const events::CollisionEvent& a, const events::CollisionEvent& b) {
   return a.t == b.t && a.ball_id == b.ball_id && a.s == b.s && a.impact_speed == b.impact_speed &&
-         a.normal_x == b.normal_x && a.normal_y == b.normal_y && a.seq == b.seq &&
+         a.normal_x == b.normal_x && a.normal_y == b.normal_y && a.vx == b.vx && a.seq == b.seq &&
          a.schema_version == b.schema_version;
 }
 

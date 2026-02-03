@@ -11,6 +11,7 @@ struct CollisionEvent {
   double impact_speed = 0.0;
   double normal_x = 0.0;
   double normal_y = 0.0;
+  double vx = 0.0;
   int seq = 0;
   int schema_version = 1;
 };
