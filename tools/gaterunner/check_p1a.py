@@ -423,6 +423,21 @@ def print_report(manifest_path: str) -> int:
     t1_pass = all(r.pass_primary for r in t1_results)
     print(f"  scenarios={len(t1_results)} verdict={'PASS' if t1_pass else 'FAIL'}")
 
+    d4_row = next((r for r in results if r.scenario_id == D4_SCENE_SCENARIO), None)
+    if d4_row is not None:
+        fixture = load_json(os.path.join(HELDOUT_DIR, D4_SCENE_SCENARIO + ".json"))
+        refs = fixture.get("reference_events", [])
+        eng = read_engine_events(os.path.join(EVENTS_DIR, "P1-A", D4_SCENE_SCENARIO + ".jsonl"))
+        window = confirmatory_window(fixture, D4_SCENE_SCENARIO)
+        sym_ok, sym_note = check_center_ball_symmetry(
+            D4_SCENE_SCENARIO, fixture, refs, eng, window
+        )
+        print(
+            f"\nD4-scene symmetry ({D4_SCENE_SCENARIO}): "
+            f"{'PASS' if sym_ok else 'FAIL'}"
+            + (f" — {sym_note}" if sym_note else "")
+        )
+
     worst_dt = max((r.worst_dt for r in results), default=0.0)
     worst_ds = max((r.worst_ds for r in results), default=0.0)
     print(f"\nP1-A CORPUS VERDICT: {'PASS' if corpus_pass else 'FAIL'}")
