@@ -111,8 +111,8 @@ def validate_split_lock() -> tuple[int, int]:
         raise FileNotFoundError(f"missing heldout manifest: {HELDOUT_MANIFEST_PATH}")
     manifest_hash = sha256_file(HELDOUT_MANIFEST_PATH)
     lock = load_json(SPLIT_LOCK_PATH)
-    if lock.get("schema_version") != "1":
-        raise ValueError("split-lock schema_version must be '1'")
+    if lock.get("schema_version") not in ("1", "1.1"):
+        raise ValueError("split-lock schema_version must be '1' or '1.1'")
     if lock.get("split_locked") is not True:
         raise ValueError("split_locked must be true")
     if lock.get("heldout_manifest_sha256") != manifest_hash:
