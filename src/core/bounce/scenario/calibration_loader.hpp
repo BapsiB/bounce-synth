@@ -11,7 +11,7 @@
 namespace bounce::core::scenario {
 
 constexpr int kMaxScenarioCoeffs = 9;
-constexpr int kMaxScenarioBalls = 4;
+constexpr int kMaxScenarioBalls = 5;
 constexpr int kMaxScenarioRefEvents = 64;
 constexpr int kMaxBezierSegments = 16;
 

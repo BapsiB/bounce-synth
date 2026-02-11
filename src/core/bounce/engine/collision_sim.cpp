@@ -57,7 +57,7 @@ BallSimResult simulate_ball_collisions(const curve::CompiledPolynomial& curve_y,
                                        BallisticInit init, double restitution, double x_max,
                                        int max_events, int ball_id) {
   BallSimResult out{};
-  if (max_events <= 0 || init.vx == 0.0) {
+  if (max_events <= 0) {
     return out;
   }
   double abs_time = 0.0;
@@ -125,7 +125,7 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
     active[static_cast<std::size_t>(i)].restitution = balls[i].restitution;
     active[static_cast<std::size_t>(i)].x_min = balls[i].init.x0;
     active[static_cast<std::size_t>(i)].abs_time = 0.0;
-    active[static_cast<std::size_t>(i)].settled = balls[i].init.vx == 0.0;
+    active[static_cast<std::size_t>(i)].settled = false;
   }
   for (int emitted = 0; emitted < max_events;) {
     int chosen = -1;
@@ -134,7 +134,7 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
     bool have_candidate = false;
     for (int i = 0; i < ball_count; ++i) {
       auto& ball = active[static_cast<std::size_t>(i)];
-      if (ball.settled || ball.init.vx == 0.0) {
+      if (ball.settled) {
         continue;
       }
       if (ball.init.y0 <= 1e-15 && ball.init.vy < 0.0) {
@@ -241,7 +241,7 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
     active[static_cast<std::size_t>(i)].restitution = balls[i].restitution;
     active[static_cast<std::size_t>(i)].x_min = balls[i].init.x0;
     active[static_cast<std::size_t>(i)].abs_time = 0.0;
-    active[static_cast<std::size_t>(i)].settled = balls[i].init.vx == 0.0;
+    active[static_cast<std::size_t>(i)].settled = false;
   }
   const double domain_min = curve.segments.empty() ? 0.0 : curve.segments.front().control[0].x;
   for (int emitted = 0; emitted < max_events;) {
@@ -251,7 +251,7 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
     bool have_candidate = false;
     for (int i = 0; i < ball_count; ++i) {
       auto& ball = active[static_cast<std::size_t>(i)];
-      if (ball.settled || ball.init.vx == 0.0) {
+      if (ball.settled) {
         continue;
       }
       if (ball.init.y0 <= 1e-15 && ball.init.vy < 0.0) {

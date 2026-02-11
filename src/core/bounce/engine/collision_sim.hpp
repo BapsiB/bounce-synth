@@ -15,7 +15,7 @@ namespace bounce::core::engine {
 constexpr double kVSettle = 1e-9;
 constexpr std::size_t kMaxSimEvents = 256;
 constexpr int kMaxOfflineEvents = 1'000'000;
-constexpr int kMaxBalls = 4;
+constexpr int kMaxBalls = 5;
 
 struct EventEmitSink {
   void* user_data = nullptr;

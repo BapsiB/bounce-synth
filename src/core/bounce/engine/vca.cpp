@@ -139,8 +139,13 @@ bool has_root_in_interval(const CompiledPolynomial& q, double lo, double hi) {
   if (fa * fb > 0.0) {
     return false;
   }
-  while (b - a > 1e-15) {
+  // Adjacent-float guard: when mid rounds to an endpoint, b-a can stay > 1e-15 forever
+  // (observed hang on HOB-flat-periodic-* after ~42 events).
+  while (true) {
     const double mid = 0.5 * (a + b);
+    if (!(mid > a && mid < b)) {
+      return true;
+    }
     const double fm = eval(q, mid);
     if (fm == 0.0) {
       return true;
@@ -153,7 +158,6 @@ bool has_root_in_interval(const CompiledPolynomial& q, double lo, double hi) {
       fa = fm;
     }
   }
-  return true;
 }
 
 } // namespace
@@ -288,6 +292,9 @@ double vca_refine_root_x(const CompiledPolynomial& q, double lo, double hi) {
   double fb = eval(q, b);
   while (b - a > target) {
     const double m = 0.5 * (a + b);
+    if (!(m > a && m < b)) {
+      break;
+    }
     const double fm = eval(q, m);
     if (fm == 0.0) {
       a = b = m;
@@ -412,9 +419,6 @@ CompiledPolynomial collision_difference_t(const CompiledPolynomial& curve_y,
 BallCollisionStep step_ball_next_collision_time(const CompiledPolynomial& curve_y,
                                                 const BallisticInit& init, double x_max) {
   BallCollisionStep out{};
-  if (init.vx == 0.0) {
-    return out;
-  }
   CompiledPolynomial diff = collision_difference_t(curve_y, init);
   const double t_depart = std::nextafter(0.0, std::numeric_limits<double>::infinity());
   double t_lo = 0.0;
@@ -444,6 +448,32 @@ BallCollisionStep step_ball_next_collision_time(const CompiledPolynomial& curve_
       scan_window = std::min(scan_window * 2.0, kTimeHorizonMax - t_lo);
     }
     if (!bracket.found) {
+      return out;
+    }
+    if (init.vx == 0.0) {
+      // Pure vertical arcs: no P(x); refine collision time directly at fixed x0.
+      out.found = true;
+      out.t = vca_refine_root_x(diff, bracket.lo, bracket.hi);
+      out.x = init.x0;
+      if (out.t <= t_lo) {
+        if (eval(diff, out.t) == 0.0) {
+          diff = deflate_linear_root(diff, out.t);
+          t_lo = std::nextafter(out.t, std::numeric_limits<double>::infinity());
+          out = BallCollisionStep{};
+          continue;
+        }
+        return out;
+      }
+      if (out.x > x_max + 1e-12 || out.x < -x_max - 1e-12) {
+        return out;
+      }
+      out.y = curve_y_at_x(curve_y, out.x);
+      out.root_path = (attempt > 0 || scan_window > initial_scan_window + 1e-15)
+                          ? CollisionRootPath::TimeFineScan
+                          : CollisionRootPath::TimeFallback;
+      const double vy_contact = init.vy - init.g * out.t;
+      out.impact_speed = normal_impact_speed(curve_y, out.x, init.vx, vy_contact);
+      out.accepted = out.impact_speed >= kVGraze;
       return out;
     }
     const BallisticParabola arc = ballistic_parabola_px(init);
@@ -568,6 +598,9 @@ BallCollisionStep step_ball_next_collision_x(const CompiledPolynomial& curve_y,
 BallCollisionStep step_ball_next_collision(const CompiledPolynomial& curve_y,
                                              const BallisticInit& init, double x_min,
                                              double x_max) {
+  if (init.vx == 0.0) {
+    return step_ball_next_collision_time(curve_y, init, x_max);
+  }
   BallCollisionStep out =
       step_ball_next_collision_x(curve_y, init, x_min, x_max);
   if (!out.found) {
@@ -989,6 +1022,9 @@ double refine_scalar_root(const std::function<double(double)>& f, double lo, dou
   (void)fb;
   while (b - a > target) {
     const double m = 0.5 * (a + b);
+    if (!(m > a && m < b)) {
+      break;
+    }
     const double fm = f(m);
     if (fm == 0.0) {
       a = b = m;
