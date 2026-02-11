@@ -91,3 +91,4 @@
 {"engine_commit": "1b093853f69f46b4a5814eb93465d7f941aa0d71", "gate_id": "P1-A", "scenario_id": "HOB-bezier-settle-1", "sha256": "fcf3fa3129324fdc6902f8abfc01300d9b5630ad4cba33dd74b57e71aa737845", "study_id": "P1-A"}
 {"engine_commit": "1b093853f69f46b4a5814eb93465d7f941aa0d71", "gate_id": "P1-A", "scenario_id": "HOB-bezier-settle-2", "sha256": "c063c821777404e745ef2d89cdb7b2327a32d7fb78b9f7e3fc086d435a907257", "study_id": "P1-A"}
 {"engine_commit": "1b093853f69f46b4a5814eb93465d7f941aa0d71", "gate_id": "P1-A", "scenario_id": "HOB-bezier-settle-3", "sha256": "f5a56e645c2def42dd3b2dc9ad943169ca3d48c52acf679f5db3f96e2cb5be87", "study_id": "P1-A"}
+{"engine_commit": "be5075a036f43eb7b47e27ea769b7e91d9e09baf", "gate_id": "DIAG-T19", "scenario_id": "HOB-parabola-D4scene-1", "sha256": "f967b3552427b6b0e9e529e885957ecd0b5feee804fced51dca431198b76f88e", "study_id": "DIAG-T19"}
