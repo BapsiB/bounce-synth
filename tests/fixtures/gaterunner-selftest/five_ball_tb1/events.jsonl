@@ -1,0 +1,6 @@
+{"schema":"bounce-events-v1","scenario_sha256":"0000000000000000000000000000000000000000000000000000000000000000","engine_events":5}
+{"t_hex":"0x1p+0","t":1.0,"ball_id":0,"s_hex":"-0x1p+2","s":-4.0,"vx_hex":"0x0p+0","vx":0.0,"seq":0,"schema_version":1}
+{"t_hex":"0x1p+0","t":1.0,"ball_id":1,"s_hex":"-0x1p+1","s":-2.0,"vx_hex":"0x0p+0","vx":0.0,"seq":1,"schema_version":1}
+{"t_hex":"0x1p+0","t":1.0,"ball_id":2,"s_hex":"0x0p+0","s":0.0,"vx_hex":"0x0p+0","vx":0.0,"seq":2,"schema_version":1}
+{"t_hex":"0x1p+0","t":1.0,"ball_id":3,"s_hex":"0x1p+1","s":2.0,"vx_hex":"0x0p+0","vx":0.0,"seq":3,"schema_version":1}
+{"t_hex":"0x1p+0","t":1.0,"ball_id":4,"s_hex":"0x1p+2","s":4.0,"vx_hex":"0x0p+0","vx":0.0,"seq":4,"schema_version":1}

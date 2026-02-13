@@ -1,0 +1,84 @@
+{
+  "scenario_id": "SELFTEST-five-ball-tb1",
+  "schema_version": "1.1",
+  "family": "FL-HO",
+  "provenance_tier": 1,
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 5
+  },
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": { "x": "-4", "y": "5" },
+      "vel": { "vx": "0", "vy": "0" },
+      "radius": "0.1",
+      "restitution": "1"
+    },
+    {
+      "ball_id": 1,
+      "pos": { "x": "-2", "y": "5" },
+      "vel": { "vx": "0", "vy": "0" },
+      "radius": "0.1",
+      "restitution": "1"
+    },
+    {
+      "ball_id": 2,
+      "pos": { "x": "0", "y": "5" },
+      "vel": { "vx": "0", "vy": "0" },
+      "radius": "0.1",
+      "restitution": "1"
+    },
+    {
+      "ball_id": 3,
+      "pos": { "x": "2", "y": "5" },
+      "vel": { "vx": "0", "vy": "0" },
+      "radius": "0.1",
+      "restitution": "1"
+    },
+    {
+      "ball_id": 4,
+      "pos": { "x": "4", "y": "5" },
+      "vel": { "vx": "0", "vy": "0" },
+      "radius": "0.1",
+      "restitution": "1"
+    }
+  ],
+  "reference_events": [
+    {
+      "ball_id": 0,
+      "contact": { "x": "-4", "y": "0" },
+      "seq": 0,
+      "t": "1",
+      "tier": 1
+    },
+    {
+      "ball_id": 1,
+      "contact": { "x": "-2", "y": "0" },
+      "seq": 1,
+      "t": "1",
+      "tier": 1
+    },
+    {
+      "ball_id": 2,
+      "contact": { "x": "0", "y": "0" },
+      "seq": 2,
+      "t": "1",
+      "tier": 1
+    },
+    {
+      "ball_id": 3,
+      "contact": { "x": "2", "y": "0" },
+      "seq": 3,
+      "t": "1",
+      "tier": 1
+    },
+    {
+      "ball_id": 4,
+      "contact": { "x": "4", "y": "0" },
+      "seq": 4,
+      "t": "1",
+      "tier": 1
+    }
+  ]
+}

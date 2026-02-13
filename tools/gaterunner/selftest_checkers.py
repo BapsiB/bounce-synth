@@ -41,6 +41,7 @@ VECTORS: list[VectorSpec] = [
     VectorSpec("within_tolerance", expect_pass=True),
     VectorSpec("over_tolerance", expect_pass=False, expected_fail=True),
     VectorSpec("rational_hexfloat_mixed", expect_pass=True),
+    VectorSpec("five_ball_tb1", expect_pass=True),
     VectorSpec("short_stream_fail", expect_pass=False, expected_fail=True, window_assert=3),
     VectorSpec("symmetry_fail", expect_pass=False, expected_fail=True, symmetry=True),
     VectorSpec("symmetry_missing_vx", expect_pass=False, expected_fail=True, symmetry=True),

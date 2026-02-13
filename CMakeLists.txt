@@ -61,6 +61,7 @@ add_executable(bounce-tests
   tests/test_baseline_sim.cpp
   tests/test_t17_invariants.cpp
   tests/test_t18_invariants.cpp
+  tests/test_t19_regressions.cpp
   src/tools/run_scenario/run_scenario.cpp
   src/tools/run_baseline/run_baseline.cpp
 )
