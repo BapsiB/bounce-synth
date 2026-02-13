@@ -1,0 +1,2 @@
+{"schema":"bounce-events-v1", "scenario_sha256":"75b71fca6d0b8f974f287c2d5deccb4a3f24f07149895429d0e8997b5153996b", "engine_events":1}
+{"t_hex":"0x1.64992e7fb088bp-34","t":8.10810810810811e-11,"ball_id":0,"s_hex":"0x1.64992e7fb088bp-34","s":8.10810810810811e-11,"impact_speed_hex":"0x1.12e0be826d696p-30","impact_speed":1.0000000000000003e-09,"normal_x_hex":"-0x1.db76e8aa40b64p-36","normal_x":-2.7027027027027033e-11,"normal_y_hex":"0x1p+0","normal_y":1,"vx_hex":"0x1p+0","vx":1,"seq":0,"schema_version":1}

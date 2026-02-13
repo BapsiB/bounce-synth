@@ -1,364 +1,375 @@
 {
   "engine": "exact",
-  "engine_binary_sha256": "51fb5d9c9ba8ab69ade00b70ffaf653be2a43d1079fd94678aa07df2c12c030b",
-  "engine_git_commit": "9d486681b68d91024377e1d0e751d43abf9c6a2b",
+  "engine_binary_sha256": "1f979e5029e170b97cf67dc36a10ab94612c6b77fc1c6a38e5f1709fae1ff95d",
+  "engine_git_commit": "9da4e6efba3652f4bbfb699a2fe503d89d30a68d",
   "engine_git_dirty": false,
   "fp_determinism_flags": [
     "-ffp-contract=off",
     "-fno-fast-math"
   ],
-  "runner_tool_sha256": "df6072b527976243a62097fdd09f8b354fa7053f23acc61ce993d67731ff84b2",
+  "runner_tool_sha256": "2d37d743e19a8933208060f74e13d52a7e61acb53160deb5668c3cd7869ddddf",
   "scenarios": [
     {
       "event_count": 200,
-      "event_file_sha256": "f84b3e7b5b1344a1ba7e138f69f4356b4942e12cccc9be810779e2ba2029561d",
+      "event_file_sha256": "9cde77c24d18c4bad8d3abcd2376c19680bdfc23376e6d30f3141a5287af89b6",
       "exit_code": 0,
-      "scenario_id": "HO-bezier-periodic-1",
-      "scenario_sha256": "10ed031dad34f09865f120761e4fedc7675ff64806b63eb431bc4b2c789dfaa8",
-      "wall_time_median_seconds": 0.0046492500000000075,
+      "scenario_id": "HOB-bezier-periodic-1",
+      "scenario_sha256": "a27487951b48453c87d1fb21189026a303372703b33401ed6fc1e4f1d04faa21",
+      "wall_time_median_seconds": 0.18061520799999997,
       "wall_times_seconds": [
-        0.0046492500000000075
+        0.18061520799999997
       ]
     },
     {
-      "event_count": 21,
-      "event_file_sha256": "16d7d243eabd39de7b45f01f447f87418733697c5c71d5954e240d6fbcb00935",
+      "event_count": 200,
+      "event_file_sha256": "f5cdca081cf9c88b6693596b5c86d946bf0e4beb1c0c00bb13ed0d2959f70ace",
       "exit_code": 0,
-      "scenario_id": "HO-bezier-periodic-2",
-      "scenario_sha256": "f265e2ab25f461524f4e5defcb1d46f0cc5ffd57b126a6b12e5d23938e832d27",
-      "wall_time_median_seconds": 0.0030268749999999983,
+      "scenario_id": "HOB-bezier-periodic-2",
+      "scenario_sha256": "c8948100500d152a9d3e4ad292c4c168af6925abea4593009d2805c9db8c48dc",
+      "wall_time_median_seconds": 0.017263207999999974,
       "wall_times_seconds": [
-        0.0030268749999999983
+        0.017263207999999974
       ]
     },
     {
-      "event_count": 6,
-      "event_file_sha256": "0ed44716f8d13f76cd34cc5167418b958cf8262982117f89c8cdcf7ec47a58f4",
+      "event_count": 76,
+      "event_file_sha256": "dd25afc80fc25627b21b9210dabcde72e7963f0cff3a3fa0e652e0fc8720d5e8",
       "exit_code": 0,
-      "scenario_id": "HO-bezier-settle-1",
-      "scenario_sha256": "b889d607f29166eec86bb5957d734ae79917af70ae96d8512113decfa89943a3",
-      "wall_time_median_seconds": 0.0028660000000000074,
+      "scenario_id": "HOB-bezier-settle-1",
+      "scenario_sha256": "fcf3fa3129324fdc6902f8abfc01300d9b5630ad4cba33dd74b57e71aa737845",
+      "wall_time_median_seconds": 0.01290554100000002,
       "wall_times_seconds": [
-        0.0028660000000000074
+        0.01290554100000002
       ]
     },
     {
-      "event_count": 12,
-      "event_file_sha256": "7975a38d4c5df6a0cc0611d642b7f35b7407e45e24ba13c011cb3fcaf179e0f0",
+      "event_count": 99,
+      "event_file_sha256": "3e18f5d8cc01b398443d4a0e4d60f01435ab2a7c7c2416dfa53ffe1e3150f53f",
       "exit_code": 0,
-      "scenario_id": "HO-bezier-settle-2",
-      "scenario_sha256": "b2704a1d80be02f7a2d943eed111326544d262f16f72430607571aad45484008",
-      "wall_time_median_seconds": 0.002776541999999993,
+      "scenario_id": "HOB-bezier-settle-2",
+      "scenario_sha256": "c063c821777404e745ef2d89cdb7b2327a32d7fb78b9f7e3fc086d435a907257",
+      "wall_time_median_seconds": 0.015262458000000034,
       "wall_times_seconds": [
-        0.002776541999999993
+        0.015262458000000034
       ]
     },
     {
-      "event_count": 18,
-      "event_file_sha256": "f677999f883860aa83b06e179e0b206ad4382c6c558be207e4b817506ee1375c",
+      "event_count": 185,
+      "event_file_sha256": "986f6c445a46a288215b818689fdb5986e3179df93d28c0c9f83db6cbf1322da",
       "exit_code": 0,
-      "scenario_id": "HO-bezier-settle-3",
-      "scenario_sha256": "812e998bd80f5d18e874fd6ce3ffd3136d8b44406b335224cd2dab80ef23a4c3",
-      "wall_time_median_seconds": 0.003970666999999997,
+      "scenario_id": "HOB-bezier-settle-3",
+      "scenario_sha256": "f5a56e645c2def42dd3b2dc9ad943169ca3d48c52acf679f5db3f96e2cb5be87",
+      "wall_time_median_seconds": 0.043335875000000024,
       "wall_times_seconds": [
-        0.003970666999999997
+        0.043335875000000024
       ]
     },
     {
-      "event_count": 70,
-      "event_file_sha256": "9fc5f2c84c52b8f2f34dc95322525c0efcc0e50060bfe4d28d61e626f41fe132",
+      "event_count": 75,
+      "event_file_sha256": "c7efb1554aa31fd797a68e672792a4547d6f0e5e373a77efafeeec2b9849440e",
       "exit_code": 0,
-      "scenario_id": "HO-flat-periodic-1",
-      "scenario_sha256": "807a15a7cf4a7a85b6a6565fd04d90c873de1327de10f7fdc47f086c83ed5d3c",
-      "wall_time_median_seconds": 0.003018999999999994,
+      "scenario_id": "HOB-flat-periodic-1",
+      "scenario_sha256": "c15f82291a7dd5c73efe4b23e59778a9db2b60ee3364a657875c67f878820dc2",
+      "wall_time_median_seconds": 0.00377970900000002,
       "wall_times_seconds": [
-        0.003018999999999994
+        0.00377970900000002
       ]
     },
     {
-      "event_count": 112,
-      "event_file_sha256": "396675ec97238ff8a590613ef0edddbb350472d44ccb0fdf51659c117dd590dc",
+      "event_count": 200,
+      "event_file_sha256": "5e762129ca5954d6f53338538b2f73932b6c0692d8dba3ce18ca5adb85de187c",
       "exit_code": 0,
-      "scenario_id": "HO-flat-periodic-2",
-      "scenario_sha256": "afa4d0ead711683d08d35a88ca9c6886e9982694c01c91ccc8a47aa0e84852c1",
-      "wall_time_median_seconds": 0.003203875000000009,
+      "scenario_id": "HOB-flat-periodic-2",
+      "scenario_sha256": "13cd5f0a210f9395163445548de5b473fd5e97098ead1e5cc0b905263df6b799",
+      "wall_time_median_seconds": 0.004447833000000012,
       "wall_times_seconds": [
-        0.003203875000000009
+        0.004447833000000012
       ]
     },
     {
-      "event_count": 140,
-      "event_file_sha256": "ae1a9ea200f2da581c3bfca0293dfdfc2f90d837c16e259c814afb1cf2983f70",
+      "event_count": 147,
+      "event_file_sha256": "3360287c16f594e48192bcef6705582d96607b368cc7405ea5cb21932919d351",
       "exit_code": 0,
-      "scenario_id": "HO-flat-periodic-3",
-      "scenario_sha256": "c50881d560b5cfb21092e6f1473b16f4d84c5086e96e45429997c613fdc4df4a",
-      "wall_time_median_seconds": 0.004237541999999997,
+      "scenario_id": "HOB-flat-periodic-3",
+      "scenario_sha256": "7caf84983547fdaa06f88a2dabe8a7b098d27d4d93767c9a9260646035c7dce6",
+      "wall_time_median_seconds": 0.0039745000000000474,
       "wall_times_seconds": [
-        0.004237541999999997
+        0.0039745000000000474
       ]
     },
     {
-      "event_count": 15,
-      "event_file_sha256": "26ee68585b4ffe5be64e21b34caf5605c7b8b1313042b3f8fa75f5edcadc5ac7",
+      "event_count": 200,
+      "event_file_sha256": "76108c2dbac870a1b6ad11c96aba9f9d60d0bfab166e22c7579bf71553c3b4f9",
       "exit_code": 0,
-      "scenario_id": "HO-flat-settle-1",
-      "scenario_sha256": "684809757ce90e326e416dd6ae801cc8bd4d47bfbe75c130a1cfe54a9daf2c2c",
-      "wall_time_median_seconds": 0.0027004170000000105,
+      "scenario_id": "HOB-flat-settle-1",
+      "scenario_sha256": "cffa7affd0cd804d09e37dff0f126d5417f93dd9fc1d34204d3ec178311256e7",
+      "wall_time_median_seconds": 0.004406666999999975,
       "wall_times_seconds": [
-        0.0027004170000000105
+        0.004406666999999975
       ]
     },
     {
-      "event_count": 16,
-      "event_file_sha256": "08405d0b76b9d3d88b5a59b7c305be8483113faab4be53ec4aaaa24c98a88f5f",
+      "event_count": 200,
+      "event_file_sha256": "adb8ff385cd5166aa9f3b646a9edf8316cfe65172ee2c1d3b25dff668d45fdcb",
       "exit_code": 0,
-      "scenario_id": "HO-flat-settle-2",
-      "scenario_sha256": "520105ead89a2a3f7f82953f3ad11dbb302aaf2a309e609fef5171800ddb53b9",
-      "wall_time_median_seconds": 0.003003833999999997,
+      "scenario_id": "HOB-flat-settle-2",
+      "scenario_sha256": "dd3d27521aa68d6a300264d524997478f22828b89bd15c33e963e8d465e222fe",
+      "wall_time_median_seconds": 0.00393787499999998,
       "wall_times_seconds": [
-        0.003003833999999997
+        0.00393787499999998
       ]
     },
     {
-      "event_count": 30,
-      "event_file_sha256": "8affae980bf5d8243a25bf972d35d3e65b4ecf7414359ec8780d85f019f29668",
+      "event_count": 200,
+      "event_file_sha256": "ab8cafcb8ff4d226bed8c3ea8618e40c742cd91ed52e7b5101191f90ae857404",
       "exit_code": 0,
-      "scenario_id": "HO-flat-settle-3",
-      "scenario_sha256": "832f8bf04f41c5bd11f603ff57730e877432f0641c9eab2307fce5fc1b8d2803",
-      "wall_time_median_seconds": 0.002868583000000008,
+      "scenario_id": "HOB-flat-settle-3",
+      "scenario_sha256": "93a9d7da7c0fd338dc39de63763b9a1a3c6b4ef61cb2c7cbfb47c4e32a730028",
+      "wall_time_median_seconds": 0.004220917000000046,
       "wall_times_seconds": [
-        0.002868583000000008
+        0.004220917000000046
       ]
     },
     {
-      "event_count": 44,
-      "event_file_sha256": "4a53cff701c8aa4e5650d28b679560d64b356d523c9e86d740848bfd0e123d54",
+      "event_count": 200,
+      "event_file_sha256": "78151d6b2fefb14806b915712c4ebf79c936de4fc5c7be49629501877fcb7521",
       "exit_code": 0,
-      "scenario_id": "HO-flat-settle-4",
-      "scenario_sha256": "82f788302e4e38df9a1d8f1ce0cd7036d502030f90dee3762192579b2500b95a",
-      "wall_time_median_seconds": 0.0033885830000000006,
+      "scenario_id": "HOB-flat-settle-4",
+      "scenario_sha256": "4ec9b96a994850f664c171f8c343a4707d66d15bc8cfe746482a5e76898353ef",
+      "wall_time_median_seconds": 0.005106166999999995,
       "wall_times_seconds": [
-        0.0033885830000000006
+        0.005106166999999995
       ]
     },
     {
       "event_count": 0,
-      "event_file_sha256": "21d6aac9d22110fc4ce9882999ba906123fdffed90f57f2391501b1f2885f9b8",
+      "event_file_sha256": "67d8b4134209960c19b3b97072aae42e672869a68f1563c465338d40f62c74d7",
       "exit_code": 0,
-      "scenario_id": "HO-graze-parabola-1",
-      "scenario_sha256": "6dcdb20d957baf160b45ebbab3e2ba3a9a417e3329623565d8a8e0ef6267cf59",
-      "wall_time_median_seconds": 0.0027392919999999904,
+      "scenario_id": "HOB-graze-parabola-1",
+      "scenario_sha256": "b67e56fd09929a0a05c0d94d0f5c831b10e15df01a0587d440d24c7398df2cdd",
+      "wall_time_median_seconds": 0.0027810420000000113,
       "wall_times_seconds": [
-        0.0027392919999999904
+        0.0027810420000000113
       ]
     },
     {
       "event_count": 1,
-      "event_file_sha256": "0e06371d9463d74d1ddb7a5cb87db61a5baf16bb384b27423732723c60a66517",
+      "event_file_sha256": "0553f31d664e48d92e736ca7f3c9eddd1b74a1b9ad283f1019e29e7a97b71d3b",
       "exit_code": 0,
-      "scenario_id": "HO-graze-parabola-2",
-      "scenario_sha256": "e056c6f3ab3dae0e04204f414e9e0e5e222d6be09f1c0b8be8cb2b2dab2714d7",
-      "wall_time_median_seconds": 0.002571292000000003,
+      "scenario_id": "HOB-graze-parabola-2",
+      "scenario_sha256": "75b71fca6d0b8f974f287c2d5deccb4a3f24f07149895429d0e8997b5153996b",
+      "wall_time_median_seconds": 0.002571999999999963,
       "wall_times_seconds": [
-        0.002571292000000003
+        0.002571999999999963
       ]
     },
     {
-      "event_count": 2,
-      "event_file_sha256": "6a01485b6c4f06f1ee0f4c2cd661c57cdafb525a37ea3085e961fe6391c06ae0",
+      "event_count": 200,
+      "event_file_sha256": "77fb4d13c19268b779ece03d7b0c3f9e8216c49ec73a190d35c52f54526be3f9",
       "exit_code": 0,
-      "scenario_id": "HO-graze-parabola-3",
-      "scenario_sha256": "a753f618be6aa7b5c0ffd10ed47680d5d66c15ef88e9b85e1312b227c2a7b1b5",
-      "wall_time_median_seconds": 0.0028844580000000064,
+      "scenario_id": "HOB-graze-parabola-3",
+      "scenario_sha256": "b505b446548030652022a789cbebbc90a919609c1ed1e0b55dcdfe833d9c8573",
+      "wall_time_median_seconds": 0.004207791999999988,
       "wall_times_seconds": [
-        0.0028844580000000064
+        0.004207791999999988
       ]
     },
     {
-      "event_count": 0,
-      "event_file_sha256": "3b95cb10900a97e68ef45a2e0f8ab3df08b64fced2e4860aa6fad33e024f0480",
+      "event_count": 200,
+      "event_file_sha256": "8d92b26f1e3d605dfb693404568d3af616e563036e2cfb18a89e382c43153043",
       "exit_code": 0,
-      "scenario_id": "HO-parabola-periodic-1",
-      "scenario_sha256": "66622b0d10e35542f2beb4cecc6e58b76ee0aa34077cef89fee50c22008e5afb",
-      "wall_time_median_seconds": 0.0026634580000000074,
+      "scenario_id": "HOB-parabola-D4scene-1",
+      "scenario_sha256": "f967b3552427b6b0e9e529e885957ecd0b5feee804fced51dca431198b76f88e",
+      "wall_time_median_seconds": 0.005419499999999966,
       "wall_times_seconds": [
-        0.0026634580000000074
+        0.005419499999999966
       ]
     },
     {
-      "event_count": 0,
-      "event_file_sha256": "9aa552bc7f5c653623945f9442555b0dba0ea734d7a7b8da97ae620b2a635336",
+      "event_count": 200,
+      "event_file_sha256": "ee7e724242913913121889c13c8fe8a6cdb336ec91c3151831922dd6223bf6bf",
       "exit_code": 0,
-      "scenario_id": "HO-parabola-periodic-2",
-      "scenario_sha256": "6be4bcd940fa16ecdd8a2fc13bf9716bf0e9a5908fce6c6d2e7feb96818c9ba8",
-      "wall_time_median_seconds": 0.0026116249999999785,
+      "scenario_id": "HOB-parabola-periodic-1",
+      "scenario_sha256": "24f5213aa49a8dde83ec4cd17f3f99a8998389b590a6a42b27923701803e5415",
+      "wall_time_median_seconds": 0.004249499999999962,
       "wall_times_seconds": [
-        0.0026116249999999785
+        0.004249499999999962
       ]
     },
     {
-      "event_count": 2,
-      "event_file_sha256": "c1f385c3ba0a6349f80e727defb0aec34bd7d7c46c6d3e91928e11286e73bb6d",
+      "event_count": 200,
+      "event_file_sha256": "67153b8a57496b488431899ac3659e87afaacc09df297f4c3acd3690c498e077",
       "exit_code": 0,
-      "scenario_id": "HO-parabola-settle-1",
-      "scenario_sha256": "46c134e9835a72a128184cf2224802495703495702fbf8309358b373f511c425",
-      "wall_time_median_seconds": 0.0026800000000000157,
+      "scenario_id": "HOB-parabola-periodic-2",
+      "scenario_sha256": "8707f534cb9f6fcd2c48d81521d3f78f4993c731edfab3b9f43fc4e76f7cbf26",
+      "wall_time_median_seconds": 0.004505457999999962,
       "wall_times_seconds": [
-        0.0026800000000000157
-      ]
-    },
-    {
-      "event_count": 2,
-      "event_file_sha256": "ff0c6045e5b9b7e664b2fc228c2f22603dcc0956917fe3b8024f12146b041d80",
-      "exit_code": 0,
-      "scenario_id": "HO-parabola-settle-2",
-      "scenario_sha256": "83d0999d1584229aee468fb01a0922b2a65f008d03ab81fc1d3339edb9b3840f",
-      "wall_time_median_seconds": 0.0028470839999999997,
-      "wall_times_seconds": [
-        0.0028470839999999997
-      ]
-    },
-    {
-      "event_count": 4,
-      "event_file_sha256": "5293bfc549386bfd480ee6e0cf2cfdf2b103b865e7f5aa4013dd4a3a9f696c75",
-      "exit_code": 0,
-      "scenario_id": "HO-parabola-settle-3",
-      "scenario_sha256": "6af2f952361301006ff411ab22907948874f74284c6cac3e786e827b0f103f95",
-      "wall_time_median_seconds": 0.002801707999999986,
-      "wall_times_seconds": [
-        0.002801707999999986
-      ]
-    },
-    {
-      "event_count": 6,
-      "event_file_sha256": "3bbaf3f68b73f5e5e99dbb55fd68dba81f6afdf0eeaf2d3e078c68a74a0d8fb2",
-      "exit_code": 0,
-      "scenario_id": "HO-parabola-settle-4",
-      "scenario_sha256": "ffbbb8d89b5cdfee9abeb14bf39bf8ff66cdb61cde74d276584c901524b98b89",
-      "wall_time_median_seconds": 0.002748874999999984,
-      "wall_times_seconds": [
-        0.002748874999999984
+        0.004505457999999962
       ]
     },
     {
       "event_count": 12,
-      "event_file_sha256": "3d770ee7b1f20d0837a44d0e25c12ebaa2ac3345f5ccfe4cd7f61557370baa21",
+      "event_file_sha256": "0637c3abfb50990d452e2dde579fed4942940ba5ad2abf430afcea83ccd3d330",
       "exit_code": 0,
-      "scenario_id": "HO-poly-double-root-1",
-      "scenario_sha256": "0495033e158c8e043c0ab573bbb282a685987209f8ecd186856640686ad5e0cc",
-      "wall_time_median_seconds": 0.002769125000000011,
+      "scenario_id": "HOB-parabola-settle-1",
+      "scenario_sha256": "40482dabf047f14432b46b0c7af79653b3150d76b0644a5410f208e1be76e59b",
+      "wall_time_median_seconds": 0.003269375000000019,
       "wall_times_seconds": [
-        0.002769125000000011
+        0.003269375000000019
       ]
     },
     {
-      "event_count": 15,
-      "event_file_sha256": "977c1b2589bbf0d2fa3813cce917f9d065115c56f66d72f57089b5ff6147b1aa",
+      "event_count": 28,
+      "event_file_sha256": "cc6d73bbed7df367a311caa25fe80efed39392f60620a3beaa174539a19ace79",
       "exit_code": 0,
-      "scenario_id": "HO-poly-periodic-1",
-      "scenario_sha256": "4e63abfde3228aacc7ef28a903c9be56aaa9bc346d94f1a86d5605f2218e5992",
-      "wall_time_median_seconds": 0.002964499999999981,
+      "scenario_id": "HOB-parabola-settle-2",
+      "scenario_sha256": "f3e79b94666a4f4d6a0ec9e7cdbea57c37b4d1ead2b95307c598a87150248594",
+      "wall_time_median_seconds": 0.00323887500000003,
       "wall_times_seconds": [
-        0.002964499999999981
+        0.00323887500000003
       ]
     },
     {
-      "event_count": 1,
-      "event_file_sha256": "41c19fbac3559ec9d4d0125cb9019beb2a14781f4c9e493325685701ad40332e",
+      "event_count": 200,
+      "event_file_sha256": "9e86ceb8002c215452cc87b067d665fb13ac30cdc1f64d2369e93c41d2a39493",
       "exit_code": 0,
-      "scenario_id": "HO-poly-periodic-2",
-      "scenario_sha256": "6e7284abb4c7f5e8a0b639e424b4f4c5d61133033e922662a157b0c49248b5ef",
-      "wall_time_median_seconds": 0.0026877500000000165,
+      "scenario_id": "HOB-parabola-settle-3",
+      "scenario_sha256": "646a9770d3d3d97ff557c5a8045cd086f49686a215fb62f80889ea6eb7584fce",
+      "wall_time_median_seconds": 0.004607707999999988,
       "wall_times_seconds": [
-        0.0026877500000000165
+        0.004607707999999988
       ]
     },
     {
-      "event_count": 2,
-      "event_file_sha256": "3a1b7c4f1813c582b4b34b27b986be2493410e29881e3d99da8b4a7ff0eb4914",
+      "event_count": 200,
+      "event_file_sha256": "63de2c3a4761d997f9205fb7f83e0ccc1093f84ef77212f5746de6e3a86bb7f1",
       "exit_code": 0,
-      "scenario_id": "HO-poly-quasichaotic-1",
-      "scenario_sha256": "52aeb8983fe42af7d5346009d400140cdd3ed5f0e1bee668b943d7fb9a4adc08",
-      "wall_time_median_seconds": 0.002729499999999996,
+      "scenario_id": "HOB-parabola-settle-4",
+      "scenario_sha256": "89c872727d3c17f039fb7570440c44309ecea4ed6a0cc842bceffec19d5fc7ed",
+      "wall_time_median_seconds": 0.0049495419999999735,
       "wall_times_seconds": [
-        0.002729499999999996
+        0.0049495419999999735
       ]
     },
     {
-      "event_count": 2,
-      "event_file_sha256": "741a3ca5dc9326c12dc3492d3d4912a07a9e6ec12f7ef44510ff08822071ec35",
+      "event_count": 200,
+      "event_file_sha256": "d0190494fca2a429fa19c173713d7e1591bafe92207c5199226860d603c7c0c5",
       "exit_code": 0,
-      "scenario_id": "HO-poly-quasichaotic-2",
-      "scenario_sha256": "5250c64b4caf06bc0d50a2abd8a5a94b9b8b3bb3de80df00048816fea5408712",
-      "wall_time_median_seconds": 0.003237875000000001,
+      "scenario_id": "HOB-poly-double-root-1",
+      "scenario_sha256": "16d95c186218f3693c6816f350825a2dd33d63731d0a74e917da3f3f1c955611",
+      "wall_time_median_seconds": 0.004359708000000018,
       "wall_times_seconds": [
-        0.003237875000000001
+        0.004359708000000018
       ]
     },
     {
-      "event_count": 3,
-      "event_file_sha256": "34c9560e78ec1cf1530fb450aeff962ad47a3dbac66bc401d82a112ab24b8fdb",
+      "event_count": 200,
+      "event_file_sha256": "46d564b4088d9265f59918edc57dfd581bef53f8f4b06dc1862994080822c941",
       "exit_code": 0,
-      "scenario_id": "HO-poly-quasichaotic-3",
-      "scenario_sha256": "61c5ba9eb1edd53e040502b10199eac94216dcb5f9a0f9cd8943ed7ba1571ac9",
-      "wall_time_median_seconds": 0.002878875000000003,
+      "scenario_id": "HOB-poly-periodic-1",
+      "scenario_sha256": "70459c4b6a8096249eaaa29bee5ea6992d3b395a3d32d52dc13c62b1670bdb1e",
+      "wall_time_median_seconds": 0.004511666000000025,
       "wall_times_seconds": [
-        0.002878875000000003
+        0.004511666000000025
       ]
     },
     {
-      "event_count": 3,
-      "event_file_sha256": "cc3b723c224bfb62ff1a1c205407ac3b444161046b27ef0b51ce27afcd7b27c1",
+      "event_count": 200,
+      "event_file_sha256": "24fe08b1cc38664a16387ba11f92a68bffd0905108f6f71100cc3e9cf6a00ec8",
       "exit_code": 0,
-      "scenario_id": "HO-poly-quasichaotic-4",
-      "scenario_sha256": "aa20a8f854a5b6fd8015e31a2290f96f287b22985671f0e35c49947888351a91",
-      "wall_time_median_seconds": 0.0029237500000000027,
+      "scenario_id": "HOB-poly-periodic-2",
+      "scenario_sha256": "90e4ec8c5b532e5996d69a4689801da8466f3fe98191ec6d2cb8fee8d019907a",
+      "wall_time_median_seconds": 0.005037082999999998,
       "wall_times_seconds": [
-        0.0029237500000000027
+        0.005037082999999998
       ]
     },
     {
-      "event_count": 2,
-      "event_file_sha256": "9959ad1d3217d5715feb97a7f2f7ddef7e3ad0844e5149096b9cba93f8e5f8f3",
+      "event_count": 200,
+      "event_file_sha256": "060aff8cdd1ead74c8df3f2fb0df8cc923f7655c210fc26f5657ed63ce83df2d",
       "exit_code": 0,
-      "scenario_id": "HO-poly-settle-3",
-      "scenario_sha256": "cb19c861e1230cb9e9f70a2c7b3545864a8eee58d484e26b92b150ec64a040e2",
-      "wall_time_median_seconds": 0.0028250410000000004,
+      "scenario_id": "HOB-poly-quasichaotic-1",
+      "scenario_sha256": "ac8bdaf5fb1780ea961f9dccce1753bfbd58505fa8dcf478ac033ba0db8cdbd5",
+      "wall_time_median_seconds": 0.004899959000000009,
       "wall_times_seconds": [
-        0.0028250410000000004
+        0.004899959000000009
       ]
     },
     {
-      "event_count": 3,
-      "event_file_sha256": "cf62951986e4b55f00df0b9625c83a740b6c7543fc5cb6b1678011f02b08f381",
+      "event_count": 200,
+      "event_file_sha256": "bf3c594a2a03fa62d5f9c51c9826934c0d261d3545803232d8f624d5020b9d34",
       "exit_code": 0,
-      "scenario_id": "HO-poly-settle-4",
-      "scenario_sha256": "6acc07e15cb14f9082aa6c3d4f9c0a0bcc93c4ea678ea404d549d5cebaea348a",
-      "wall_time_median_seconds": 0.002928291999999999,
+      "scenario_id": "HOB-poly-quasichaotic-2",
+      "scenario_sha256": "51ce5b7aa6bdd9ae1b6ea5b4dded8167900b1a99296f3aade4d779055fc9cfcf",
+      "wall_time_median_seconds": 0.004463999999999968,
       "wall_times_seconds": [
-        0.002928291999999999
+        0.004463999999999968
       ]
     },
     {
-      "event_count": 3,
-      "event_file_sha256": "c64083b95497495c3475c4099da44b3b433ff1d4f0248b20d513e1e91909c3b5",
+      "event_count": 200,
+      "event_file_sha256": "9ea2f5964d7da725aceac8ac9acd79c54db2ffec5096d5596adcc70ac44f8271",
       "exit_code": 0,
-      "scenario_id": "HO-poly-settle-5",
-      "scenario_sha256": "4620fc722c63520697caf8741aa7f5153e7daabb9e9dc117e14888ad30d9dbef",
-      "wall_time_median_seconds": 0.0027327920000000117,
+      "scenario_id": "HOB-poly-quasichaotic-3",
+      "scenario_sha256": "8b7f01ca503fec517f4ec0e89e0b48b934f903eb0deb7c5cd44353f688cecf6c",
+      "wall_time_median_seconds": 0.004499624999999952,
       "wall_times_seconds": [
-        0.0027327920000000117
+        0.004499624999999952
       ]
     },
     {
-      "event_count": 3,
-      "event_file_sha256": "6e1dbc786bfe4c865524d14d6ea77464fe8f49dc438986c1d209b28ca37700f7",
+      "event_count": 200,
+      "event_file_sha256": "ba7abdfabc991f749d92f9f2b9fe09ac65f15a6aa40abcab6f625ca1ffb8d831",
       "exit_code": 0,
-      "scenario_id": "HO-poly-settle-6",
-      "scenario_sha256": "9c178e99008dab0e1a0cc8494e57a552727fce1992ea2ab01586a33bf6debf16",
-      "wall_time_median_seconds": 0.005424792000000012,
+      "scenario_id": "HOB-poly-quasichaotic-4",
+      "scenario_sha256": "5d564dc38c9a20c5dc7ed9e6716759a0ba6311658e7905bb583fa2043d854310",
+      "wall_time_median_seconds": 0.004805457999999985,
       "wall_times_seconds": [
-        0.005424792000000012
+        0.004805457999999985
+      ]
+    },
+    {
+      "event_count": 61,
+      "event_file_sha256": "9704f1fe7c16151529bdeedfab711167fa1a14cbe8a460e72bcb75fc9f5aa14b",
+      "exit_code": 0,
+      "scenario_id": "HOB-poly-settle-3",
+      "scenario_sha256": "ececd73c4638e11e44b3b0ba10c973e05eb5af6198a66becf404639b35560b55",
+      "wall_time_median_seconds": 0.0034483750000000035,
+      "wall_times_seconds": [
+        0.0034483750000000035
+      ]
+    },
+    {
+      "event_count": 94,
+      "event_file_sha256": "e10fa494c084297895ac6f0f0267d48bbe61dbcf0b27acc82072eaf8d4ae96cc",
+      "exit_code": 0,
+      "scenario_id": "HOB-poly-settle-4",
+      "scenario_sha256": "391b0d7c92e7d2feb48675fa2090014011f59dc60fefbeb042de6b3f2394b40f",
+      "wall_time_median_seconds": 0.0037419159999999563,
+      "wall_times_seconds": [
+        0.0037419159999999563
+      ]
+    },
+    {
+      "event_count": 10,
+      "event_file_sha256": "3ae3a61423feb3181f99f03448a7b95771aa05bb2603a743ca5e0a4fda338b20",
+      "exit_code": 0,
+      "scenario_id": "HOB-poly-settle-5",
+      "scenario_sha256": "c353037eb3151a70ee828f2ef577d44f0bd3e60aeb6fbfdc115f62d4321885d1",
+      "wall_time_median_seconds": 0.0030058330000000133,
+      "wall_times_seconds": [
+        0.0030058330000000133
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "660c0348cce354f07f8184e84f064a3f84e457f85ceef187c21835e648e7372f",
+      "exit_code": 0,
+      "scenario_id": "HOB-poly-settle-6",
+      "scenario_sha256": "27d141dea52344d547206fd68cccf8c550f9cf194473fe2b2d06743417a3fd07",
+      "wall_time_median_seconds": 0.004448082999999936,
+      "wall_times_seconds": [
+        0.004448082999999936
       ]
     }
   ],
@@ -367,38 +378,39 @@
     "gate_id": "P1-A",
     "horizon": 200,
     "scenario_set": [
-      "HO-bezier-periodic-1",
-      "HO-bezier-periodic-2",
-      "HO-bezier-settle-1",
-      "HO-bezier-settle-2",
-      "HO-bezier-settle-3",
-      "HO-flat-periodic-1",
-      "HO-flat-periodic-2",
-      "HO-flat-periodic-3",
-      "HO-flat-settle-1",
-      "HO-flat-settle-2",
-      "HO-flat-settle-3",
-      "HO-flat-settle-4",
-      "HO-graze-parabola-1",
-      "HO-graze-parabola-2",
-      "HO-graze-parabola-3",
-      "HO-parabola-periodic-1",
-      "HO-parabola-periodic-2",
-      "HO-parabola-settle-1",
-      "HO-parabola-settle-2",
-      "HO-parabola-settle-3",
-      "HO-parabola-settle-4",
-      "HO-poly-double-root-1",
-      "HO-poly-periodic-1",
-      "HO-poly-periodic-2",
-      "HO-poly-quasichaotic-1",
-      "HO-poly-quasichaotic-2",
-      "HO-poly-quasichaotic-3",
-      "HO-poly-quasichaotic-4",
-      "HO-poly-settle-3",
-      "HO-poly-settle-4",
-      "HO-poly-settle-5",
-      "HO-poly-settle-6"
+      "HOB-bezier-periodic-1",
+      "HOB-bezier-periodic-2",
+      "HOB-bezier-settle-1",
+      "HOB-bezier-settle-2",
+      "HOB-bezier-settle-3",
+      "HOB-flat-periodic-1",
+      "HOB-flat-periodic-2",
+      "HOB-flat-periodic-3",
+      "HOB-flat-settle-1",
+      "HOB-flat-settle-2",
+      "HOB-flat-settle-3",
+      "HOB-flat-settle-4",
+      "HOB-graze-parabola-1",
+      "HOB-graze-parabola-2",
+      "HOB-graze-parabola-3",
+      "HOB-parabola-D4scene-1",
+      "HOB-parabola-periodic-1",
+      "HOB-parabola-periodic-2",
+      "HOB-parabola-settle-1",
+      "HOB-parabola-settle-2",
+      "HOB-parabola-settle-3",
+      "HOB-parabola-settle-4",
+      "HOB-poly-double-root-1",
+      "HOB-poly-periodic-1",
+      "HOB-poly-periodic-2",
+      "HOB-poly-quasichaotic-1",
+      "HOB-poly-quasichaotic-2",
+      "HOB-poly-quasichaotic-3",
+      "HOB-poly-quasichaotic-4",
+      "HOB-poly-settle-3",
+      "HOB-poly-settle-4",
+      "HOB-poly-settle-5",
+      "HOB-poly-settle-6"
     ],
     "study_id": "P1-A",
     "timing_runs": 1
