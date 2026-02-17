@@ -1,0 +1,5 @@
+{"schema":"bounce-events-v1","scenario_sha256":"0000000000000000000000000000000000000000000000000000000000000000","engine_events":4}
+{"t":1,"ball_id":0,"s":0,"seq":0,"schema_version":1}
+{"t":2,"ball_id":0,"s":0,"seq":1,"schema_version":1}
+{"t":3,"ball_id":0,"s":0,"seq":2,"schema_version":1}
+{"t":4,"ball_id":0,"s":0,"seq":3,"schema_version":1}

@@ -21,6 +21,7 @@ HELDOUT_DIR = os.path.join(SCENARIOS_ROOT, "heldout")
 SPLIT_LOCK_PATH = os.path.join(SCENARIOS_ROOT, "split-lock.json")
 HELDOUT_MANIFEST_PATH = os.path.join(HELDOUT_DIR, "MANIFEST.json")
 ACCESS_LOG_PATH = os.path.join(HELDOUT_DIR, "ACCESS_LOG.jsonl")
+ACCESS_INTENT_PATH = os.path.join(HELDOUT_DIR, "ACCESS_INTENT.jsonl")
 FP_DETERMINISM_PATH = os.path.join(REPO_ROOT, "config", "fp-determinism.cmake")
 DEFAULT_BINARY = os.path.join(REPO_ROOT, "build", "default", "bounce-run-scenario")
 DEFAULT_BASELINE_BINARY = os.path.join(REPO_ROOT, "build", "default", "bounce-baseline-run")
@@ -191,6 +192,25 @@ def append_access_log(
     os.makedirs(HELDOUT_DIR, exist_ok=True)
     with open(ACCESS_LOG_PATH, "a", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def append_access_intent(
+    *,
+    scenario_id: str,
+    gate_id: str,
+    intent_path: str | None = None,
+) -> dict[str, str]:
+    """v1.7 G6 — record held-out launch intent before engine invocation."""
+    entry = {
+        "scenario_id": scenario_id,
+        "gate_id": gate_id,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    path = intent_path or ACCESS_INTENT_PATH
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+    return entry
 
 
 def count_events(path: str) -> int:
@@ -412,6 +432,11 @@ def run_study(
             try:
                 for _ in range(timing_runs):
                     out_path = os.path.join(tmpdir, f"{scenario_id}.jsonl")
+                    if scenario_id in heldout_ids:
+                        append_access_intent(
+                            scenario_id=scenario_id,
+                            gate_id=gate_id,
+                        )
                     exit_code, elapsed = run_single_scenario(
                         binary=chosen_binary,
                         scenario_id=scenario_id,

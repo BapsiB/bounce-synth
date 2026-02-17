@@ -1,0 +1,40 @@
+{
+  "scenario_id": "SELFTEST-inadmissible-short-ref",
+  "schema_version": "1.1",
+  "family": "FL-HO",
+  "provenance_tier": 1,
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 200
+  },
+  "reference_events": [
+    {
+      "ball_id": 0,
+      "contact": { "x": "0", "y": "0" },
+      "seq": 0,
+      "t": "1",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": { "x": "0", "y": "0" },
+      "seq": 1,
+      "t": "2",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": { "x": "0", "y": "0" },
+      "seq": 2,
+      "t": "3",
+      "tier": 1
+    },
+    {
+      "ball_id": 0,
+      "contact": { "x": "0", "y": "0" },
+      "seq": 3,
+      "t": "4",
+      "tier": 1
+    }
+  ]
+}

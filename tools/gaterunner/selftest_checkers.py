@@ -6,13 +6,14 @@ import json
 import os
 import sys
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "gaterunner"))
 
 from check_p1a import (  # noqa: E402
     check_center_ball_symmetry,
+    check_fixture_admissibility,
     compare_reference_agreement,
     read_engine_events,
 )
@@ -31,6 +32,8 @@ class VectorSpec:
     expected_fail: bool = False
     zero_event: bool = False
     symmetry: bool = False
+    inadmissible: bool = False
+    na_reporting: bool = False
     window_assert: int | None = None
 
 
@@ -48,6 +51,11 @@ VECTORS: list[VectorSpec] = [
     VectorSpec("termination_settle", expect_pass=True, window_assert=2),
     VectorSpec("termination_horizon", expect_pass=True, window_assert=2),
     VectorSpec("termination_cap", expect_pass=True, window_assert=12),
+    VectorSpec("inadmissible_short_ref", expect_pass=False, inadmissible=True),
+    VectorSpec("tie_set_swap", expect_pass=True),
+    VectorSpec("tie_set_value_fail", expect_pass=False, expected_fail=True),
+    VectorSpec("tie_set_boundary_order", expect_pass=False, expected_fail=True),
+    VectorSpec("na_reporting", expect_pass=False, inadmissible=True, na_reporting=True),
 ]
 
 
@@ -74,6 +82,17 @@ def run_vector(spec: VectorSpec) -> tuple[str, str, str]:
     fixture, refs, eng = load_vector(spec.name)
     scenario_id = fixture.get("scenario_id", spec.name)
 
+    if spec.inadmissible:
+        verdict_class, rule = check_fixture_admissibility(fixture, scenario_id)
+        passed = verdict_class is None
+        if spec.na_reporting:
+            detail = f"rule={rule} worst=n/a"
+            status = "PASS" if verdict_class == "INADMISSIBLE_FIXTURE" and "n/a" in detail else "FAIL"
+            return spec.name, status, detail
+        detail = f"verdict={verdict_class} rule={rule}"
+        status = "INADMISSIBLE_FIXTURE" if verdict_class == "INADMISSIBLE_FIXTURE" else "FAIL"
+        return spec.name, status, detail
+
     if spec.zero_event:
         passed = len(refs) == 0 and len(eng) == 0
         detail = "count-only empty reference and engine"
@@ -86,8 +105,14 @@ def run_vector(spec: VectorSpec) -> tuple[str, str, str]:
         window = derive_confirmatory_window(fixture, scenario_id)
         if spec.window_assert is not None and window != spec.window_assert:
             return spec.name, "FAIL", f"window={window} expected {spec.window_assert}"
-        passed, worst_dt, worst_ds = compare_reference_agreement(refs, eng, window)
-        detail = f"window={window} worst_|dt|={worst_dt:.6e} worst_|ds|={worst_ds:.6e}"
+        passed, worst_dt, worst_ds, rules = compare_reference_agreement(refs, eng, window)
+        if worst_dt is None or worst_ds is None:
+            detail = f"window={window} worst_|dt|=n/a worst_|ds|=n/a rules={','.join(rules)}"
+        else:
+            detail = (
+                f"window={window} worst_|dt|={worst_dt:.6e} worst_|ds|={worst_ds:.6e} "
+                f"rules={','.join(rules)}"
+            )
 
     if spec.expected_fail:
         status = "expected-fail ok" if not passed else "FAIL"

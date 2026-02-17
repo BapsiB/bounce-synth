@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import sys
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
@@ -32,6 +31,8 @@ MANIFESTS_DIR = os.path.join(REPO_ROOT, "tools", "gaterunner", "manifests")
 QUASI_WINDOW = 12
 EXPLORATORY_END = 25
 D4_SCENE_SCENARIO = "HOB-parabola-D4scene-1"
+DELTA_ORDER = Fraction(1, 10**12)
+ZERO_EVENT_GRAZING = frozenset({"HO-graze-parabola-1", "HOB-graze-parabola-1"})
 
 QUASI_IDS = {
     "HOB-poly-quasichaotic-1",
@@ -50,9 +51,11 @@ class ScenarioResult:
     window: int
     ref_count: int
     eng_count: int
-    worst_dt: float
-    worst_ds: float
-    pass_primary: bool
+    verdict_class: str
+    rules_fired: list[str] = field(default_factory=list)
+    worst_dt: float | None = None
+    worst_ds: float | None = None
+    pass_primary: bool = False
     notes: str = ""
 
 
@@ -91,8 +94,122 @@ def confirmatory_window(fixture: dict[str, Any], scenario_id: str) -> int:
     return derive_confirmatory_window(fixture, scenario_id)
 
 
-def parse_event_line(line: str) -> dict[str, Any]:
-    return json.loads(line)
+def reference_time_fraction(ref: dict[str, Any]) -> Fraction:
+    return parse_reference_number(str(ref["t"]))
+
+
+def check_fixture_admissibility(
+    fixture: dict[str, Any],
+    scenario_id: str,
+) -> tuple[str | None, str]:
+    """v1.7 G1 — return (verdict_class, rule) when inadmissible."""
+    if scenario_id in ZERO_EVENT_GRAZING:
+        return None, ""
+
+    refs = fixture.get("reference_events", [])
+    ref_len = len(refs)
+    termination = fixture.get("reference_termination")
+    if not termination:
+        return "INADMISSIBLE_FIXTURE", "G1:missing_reference_termination"
+
+    mode = termination["mode"]
+    if mode in ("horizon", "cap"):
+        n = int(termination["n_events"])
+        if ref_len != n:
+            return "INADMISSIBLE_FIXTURE", f"G1:reference_length_{ref_len}_!=_n_{n}"
+    elif mode == "settle":
+        if ref_len < 1:
+            return "INADMISSIBLE_FIXTURE", "G1:settle_reference_empty"
+    else:
+        return "INADMISSIBLE_FIXTURE", f"G1:unknown_mode_{mode!r}"
+    return None, ""
+
+
+def build_tie_sets(refs: list[dict[str, Any]], window: int) -> list[list[int]]:
+    if window <= 0:
+        return []
+    sets: list[list[int]] = []
+    current = [0]
+    for index in range(1, window):
+        delta_t = abs(
+            reference_time_fraction(refs[index]) - reference_time_fraction(refs[index - 1])
+        )
+        if delta_t < DELTA_ORDER:
+            current.append(index)
+        else:
+            sets.append(current)
+            current = [index]
+    sets.append(current)
+    return sets
+
+
+def event_identity_matches(ref: dict[str, Any], event: dict[str, Any]) -> bool:
+    return int(ref["ball_id"]) == int(event.get("ball_id", -1)) and int(ref["seq"]) == int(
+        event.get("seq", -1)
+    )
+
+
+def compare_reference_agreement(
+    refs: list[dict[str, Any]],
+    eng: list[dict[str, Any]],
+    window: int,
+) -> tuple[bool, float | None, float | None, list[str]]:
+    """Compare reference events to engine events (v1.7 G3 tie-set pairing)."""
+    rules = ["reference_agreement", "G3_tie_set"]
+    if len(refs) == 0 and len(eng) == 0:
+        return True, 0.0, 0.0, rules
+
+    if len(refs) < window or len(eng) < window:
+        return False, None, None, rules + ["reference_agreement:shortfall"]
+
+    tie_sets = build_tie_sets(refs, window)
+    worst_dt = Fraction(0)
+    worst_ds = Fraction(0)
+    ok = True
+    eng_idx = 0
+
+    for set_num, ref_indices in enumerate(tie_sets):
+        chunk_size = len(ref_indices)
+        if eng_idx + chunk_size > len(eng):
+            ok = False
+            break
+
+        eng_slice = eng[eng_idx : eng_idx + chunk_size]
+        eng_idx += chunk_size
+
+        ref_ball_ids = sorted(int(refs[i]["ball_id"]) for i in ref_indices)
+        eng_ball_ids = sorted(int(event.get("ball_id", -1)) for event in eng_slice)
+        if ref_ball_ids != eng_ball_ids:
+            ok = False
+
+        for ref_index in ref_indices:
+            ref = refs[ref_index]
+            ball_id = int(ref["ball_id"])
+            matches = [
+                event for event in eng_slice if int(event.get("ball_id", -1)) == ball_id
+            ]
+            if len(matches) != 1:
+                ok = False
+                continue
+            dt, ds = compare_event_deltas(ref, matches[0])
+            worst_dt = max(worst_dt, dt)
+            worst_ds = max(worst_ds, ds)
+            if dt > EXACT_TOL_T or ds > EXACT_TOL_S:
+                ok = False
+
+        if set_num + 1 < len(tie_sets):
+            next_indices = tie_sets[set_num + 1]
+            ref_last = refs[ref_indices[-1]]
+            ref_first = refs[next_indices[0]]
+            if eng_idx >= len(eng):
+                ok = False
+            else:
+                if not event_identity_matches(ref_last, eng_slice[-1]):
+                    ok = False
+                if not event_identity_matches(ref_first, eng[eng_idx]):
+                    ok = False
+
+    return ok, float(worst_dt), float(worst_ds), rules
 
 
 def read_engine_events(path: str) -> list[dict[str, Any]]:
@@ -107,40 +224,6 @@ def read_engine_events(path: str) -> list[dict[str, Any]]:
                 continue
             events.append(obj)
     return events
-
-
-def compare_reference_agreement(
-    refs: list[dict[str, Any]],
-    eng: list[dict[str, Any]],
-    window: int,
-) -> tuple[bool, float, float]:
-    """Compare reference events to engine events using exact rational tolerances.
-
-    Pairing is by positional index i in range(window). ball_id/seq mismatches at any
-    index fail primary; value comparison still runs for diagnostics.
-  """
-    if len(refs) == 0 and len(eng) == 0:
-        return True, 0.0, 0.0
-
-    worst_dt = Fraction(0)
-    worst_ds = Fraction(0)
-    ok = True
-    if len(refs) < window or len(eng) < window:
-        ok = False
-    else:
-        for i in range(window):
-            ref = refs[i]
-            ev = eng[i]
-            if int(ref["ball_id"]) != int(ev.get("ball_id", -1)):
-                ok = False
-            if int(ref["seq"]) != int(ev.get("seq", -1)):
-                ok = False
-            dt, ds = compare_event_deltas(ref, ev)
-            worst_dt = max(worst_dt, dt)
-            worst_ds = max(worst_ds, ds)
-            if dt > EXACT_TOL_T or ds > EXACT_TOL_S:
-                ok = False
-    return ok, float(worst_dt), float(worst_ds)
 
 
 def engine_contact_x(event: dict[str, Any]) -> Fraction:
@@ -214,6 +297,12 @@ def check_center_ball_symmetry(
     return True, ""
 
 
+def format_worst(value: float | None, rule: str) -> str:
+    if value is None:
+        return f"n/a ({rule})"
+    return f"{value:.6e}"
+
+
 def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] | None]:
     fixture_path = os.path.join(HELDOUT_DIR, scenario_id + ".json")
     event_path = os.path.join(EVENTS_DIR, "P1-A", scenario_id + ".jsonl")
@@ -223,21 +312,55 @@ def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] |
     refs = fixture.get("reference_events", [])
     eng = read_engine_events(event_path) if os.path.isfile(event_path) else []
 
-    if scenario_id in ("HO-graze-parabola-1", "HOB-graze-parabola-1"):
+    if scenario_id in ZERO_EVENT_GRAZING:
         ok = len(refs) == 0 and len(eng) == 0
         return (
             ScenarioResult(
-                scenario_id, family, regime, tier, 0, 0, len(eng), 0.0, 0.0, ok,
-                "empty-reference grazing fixture",
+                scenario_id=scenario_id,
+                family=family,
+                regime=regime,
+                tier=tier,
+                window=0,
+                ref_count=0,
+                eng_count=len(eng),
+                verdict_class="PASS" if ok else "FAIL",
+                rules_fired=["zero_event_grazing"],
+                worst_dt=0.0 if ok else None,
+                worst_ds=0.0 if ok else None,
+                pass_primary=ok,
+                notes="empty-reference grazing fixture",
+            ),
+            None,
+        )
+
+    inadmissible_class, inadmissible_rule = check_fixture_admissibility(fixture, scenario_id)
+    if inadmissible_class is not None:
+        return (
+            ScenarioResult(
+                scenario_id=scenario_id,
+                family=family,
+                regime=regime,
+                tier=tier,
+                window=confirmatory_window(fixture, scenario_id),
+                ref_count=len(refs),
+                eng_count=len(eng),
+                verdict_class=inadmissible_class,
+                rules_fired=[inadmissible_rule],
+                worst_dt=None,
+                worst_ds=None,
+                pass_primary=False,
+                notes="fixture defect — engine comparison not performed",
             ),
             None,
         )
 
     window = confirmatory_window(fixture, scenario_id)
-    ok, worst_dt, worst_ds = compare_reference_agreement(refs, eng, window)
+    ok, worst_dt, worst_ds, rules = compare_reference_agreement(refs, eng, window)
+    rules_fired = list(rules)
     sym_ok, sym_note = check_center_ball_symmetry(scenario_id, fixture, refs, eng, window)
     if not sym_ok:
         ok = False
+        rules_fired.append("D4_center_ball_symmetry")
     notes = sym_note
 
     exploratory = None
@@ -257,8 +380,19 @@ def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] |
 
     return (
         ScenarioResult(
-            scenario_id, family, regime, tier, window, len(refs), len(eng),
-            worst_dt, worst_ds, ok, notes,
+            scenario_id=scenario_id,
+            family=family,
+            regime=regime,
+            tier=tier,
+            window=window,
+            ref_count=len(refs),
+            eng_count=len(eng),
+            verdict_class="PASS" if ok else "FAIL",
+            rules_fired=rules_fired,
+            worst_dt=worst_dt,
+            worst_ds=worst_ds,
+            pass_primary=ok,
+            notes=notes,
         ),
         exploratory,
     )
@@ -301,6 +435,11 @@ def execute_study(study_path: str, manifest_out: str) -> int:
         out_path = os.path.join(EVENTS_DIR, study_id, scenario_id + ".jsonl")
         wall_times: list[float] = []
         exit_code = 0
+        if scenario_id in heldout_ids:
+            gaterunner.append_access_intent(
+                scenario_id=scenario_id,
+                gate_id=gate_id,
+            )
         try:
             for _ in range(timing_runs):
                 exit_code, elapsed = gaterunner.run_single_scenario(
@@ -377,28 +516,38 @@ def print_report(manifest_path: str) -> int:
         if exploratory:
             exploratory_rows.append(exploratory)
 
-    print("P1-A per-scenario worst errors (confirmatory window):")
-    print(f"{'scenario_id':<28} {'window':>6} {'worst_|dt|':>14} {'worst_|ds|':>14} {'verdict':>8}")
-    corpus_pass = True
+    print("P1-A per-scenario verdict table (confirmatory window):")
+    print(
+        f"{'scenario_id':<28} {'verdict':<22} {'rules':<36} "
+        f"{'worst_|dt|':>18} {'worst_|ds|':>18}"
+    )
+    inadmissible_ids: list[str] = []
+    admissible_results: list[ScenarioResult] = []
     for row in sorted(results, key=lambda r: r.scenario_id):
-        verdict = "PASS" if row.pass_primary else "FAIL"
-        if not row.pass_primary:
-            corpus_pass = False
+        if row.verdict_class == "INADMISSIBLE_FIXTURE":
+            inadmissible_ids.append(row.scenario_id)
+        else:
+            admissible_results.append(row)
+        rules = ",".join(row.rules_fired)
+        preclude = row.rules_fired[0] if row.verdict_class == "INADMISSIBLE_FIXTURE" else "comparison"
+        dt_text = format_worst(row.worst_dt, preclude)
+        ds_text = format_worst(row.worst_ds, preclude)
         print(
-            f"{row.scenario_id:<28} {row.window:>6} {row.worst_dt:>14.6e} "
-            f"{row.worst_ds:>14.6e} {verdict:>8} {row.notes}"
+            f"{row.scenario_id:<28} {row.verdict_class:<22} {rules:<36} "
+            f"{dt_text:>18} {ds_text:>18} {row.notes}"
         )
 
-    print("\nPer-family distribution (worst |dt|):")
+    print("\nPer-family distribution (worst |dt|, admissible scenarios only):")
     by_family: dict[str, list[float]] = defaultdict(list)
     by_regime: dict[str, list[float]] = defaultdict(list)
-    for row in results:
-        by_family[row.family].append(row.worst_dt)
-        by_regime[row.regime].append(row.worst_dt)
+    for row in admissible_results:
+        if row.worst_dt is not None:
+            by_family[row.family].append(row.worst_dt)
+            by_regime[row.regime].append(row.worst_dt)
     for key in sorted(by_family):
         vals = by_family[key]
         print(f"  {key}: n={len(vals)} max={max(vals):.6e} median={sorted(vals)[len(vals)//2]:.6e}")
-    print("\nPer-regime distribution (worst |dt|):")
+    print("\nPer-regime distribution (worst |dt|, admissible scenarios only):")
     for key in sorted(by_regime):
         vals = by_regime[key]
         print(f"  {key}: n={len(vals)} max={max(vals):.6e} median={sorted(vals)[len(vals)//2]:.6e}")
@@ -411,20 +560,20 @@ def print_report(manifest_path: str) -> int:
                 f"    event {item['event']:>2}: |dt|={item['abs_dt']:.6e} |ds|={item['abs_ds']:.6e}"
             )
 
-    families = family_counts(results)
-    dom = largest_family(families)
+    families = family_counts(admissible_results)
+    dom = largest_family(families) if families else "none"
     print(f"\nRed team — leave-one-family-out (exclude {dom}):")
-    rt_results = [r for r in results if r.family != dom]
+    rt_results = [r for r in admissible_results if r.family != dom]
     rt_pass = all(r.pass_primary for r in rt_results)
     print(f"  scenarios={len(rt_results)} verdict={'PASS' if rt_pass else 'FAIL'}")
 
     print("\nRed team — Tier-1 fixtures only:")
-    t1_results = [r for r in results if r.tier == 1]
+    t1_results = [r for r in admissible_results if r.tier == 1]
     t1_pass = all(r.pass_primary for r in t1_results)
     print(f"  scenarios={len(t1_results)} verdict={'PASS' if t1_pass else 'FAIL'}")
 
     d4_row = next((r for r in results if r.scenario_id == D4_SCENE_SCENARIO), None)
-    if d4_row is not None:
+    if d4_row is not None and d4_row.verdict_class != "INADMISSIBLE_FIXTURE":
         fixture = load_json(os.path.join(HELDOUT_DIR, D4_SCENE_SCENARIO + ".json"))
         refs = fixture.get("reference_events", [])
         eng = read_engine_events(os.path.join(EVENTS_DIR, "P1-A", D4_SCENE_SCENARIO + ".jsonl"))
@@ -438,9 +587,17 @@ def print_report(manifest_path: str) -> int:
             + (f" — {sym_note}" if sym_note else "")
         )
 
-    worst_dt = max((r.worst_dt for r in results), default=0.0)
-    worst_ds = max((r.worst_ds for r in results), default=0.0)
+    admissible_pass = all(r.pass_primary for r in admissible_results)
+    corpus_pass = admissible_pass and not inadmissible_ids
+    worst_dt_vals = [r.worst_dt for r in admissible_results if r.worst_dt is not None]
+    worst_ds_vals = [r.worst_ds for r in admissible_results if r.worst_ds is not None]
+    worst_dt = max(worst_dt_vals, default=0.0)
+    worst_ds = max(worst_ds_vals, default=0.0)
+    inadmissible_text = ", ".join(sorted(inadmissible_ids)) if inadmissible_ids else "none"
     print(f"\nP1-A CORPUS VERDICT: {'PASS' if corpus_pass else 'FAIL'}")
+    print(f"  admissible scenarios: {len(admissible_results)}/{len(results)} PASS="
+          f"{sum(1 for r in admissible_results if r.pass_primary)}")
+    print(f"  INADMISSIBLE_FIXTURE list: {inadmissible_text}")
     print(f"  corpus worst |dt|={worst_dt:.6e}  corpus worst |ds|={worst_ds:.6e}")
     return 0 if corpus_pass else 1
 
