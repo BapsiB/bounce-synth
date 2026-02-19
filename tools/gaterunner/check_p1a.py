@@ -303,6 +303,86 @@ def format_worst(value: float | None, rule: str) -> str:
     return f"{value:.6e}"
 
 
+def _event_label(event: dict[str, Any], source: str) -> str:
+    if source == "reference":
+        return f"(t={event['t']!r}, ball_id={event['ball_id']}, seq={event['seq']})"
+    t_val = event.get("t", event.get("t_hex", "?"))
+    return f"(t={t_val!r}, ball_id={event.get('ball_id')}, seq={event.get('seq')})"
+
+
+def verbose_scenario(scenario_id: str) -> int:
+    """Per-event G3 tie-set pairing listing over the confirmatory window."""
+    fixture_path = os.path.join(HELDOUT_DIR, scenario_id + ".json")
+    event_path = os.path.join(EVENTS_DIR, "P1-A", scenario_id + ".jsonl")
+    fixture = load_json(fixture_path)
+    refs = fixture.get("reference_events", [])
+    eng = read_engine_events(event_path)
+    window = confirmatory_window(fixture, scenario_id)
+    ref_window = refs[:window]
+
+    print(f"verbose-scenario: {scenario_id}")
+    print(f"window={window} ref_total={len(refs)} eng_total={len(eng)}")
+    print(
+        f"{'pos':>4} {'ref':<48} {'eng':<48} {'match':<8}"
+    )
+
+    matched_eng: set[int] = set()
+    eng_idx = 0
+    tie_sets = build_tie_sets(refs, window)
+    pos = 0
+
+    for set_num, ref_indices in enumerate(tie_sets):
+        chunk_size = len(ref_indices)
+        eng_slice = eng[eng_idx : eng_idx + chunk_size] if eng_idx + chunk_size <= len(eng) else []
+        for local_i, ref_index in enumerate(ref_indices):
+            ref = refs[ref_index]
+            ball_id = int(ref["ball_id"])
+            eng_match = None
+            eng_match_idx = None
+            for j, event in enumerate(eng_slice):
+                if int(event.get("ball_id", -1)) == ball_id:
+                    eng_match = event
+                    eng_match_idx = eng_idx + j
+                    break
+            if eng_match is not None and eng_match_idx is not None:
+                matched_eng.add(eng_match_idx)
+            identity_ok = (
+                eng_match is not None
+                and int(ref["ball_id"]) == int(eng_match.get("ball_id", -1))
+                and int(ref["seq"]) == int(eng_match.get("seq", -1))
+            )
+            value_ok = False
+            if eng_match is not None:
+                dt, ds = compare_event_deltas(ref, eng_match)
+                value_ok = dt <= EXACT_TOL_T and ds <= EXACT_TOL_S
+            status = "match" if identity_ok and value_ok else "mismatch"
+            eng_label = _event_label(eng_match, "engine") if eng_match else "(none)"
+            print(
+                f"{pos:4d} {_event_label(ref, 'reference'):<48} {eng_label:<48} {status:<8}"
+            )
+            pos += 1
+        eng_idx += chunk_size
+
+    first_orphan = None
+    for idx in range(min(window, len(eng))):
+        if idx not in matched_eng:
+            first_orphan = eng[idx]
+            print(
+                "first_engine_event_without_reference_counterpart: "
+                + _event_label(first_orphan, "engine")
+            )
+            break
+    if first_orphan is None and len(eng) > window:
+        first_orphan = eng[window]
+        print(
+            "first_engine_event_without_reference_counterpart: "
+            + _event_label(first_orphan, "engine")
+        )
+    elif first_orphan is None:
+        print("first_engine_event_without_reference_counterpart: (none in window)")
+    return 0
+
+
 def compare_scenario(scenario_id: str) -> tuple[ScenarioResult, dict[str, Any] | None]:
     fixture_path = os.path.join(HELDOUT_DIR, scenario_id + ".json")
     event_path = os.path.join(EVENTS_DIR, "P1-A", scenario_id + ".jsonl")
@@ -611,7 +691,14 @@ def main() -> int:
         "--manifest",
         default=os.path.join(MANIFESTS_DIR, "P1-A.json"),
     )
+    parser.add_argument(
+        "--verbose-scenario",
+        metavar="SCENARIO_ID",
+        help="per-event G3 pairing listing for one scenario (read-only)",
+    )
     args = parser.parse_args()
+    if args.verbose_scenario:
+        return verbose_scenario(args.verbose_scenario)
     if args.execute:
         return execute_study(args.study, args.manifest)
     if args.check:

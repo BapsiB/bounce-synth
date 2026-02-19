@@ -24,6 +24,49 @@ SCHEMA_V11_PATH = os.path.join(REPO_ROOT, "config", "scenario-fixture-schema-v1.
 
 HELDOUT_LOCK_ENV = "BOUNCE_HELDOUT_LOCK"
 
+CELL_TIERS: dict[str, int] = {
+    "HOB-flat-settle-1": 1,
+    "HOB-flat-settle-2": 1,
+    "HOB-flat-settle-3": 1,
+    "HOB-flat-settle-4": 1,
+    "HOB-parabola-settle-1": 1,
+    "HOB-parabola-settle-2": 1,
+    "HOB-graze-parabola-1": 1,
+    "HOB-graze-parabola-2": 1,
+    "HOB-graze-parabola-3": 1,
+    "HOB-poly-settle-3": 2,
+    "HOB-poly-settle-4": 2,
+    "HOB-poly-settle-5": 2,
+    "HOB-poly-settle-6": 2,
+    "HOB-poly-quasichaotic-1": 2,
+    "HOB-poly-quasichaotic-2": 2,
+    "HOB-poly-quasichaotic-3": 2,
+    "HOB-poly-quasichaotic-4": 2,
+    "HOB-bezier-settle-1": 2,
+    "HOB-bezier-settle-2": 2,
+    "HOB-bezier-settle-3": 2,
+    "HOB-poly-double-root-1": 2,
+    "HOB2-flat-periodic-1": 1,
+    "HOB2-flat-periodic-2": 1,
+    "HOB2-flat-periodic-3": 1,
+    "HOB2-parabola-periodic-1": 1,
+    "HOB2-parabola-periodic-2": 1,
+    "HOB2-poly-periodic-1": 2,
+    "HOB2-poly-periodic-2": 2,
+    "HOB2-bezier-periodic-1": 2,
+    "HOB2-bezier-periodic-2": 2,
+    "HOB2-parabola-settle-3": 1,
+    "HOB2-parabola-settle-4": 1,
+    "HOB2-parabola-D4scene-1": 1,
+}
+
+QUASI_IDS = {
+    "HOB-poly-quasichaotic-1",
+    "HOB-poly-quasichaotic-2",
+    "HOB-poly-quasichaotic-3",
+    "HOB-poly-quasichaotic-4",
+}
+
 REQUIRED_SCENARIO_KEYS = (
     "schema_version",
     "scenario_id",
@@ -203,6 +246,148 @@ def run_validate() -> int:
     return 0
 
 
+def _parse_mpf(text: str) -> float:
+    if "/" in text:
+        left, right = text.split("/", 1)
+        return float(left) / float(right)
+    return float(text)
+
+
+def h3_g1(record: dict) -> tuple[bool, str]:
+    refs = record.get("reference_events", [])
+    term = record.get("reference_termination", {})
+    mode = term.get("mode")
+    if mode in ("horizon", "cap"):
+        n = int(term["n_events"])
+        ok = len(refs) == n
+        return ok, f"G1_reference_length len={len(refs)} n={n} pass={ok}"
+    if mode == "settle":
+        ok = len(refs) >= 1
+        return ok, f"G1_settle_length len={len(refs)} pass={ok}"
+    return False, f"G1_unknown_mode mode={mode!r} pass=False"
+
+
+def h3_g2(record: dict) -> tuple[bool, str]:
+    domain = record["curve"].get("domain", ["-100", "100"])
+    lo = _parse_mpf(str(domain[0]))
+    hi = _parse_mpf(str(domain[1]))
+    worst_margin = None
+    for event in record["reference_events"]:
+        x = _parse_mpf(str(event["contact"]["x"]))
+        margin = min(x - lo, hi - x)
+        worst_margin = margin if worst_margin is None else min(worst_margin, margin)
+    ok = worst_margin is not None and worst_margin >= 0
+    return ok, f"G2_confinement worst_margin={worst_margin} pass={ok}"
+
+
+def h3_d4_termination(record: dict) -> tuple[bool, str]:
+    sid = record["scenario_id"]
+    term = record["reference_termination"]
+    mode = term["mode"]
+    if sid in QUASI_IDS:
+        ok = mode == "cap" and term.get("n_events") == 25
+        return ok, f"D4_quasi mode={mode} n={term.get('n_events')} pass={ok}"
+    if "periodic" in sid or sid.startswith("HOB2-") and "periodic" in sid:
+        ok = mode == "horizon" and term.get("n_events") == 200
+        return ok, f"D4_periodic mode={mode} n={term.get('n_events')} pass={ok}"
+    if "settle" in sid or "double-root" in sid or "graze" in sid or "D4scene" in sid:
+        ok = mode == "settle"
+        return ok, f"D4_settle mode={mode} pass={ok}"
+    return False, f"D4_unclassified sid={sid} pass=False"
+
+
+def h3_d3_d4scene(record: dict) -> tuple[bool, str]:
+    if not record["scenario_id"].endswith("D4scene-1"):
+        return True, "D3_n/a pass=True"
+    curve = record["curve"]
+    coeffs = curve.get("coeffs", [])
+    even_ok = len(coeffs) >= 3 and coeffs[1] == "0" and float(coeffs[0]) == 0
+    a_ok = float(coeffs[2]) > 0 if len(coeffs) >= 3 else False
+    balls = record["initial_state"]
+    r = _parse_mpf(str(balls[0]["radius"]))
+    positions = [_parse_mpf(str(b["pos"]["x"])) for b in balls]
+    if len(positions) == 5 and positions == sorted(positions):
+        s = positions[2] - positions[1]
+        sep_ok = s > 2 * r
+    else:
+        sep_ok = False
+    clear_ok = True
+    a = float(coeffs[2]) if len(coeffs) >= 3 else 0.0
+    for ball in balls:
+        x = _parse_mpf(str(ball["pos"]["x"]))
+        y = _parse_mpf(str(ball["pos"]["y"]))
+        clearance = y - a * x * x - r
+        if clearance < r:
+            clear_ok = False
+    ok = even_ok and a_ok and sep_ok and clear_ok and len(balls) == 5
+    return ok, (
+        f"D3_even={even_ok} D3_a_pos={a_ok} D3_s_gt_2r={sep_ok} "
+        f"D3_clearances={clear_ok} ball_count={len(balls)} pass={ok}"
+    )
+
+
+def validate_h3_row(record: dict) -> tuple[bool, list[str]]:
+    sid = record["scenario_id"]
+    rows: list[str] = []
+    ok_all = True
+    schema_ok = record.get("schema_version") == "1.1"
+    rows.append(f"schema_version={record.get('schema_version')} pass={schema_ok}")
+    ok_all &= schema_ok
+    expected_tier = CELL_TIERS.get(sid)
+    tier_ok = expected_tier is not None and record.get("provenance_tier") == expected_tier
+    rows.append(f"provenance_tier={record.get('provenance_tier')} expected={expected_tier} pass={tier_ok}")
+    ok_all &= tier_ok
+    for check_fn in (h3_g1, h3_g2, h3_d4_termination, h3_d3_d4scene):
+        ok, text = check_fn(record)
+        rows.append(text)
+        ok_all &= ok
+    return ok_all, rows
+
+
+def run_h3_validate() -> int:
+    names = list_heldout_scenarios()
+    all_ok = True
+    for name in names:
+        sid = name[:-5]
+        path = os.path.join(HELDOUT_DIR, name)
+        record = load_json(path)
+        if not isinstance(record, dict):
+            raise ValueError(f"{path}: expected object")
+        ok, rows = validate_h3_row(record)
+        all_ok &= ok
+        print(f"H3 {sid}: {'PASS' if ok else 'FAIL'}")
+        for row in rows:
+            print(f"  {row}")
+    print(f"h3-validate-{'ok' if all_ok else 'failed'} fixtures={len(names)}")
+    return 0 if all_ok else 1
+
+
+def run_selftest_broken() -> int:
+    broken = {
+        "schema_version": "1.1",
+        "scenario_id": "SELFTEST-broken-short-ref",
+        "provenance_tier": 1,
+        "family": "FL-HO",
+        "curve": {"curve_id": "x", "family": "polynomial", "coeffs": ["0"], "domain": ["0", "1"]},
+        "initial_state": [{"ball_id": 0, "pos": {"x": "0", "y": "1"}, "vel": {"vx": "0", "vy": "0"},
+                           "radius": "0.1", "restitution": "1"}],
+        "physics": {"gravity": "10"},
+        "reference_events": [{"seq": 0, "t": "1", "ball_id": 0, "contact": {"x": "0", "y": "0"}, "tier": 1}],
+        "reference_termination": {"mode": "horizon", "n_events": 200},
+        "verification": {"method": "selftest", "residual_max": "0"},
+        "provenance": {"tier": 1},
+    }
+    ok, rows = validate_h3_row(broken)
+    print(f"H3 SELFTEST-broken-short-ref: {'PASS' if ok else 'FAIL'}")
+    for row in rows:
+        print(f"  {row}")
+    if ok:
+        print("selftest-broken-FAILED: expected reject")
+        return 1
+    print("selftest-broken-ok rejected")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="I-003 scenario store validator")
     parser.add_argument(
@@ -210,10 +395,26 @@ def main() -> int:
         action="store_true",
         help="exit 0 only when BOUNCE_HELDOUT_LOCK=1",
     )
+    parser.add_argument(
+        "--h3",
+        action="store_true",
+        help="run PREREG v1.8 H3 per-fixture validator rows on heldout corpus",
+    )
+    parser.add_argument(
+        "--selftest-broken",
+        action="store_true",
+        help="fail-loud proof: reject a deliberately short-reference dummy",
+    )
     args = parser.parse_args()
     try:
         if args.check_heldout_access:
             return check_heldout_access()
+        if args.selftest_broken:
+            return run_selftest_broken()
+        if args.h3:
+            code = run_h3_validate()
+            if code != 0:
+                return code
         return run_validate()
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"validate-store-failed: {exc}")
