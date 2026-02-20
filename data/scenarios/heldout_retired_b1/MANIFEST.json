@@ -1,0 +1,79 @@
+{
+  "description": "Retired corpus-B disclosed fixtures (I-003-T6 / PREREG v1.8 H2).",
+  "fixtures": [
+    {
+      "body_sha256": "a27487951b48453c87d1fb21189026a303372703b33401ed6fc1e4f1d04faa21",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "5d7f6f4c438aba51157f96e0b8e8a6431a7151dcafb41b5bee3336dd99b16e4f",
+      "scenario_id": "HOB-bezier-periodic-1"
+    },
+    {
+      "body_sha256": "c8948100500d152a9d3e4ad292c4c168af6925abea4593009d2805c9db8c48dc",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "27d7841915b6600d601f7ecca460ce73318599c302a3938d178b9e56ee47738c",
+      "scenario_id": "HOB-bezier-periodic-2"
+    },
+    {
+      "body_sha256": "c15f82291a7dd5c73efe4b23e59778a9db2b60ee3364a657875c67f878820dc2",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "9137b5ca8045f0565d7caa3f642b88660bd8fde98b004937cab3d8f0af8d4045",
+      "scenario_id": "HOB-flat-periodic-1"
+    },
+    {
+      "body_sha256": "13cd5f0a210f9395163445548de5b473fd5e97098ead1e5cc0b905263df6b799",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "dbdbfe146a81fe151716db587ea50b05ec198845d202a510aebc2e4d3653ccaa",
+      "scenario_id": "HOB-flat-periodic-2"
+    },
+    {
+      "body_sha256": "7caf84983547fdaa06f88a2dabe8a7b098d27d4d93767c9a9260646035c7dce6",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "2a9b75d1bf337a823fbe605541fd89b777c570f517f96d3400d56bff6acd0f8c",
+      "scenario_id": "HOB-flat-periodic-3"
+    },
+    {
+      "body_sha256": "f967b3552427b6b0e9e529e885957ecd0b5feee804fced51dca431198b76f88e",
+      "reason_code": "ENGINE_FAIL_DISCLOSED",
+      "reference_sha256": "7732f3607d1079aed1ad3361631b1b3e35a9609c238c32b2bc5124e3101dd8ff",
+      "scenario_id": "HOB-parabola-D4scene-1"
+    },
+    {
+      "body_sha256": "24f5213aa49a8dde83ec4cd17f3f99a8998389b590a6a42b27923701803e5415",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "8e0e6f70f38c538fd1d407dc9c6cd6680556c38deafa75a4773ef6ad7603c8bf",
+      "scenario_id": "HOB-parabola-periodic-1"
+    },
+    {
+      "body_sha256": "8707f534cb9f6fcd2c48d81521d3f78f4993c731edfab3b9f43fc4e76f7cbf26",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "5783dc160730ebf8f4af286343b0c6a5f2ddb92ecaff0196b9e5c081c15fbb2e",
+      "scenario_id": "HOB-parabola-periodic-2"
+    },
+    {
+      "body_sha256": "646a9770d3d3d97ff557c5a8045cd086f49686a215fb62f80889ea6eb7584fce",
+      "reason_code": "ENGINE_FAIL_DISCLOSED",
+      "reference_sha256": "c5a39d380b4f98d2a133823358fee0507a5b3f190aea7c9f3f4f8be90ea0407d",
+      "scenario_id": "HOB-parabola-settle-3"
+    },
+    {
+      "body_sha256": "89c872727d3c17f039fb7570440c44309ecea4ed6a0cc842bceffec19d5fc7ed",
+      "reason_code": "ENGINE_FAIL_DISCLOSED",
+      "reference_sha256": "4548d7c146e0bf8f25554e699152747f19c1845db2cd185cae92135ce6d3c0ac",
+      "scenario_id": "HOB-parabola-settle-4"
+    },
+    {
+      "body_sha256": "70459c4b6a8096249eaaa29bee5ea6992d3b395a3d32d52dc13c62b1670bdb1e",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "9a592099315252ea5062d7822581bfe9e0ec75429da7b3925f57e4de4d13f34f",
+      "scenario_id": "HOB-poly-periodic-1"
+    },
+    {
+      "body_sha256": "90e4ec8c5b532e5996d69a4689801da8466f3fe98191ec6d2cb8fee8d019907a",
+      "reason_code": "MINT_SHORT_REF",
+      "reference_sha256": "940977241673247f8dff52bd2c7b849ac96977a222700f2403541485c53d9561",
+      "scenario_id": "HOB-poly-periodic-2"
+    }
+  ],
+  "locked": true,
+  "schema_version": "1.1"
+}

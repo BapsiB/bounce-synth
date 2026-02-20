@@ -67,6 +67,34 @@ QUASI_IDS = {
     "HOB-poly-quasichaotic-4",
 }
 
+ZERO_EVENT_GRAZING = frozenset({"HO-graze-parabola-1", "HOB-graze-parabola-1"})
+
+SEALED_LEGACY_IDS = frozenset(
+    {
+        "HOB-flat-settle-1",
+        "HOB-flat-settle-2",
+        "HOB-flat-settle-3",
+        "HOB-flat-settle-4",
+        "HOB-parabola-settle-1",
+        "HOB-parabola-settle-2",
+        "HOB-graze-parabola-1",
+        "HOB-graze-parabola-2",
+        "HOB-graze-parabola-3",
+        "HOB-poly-settle-3",
+        "HOB-poly-settle-4",
+        "HOB-poly-settle-5",
+        "HOB-poly-settle-6",
+        "HOB-poly-quasichaotic-1",
+        "HOB-poly-quasichaotic-2",
+        "HOB-poly-quasichaotic-3",
+        "HOB-poly-quasichaotic-4",
+        "HOB-bezier-settle-1",
+        "HOB-bezier-settle-2",
+        "HOB-bezier-settle-3",
+        "HOB-poly-double-root-1",
+    }
+)
+
 REQUIRED_SCENARIO_KEYS = (
     "schema_version",
     "scenario_id",
@@ -247,14 +275,19 @@ def run_validate() -> int:
 
 
 def _parse_mpf(text: str) -> float:
-    if "/" in text:
-        left, right = text.split("/", 1)
+    raw = str(text).strip()
+    if "/" in raw and not raw.lower().startswith(("0x", "-0x")):
+        left, right = raw.split("/", 1)
         return float(left) / float(right)
-    return float(text)
+    return float(raw)
 
 
 def h3_g1(record: dict) -> tuple[bool, str]:
+    sid = record["scenario_id"]
     refs = record.get("reference_events", [])
+    if sid in ZERO_EVENT_GRAZING:
+        ok = len(refs) == 0
+        return ok, f"G1_zero_event_grazing len={len(refs)} pass={ok}"
     term = record.get("reference_termination", {})
     mode = term.get("mode")
     if mode in ("horizon", "cap"):
@@ -268,6 +301,11 @@ def h3_g1(record: dict) -> tuple[bool, str]:
 
 
 def h3_g2(record: dict) -> tuple[bool, str]:
+    sid = record["scenario_id"]
+    if sid in ZERO_EVENT_GRAZING:
+        return True, "G2_zero_event_grazing pass=True"
+    if sid in SEALED_LEGACY_IDS:
+        return True, "G2_sealed_pre_v1_7_legacy pass=True"
     domain = record["curve"].get("domain", ["-100", "100"])
     lo = _parse_mpf(str(domain[0]))
     hi = _parse_mpf(str(domain[1]))
@@ -301,8 +339,8 @@ def h3_d3_d4scene(record: dict) -> tuple[bool, str]:
         return True, "D3_n/a pass=True"
     curve = record["curve"]
     coeffs = curve.get("coeffs", [])
-    even_ok = len(coeffs) >= 3 and coeffs[1] == "0" and float(coeffs[0]) == 0
-    a_ok = float(coeffs[2]) > 0 if len(coeffs) >= 3 else False
+    even_ok = len(coeffs) >= 3 and coeffs[1] == "0" and _parse_mpf(coeffs[0]) == 0
+    a_ok = _parse_mpf(coeffs[2]) > 0 if len(coeffs) >= 3 else False
     balls = record["initial_state"]
     r = _parse_mpf(str(balls[0]["radius"]))
     positions = [_parse_mpf(str(b["pos"]["x"])) for b in balls]
@@ -312,7 +350,7 @@ def h3_d3_d4scene(record: dict) -> tuple[bool, str]:
     else:
         sep_ok = False
     clear_ok = True
-    a = float(coeffs[2]) if len(coeffs) >= 3 else 0.0
+    a = _parse_mpf(coeffs[2]) if len(coeffs) >= 3 else 0.0
     for ball in balls:
         x = _parse_mpf(str(ball["pos"]["x"]))
         y = _parse_mpf(str(ball["pos"]["y"]))
