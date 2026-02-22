@@ -1,25 +1,227 @@
 {
+  "_curvature_lines": [
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=0 |kappa|=0.088406797221232216646 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=1 |kappa|=0.090837518408367140587 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=2 |kappa|=0.094800276030121824997 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=3 |kappa|=0.099939585039280632757 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=4 |kappa|=0.1057088431549601779 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=5 |kappa|=0.11138127518950587621 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=6 |kappa|=0.11612778980296458154 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=7 |kappa|=0.11916896603688436394 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=8 |kappa|=0.1199650085667087185 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=9 |kappa|=0.11836946181631379714 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=10 |kappa|=0.11467372365208816497 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=11 |kappa|=0.10951962701461693158 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=12 |kappa|=0.10372409516534706635 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=13 |kappa|=0.0980951326601159729 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=14 |kappa|=0.093303314401899378169 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=15 |kappa|=0.089829138848824426719 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=16 |kappa|=0.087968180551069704785 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=17 |kappa|=0.087860297923215809625 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=18 |kappa|=0.089513201217627286329 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=19 |kappa|=0.092803977640115328533 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=20 |kappa|=0.097457626824183585986 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=21 |kappa|=0.10301717245112373793 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=22 |kappa|=0.10883372815482861155 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=23 |kappa|=0.11411062362054437627 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=24 |kappa|=0.11802286409196488451 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=25 |kappa|=0.11989707691512784539 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=26 |kappa|=0.11939228172420782628 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=27 |kappa|=0.11660148263622775381 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=28 |kappa|=0.11202332959850424892 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=29 |kappa|=0.10641836017754883535 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=30 |kappa|=0.10061902756035617604 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=31 |kappa|=0.095370229366093151294 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=32 |kappa|=0.091242103212048805291 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=33 |kappa|=0.088612379567941744576 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=34 |kappa|=0.087688783316533291722 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=35 |kappa|=0.088538141033889619235 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=36 |kappa|=0.091099115785311592727 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=37 |kappa|=0.095170449279861622473 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=38 |kappa|=0.10038217696657201203 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=39 |kappa|=0.10617231107259839234 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=40 |kappa|=0.11180210719120355973 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=41 |kappa|=0.11644001295963953415 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=42 |kappa|=0.11931860754187488037 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=43 |kappa|=0.11992470030635517798 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=44 |kappa|=0.1181466709448634824 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=45 |kappa|=0.11430845529938407094 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=46 |kappa|=0.10907278797038736573 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=47 |kappa|=0.10326217450113280335 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=48 |kappa|=0.097677427856145642741 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=49 |kappa|=0.092975039556653841148 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=50 |kappa|=0.089620132681350621095 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=51 |kappa|=0.08789479564182646336 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=52 |kappa|=0.087927783759607152234 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=53 |kappa|=0.089716739775163007311 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=54 |kappa|=0.093127727358493046244 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=55 |kappa|=0.097872367119372563319 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=56 |kappa|=0.10347834289524509766 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=57 |kappa|=0.10928253005443733003 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=58 |kappa|=0.11448064838308799141 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=59 |kappa|=0.1182526595613174778 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=60 |kappa|=0.11994547368874037446 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=61 |kappa|=0.11925031807807921642 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=62 |kappa|=0.11629515955290292802 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=63 |kappa|=0.11160577134870246128 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=64 |kappa|=0.10595534815295594872 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=65 |kappa|=0.10017441302836630223 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=66 |kappa|=0.094996167502692073378 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=67 |kappa|=0.090975401884607895363 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=68 |kappa|=0.088475278425793327504 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=69 |kappa|=0.087691404306495245488 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=70 |kappa|=0.088680299041541990881 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=71 |kappa|=0.091370280728834074044 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=72 |kappa|=0.095547882602382426604 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=73 |kappa|=0.10082849612566202743 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=74 |kappa|=0.1066348264778875486 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=75 |kappa|=0.11221668312073675411 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=76 |kappa|=0.11674105881310199437 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=77 |kappa|=0.11945376864317935064 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=78 |kappa|=0.11986919202783382527 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=79 |kappa|=0.11791076732025927439 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=80 |kappa|=0.11393433301673937304 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=81 |kappa|=0.10862235624340445 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=82 |kappa|=0.10280175215274405476 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=83 |kappa|=0.097265364535481921714 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=84 |kappa|=0.092655318595266894683 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=85 |kappa|=0.0894214333862672097 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=86 |kappa|=0.087832513116747384354 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=87 |kappa|=0.08800635744744839524 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=88 |kappa|=0.089930538528811721773 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=89 |kappa|=0.093459944723799406065 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=90 |kappa|=0.098292616751790831728 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=91 |kappa|=0.1039408364538822268 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=92 |kappa|=0.10972754073980189521 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=93 |kappa|=0.11484163541053335121 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=94 |kappa|=0.1184692198800988768 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=95 |kappa|=0.11997864563142768237 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=96 |kappa|=0.11909395458298269764 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=97 |kappa|=0.11597782036324480596 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=98 |kappa|=0.11118215439281374444 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=99 |kappa|=0.1054915731964503849 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=100 |kappa|=0.099733678931889146972 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=101 |kappa|=0.094629472646094155283 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=102 |kappa|=0.090718331991299101942 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=103 |kappa|=0.08834902008106766354 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=104 |kappa|=0.087705216699432395262 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=105 |kappa|=0.088833206208881856333 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=106 |kappa|=0.091650871956960237028 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=107 |kappa|=0.09593234192235854452 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=108 |kappa|=0.10127820994391782009 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=109 |kappa|=0.10709598154689003568 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=110 |kappa|=0.11262458329293160129 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=111 |kappa|=0.11703059081050885879 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=112 |kappa|=0.11957428959000841994 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=113 |kappa|=0.11979854998471423158 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=114 |kappa|=0.11766202244519806926 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=115 |kappa|=0.11355175379945595542 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=116 |kappa|=0.10816875472549718293 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=117 |kappa|=0.10234319761367586661 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=118 |kappa|=0.096859219047657266612 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=119 |kappa|=0.092344330276809197865 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=120 |kappa|=0.089233136255884288796 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=121 |kappa|=0.087781360341948543479 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=122 |kappa|=0.088095984265121889722 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=123 |kappa|=0.090154493377250378338 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=124 |kappa|=0.093800440165261718591 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=125 |kappa|=0.098718087761748339127 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=126 |kappa|=0.10440427458573998374 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=127 |kappa|=0.1101683355935315446 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=128 |kappa|=0.11519319715452069561 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=129 |kappa|=0.11867229416199944525 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=130 |kappa|=0.11999655310057959407 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=131 |kappa|=0.11892337528537366596 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=132 |kappa|=0.11564981652681335745 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=133 |kappa|=0.110752901526358566 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=134 |kappa|=0.10502743684938730681 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=135 |kappa|=0.099297146875329518943 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=136 |kappa|=0.094270367412171094835 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=137 |kappa|=0.090471025062890856769 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=138 |kappa|=0.088233661691479785123 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=139 |kappa|=0.087730214481851114015 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=140 |kappa|=0.088996792035835714755 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=141 |kappa|=0.091940741408466262371 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=142 |kappa|=0.096323585301517120088 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=143 |kappa|=0.10173097854687524337 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=144 |kappa|=0.10755536466879143403 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=145 |kappa|=0.11302539089703965533 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=146 |kappa|=0.11730828330929714662 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=147 |kappa|=0.11968002758358743027 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=148 |kappa|=0.11971285839232616741 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=149 |kappa|=0.11740072122167934803 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=150 |kappa|=0.11316112027707962548 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=151 |kappa|=0.10771240450317947287 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=152 |kappa|=0.10188687390739585033 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=153 |kappa|=0.09645925980981005692 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=154 |kappa|=0.092042246117123073282 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=155 |kappa|=0.089055330711322956896 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=156 |kappa|=0.087741359722797132413 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=157 |kappa|=0.088196624423583625262 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=158 |kappa|=0.090388494087873875955 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=159 |kappa|=0.094149016635911598454 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=160 |kappa|=0.099148484328711464666 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=161 |kappa|=0.10486827292588816531 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=162 |kappa|=0.11060448947832490293 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=163 |kappa|=0.11553495330082620114 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=164 |kappa|=0.11886164617011571384 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=165 |kappa|=0.11999917468518988499 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=166 |kappa|=0.11873878032751396395 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=167 |kappa|=0.11531150888248330254 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=168 |kappa|=0.11031843692311808256 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=169 |kappa|=0.10456333591280743309 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=170 |kappa|=0.098865130851536956561 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=171 |kappa|=0.093919066684312772863 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=172 |kappa|=0.090233606127986713696 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=173 |kappa|=0.088129255142043876194 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=174 |kappa|=0.08776638675869356467 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=175 |kappa|=0.089170980471060296325 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=176 |kappa|=0.092239734132146296843 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=177 |kappa|=0.096721362903049241788 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=178 |kappa|=0.10218645491642001993 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=179 |kappa|=0.10801256086858147253 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=180 |kappa|=0.11341869262068598552 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=181 |kappa|=0.11757382217709700172 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=182 |kappa|=0.11977085706775299311 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=183 |kappa|=0.11961221925444405947 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=184 |kappa|=0.11712716140710321024 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=185 |kappa|=0.11276284006846092873 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=186 |kappa|=0.10725372436846202339 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=187 |kappa|=0.10143313736192486608 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=188 |kappa|=0.096065747302068179645 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=189 |kappa|=0.091749230490889265027 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=190 |kappa|=0.088888100402684630369 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=191 |kappa|=0.087712528735622627295 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=192 |kappa|=0.088308233012028675211 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=193 |kappa|=0.090632424187414205622 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=194 |kappa|=0.094505469527762753181 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=195 |kappa|=0.099583502826553229859 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=196 |kappa|=0.10533244158462999744 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=197 |kappa|=0.11103557728715099873 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=198 |kappa|=0.11586653141617118109 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True",
+    "curvature_check scenario_id=HOB2-bezier-periodic-1 seq=199 |kappa|=0.11903705478153829688 kappa_min=0.075661140504048016491 derivation=\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s. pass=True"
+  ],
   "curve": {
     "curve_id": "HOB2-bezier-periodic-1-curve",
     "domain": [
-      "-0.59705228142434477386021167498129469058012094377768",
-      "161.77613971168643522977554168246341845853174343271"
+      "0.17725240890716861977103401226657229096287184993853",
+      "9.8208251539907727280007057727981416040323249534398"
     ],
     "family": "piecewise-bezier",
     "segments": [
       {
         "control": [
           [
-            "-0.59705228142434477386021167498129469058012094377768",
-            "2.8"
+            0,
+            3
           ],
           [
-            "80.58954371513104522795766500374106188397581124446616",
-            "2.8"
+            5,
+            0
           ],
           [
-            "161.77613971168643522977554168246341845853174343271",
-            "2.8"
+            10,
+            3
           ]
         ],
         "kind": "quadratic"
@@ -31,41 +233,46 @@
     {
       "ball_id": 0,
       "pos": {
-        "x": "0",
-        "y": "2.8"
+        "x": "1",
+        "y": "2.5"
       },
       "radius": "0.12",
       "restitution": "1",
       "vel": {
-        "vx": "0.53846153846153846153846153846153846153846153846154",
-        "vy": "0"
+        "vx": "0.3",
+        "vy": "0.2"
       }
     }
   ],
   "physics": {
-    "gravity": "10.0"
+    "gravity": "10"
   },
   "provenance": {
     "c1_validation": {
       "joints": [],
       "ok": true
     },
-    "generator_git_commit": "35c6840b9536b57beab0bc45679fef4981b95ddb",
+    "convergence_worst_digits": 51.9448583294352,
+    "generator_git_commit": "514fa38237022997a2c311e85d60e70f5f63905d",
+    "kappa_min": "0.075661140504048016490581568480262756183236137563399",
+    "kappa_min_derivation": "\u03ba_min = min_{s\u2208[0,1]}|\u03ba(s)| on the concave quadratic bowl arc with controls (0,3),(5,0),(10,3); evaluated at 65 uniform samples in s.",
     "mpmath_version": "1.3.0",
     "non_dyadicity_check": {
-      "gap": "2.9184539259013948033315821830617604e-16",
-      "nearest_double": "5.3851648071345037",
+      "gap": "3.5006850821954880909604340515338016e-16",
+      "nearest_double": "6.0827625302982193",
       "pass": true,
-      "period_50_digits": "5.3851648071345040312507104915403295562951201616448",
-      "period_closed_form": "sqrt(29)"
+      "period_50_digits": "6.0827625302982196889996842452020670620849700947864",
+      "period_closed_form": "sqrt(37)"
     },
     "parameter_tuple": {
       "g": "10",
-      "h": "2.8",
-      "period": "sqrt(29)",
-      "vx": "7/13"
+      "period": "sqrt(37)",
+      "vx": "0.3",
+      "vy": "0.2",
+      "x0": "1",
+      "y0": "2.5"
     },
-    "reference_method": "tier1-closed-form-on-degenerate-bezier-line",
+    "reference_method": "refsim-cas-tier2-piecewise-bezier",
     "tier": 2
   },
   "provenance_tier": 2,
@@ -73,2002 +280,2002 @@
     {
       "ball_id": 0,
       "contact": {
-        "x": "0.40294771857565522613978832501870530941987905622232",
-        "y": "0"
+        "x": "1.0390403120171180339974786135795678174641413461871",
+        "y": "2.4413520989895269795277984277815806293660709789422"
       },
       "seq": 0,
-      "t": "0.74833147735478827711674974646330986035120396155575",
-      "tier": 1
+      "t": "0.13013437339039344665826204526522605821380448729045",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "1.208843155726965678419364975056115928259637168667",
-        "y": "0"
+        "x": "1.2365416126199895444217192478681733584392009691209",
+        "y": "2.349817142012456930491917072579071681785751263124"
       },
       "seq": 1,
-      "t": "2.2449944320643648313502492393899295810536118846672",
-      "tier": 1
+      "t": "0.31941121284319243168654668585644439030280265803408",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "2.0147385928782761306989416250935265470993952811116",
-        "y": "0"
+        "x": "1.5623936905969838613844935344911010463489384836102",
+        "y": "2.2090282283068455073577633466067150199456686102516"
       },
       "seq": 2,
-      "t": "3.7416573867739413855837487323165493017560198077787",
-      "tier": 1
+      "t": "0.50426840531822083129355113552914914693492741717471",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "2.8206340300295865829785182751309371659391533935563",
-        "y": "0"
+        "x": "1.9988626577043546600553663697649176183655879744134",
+        "y": "2.0404095208392821702087792740467617957708576220358"
       },
       "seq": 3,
-      "t": "5.2383203414835179398172482252431690224584277308902",
-      "tier": 1
+      "t": "0.68324529786996177561440486179682511361941333816396",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "3.6265294671808970352580949251683477847789115060009",
-        "y": "0"
+        "x": "2.5249658814782589978662299819818552975667701442308",
+        "y": "1.8675476332708014891812038117456989824196592308065"
       },
       "seq": 4,
-      "t": "6.7349832961930944940507477181697887431608356540017",
-      "tier": 1
+      "t": "0.85573995780328271682198593546655917362429054229601",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "4.4324249043322074875376715752057584036186696184456",
-        "y": "0"
+        "x": "3.1191108732730548085276758249023247368373335252812",
+        "y": "1.7122646344223790292923008551908605302384427750988"
       },
       "seq": 5,
-      "t": "8.2316462509026710482842472110964084638632435771132",
-      "tier": 1
+      "t": "1.022013034991024884342644918202683842916754498448",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "5.2383203414835179398172482252431690224584277308902",
-        "y": "0"
+        "x": "3.7609409388239809101444915837608857267942345680683",
+        "y": "1.5921160414249438690451918692679537826905066641848"
       },
       "seq": 6,
-      "t": "9.7283092056122476025177467040230281845656515002247",
-      "tier": 1
+      "t": "1.1830696227335262423640848140293857747058650664541",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "6.0442157786348283920968248752805796412981858433349",
-        "y": "0"
+        "x": "4.4321296725442077776047332702415227231453268989269",
+        "y": "1.5193486025282849211575436139293810318416328624679"
       },
       "seq": 7,
-      "t": "11.224972160321824156751246196949647905268059423336",
-      "tier": 1
+      "t": "1.3404755757316141327046448409988437978895646562294",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "6.8501112157861388443764015253179902601379439557795",
-        "y": "0"
+        "x": "5.1162026789992886407918841354367457484492031482244",
+        "y": "1.5008101837563967030385143045213572211951936151714"
       },
       "seq": 8,
-      "t": "12.721635115031400710984745689876267625970467346448",
-      "tier": 1
+      "t": "1.4961545865974994381643145030365947886651819584666",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "7.6560066529374492966559781753554008789777020682242",
-        "y": "0"
+        "x": "5.797668978822115664889560235930694337460182499764",
+        "y": "1.5381765479865070085457819695391213220101682836212"
       },
       "seq": 9,
-      "t": "14.218298069740977265218245182802887346672875269559",
-      "tier": 1
+      "t": "1.6521896595862671704459920762482470203530361852867",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "8.4619020900887597489355548253928114978174601806688",
-        "y": "0"
+        "x": "6.4608295427075203699370200410237842279178917415038",
+        "y": "1.6280413771708237848265272110773805725080796367639"
       },
       "seq": 10,
-      "t": "15.714961024450553819451744675729507067375283192671",
-      "tier": 1
+      "t": "1.8106314766812512096244824526148996317649463423916",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "9.2677975272400702012151314754302221166572182931135",
-        "y": "0"
+        "x": "7.0886520600788862805278953387743132383842389250435",
+        "y": "1.7617480456843065350800125611307756144097312533126"
       },
       "seq": 11,
-      "t": "17.211623979160130373685244168656126788077691115782",
-      "tier": 1
+      "t": "1.9733050975788431370872578919271302281632358120577",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "10.073692964391380653494708125467632735496976405558",
-        "y": "0"
+        "x": "7.6620975910801203218096129843415437881032894841271",
+        "y": "1.9252058150660747707419270143089658895059676538819"
       },
       "seq": 12,
-      "t": "18.708286933869706927918743661582746508780099038894",
-      "tier": 1
+      "t": "2.1416087581476834052709450803806084919395396977057",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "10.879588401542691105774284775505043354336734518003",
-        "y": "0"
+        "x": "8.1602477245331448951407116595690675180931065396965",
+        "y": "2.09922994082501520354873293058008503923986338739"
       },
       "seq": 13,
-      "t": "20.204949888579283482152243154509366229482506962005",
-      "tier": 1
+      "t": "2.3163136033040089347785799028873661214455461478301",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "11.685483838694001558053861425542453973176492630447",
-        "y": "0"
+        "x": "8.5614610964766876850019479934916912874281909206436",
+        "y": "2.2610403085030158303828427245062613499710728569693"
       },
       "seq": 14,
-      "t": "21.701612843288860036385742647435985950184914885117",
-      "tier": 1
+      "t": "2.4973961151534947555206551514495141354287080881084",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "12.491379275845312010333438075579864592016250742892",
-        "y": "0"
+        "x": "8.8455364611616745592301908406281759663230137886649",
+        "y": "2.3872890404474313207418646761410034878707941405921"
       },
       "seq": 15,
-      "t": "23.198275797998436590619242140362605670887322808228",
-      "tier": 1
+      "t": "2.6839551791731262317484421164374035477886410900527",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "13.297274712996622462613014725617275210856008855337",
-        "y": "0"
+        "x": "8.9964929582474808008573204786577557719045019257109",
+        "y": "2.458317357919302019187652603492168071133875966496"
       },
       "seq": 16,
-      "t": "24.69493875270801314485274163328922539158973073134",
-      "tier": 1
+      "t": "2.8742681495083378281730592738144816093910598642179",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "14.103170150147932914892591375654685829695766967781",
-        "y": "0"
+        "x": "9.005229439173708904257322448558557361934200874679",
+        "y": "2.4625117716254245653195537232789724243923020149559"
       },
       "seq": 17,
-      "t": "26.191601707417589699086241126215845112292138654451",
-      "tier": 1
+      "t": "3.0660132098118760929294203594010085249133725306595",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "14.909065587299243367172168025692096448535525080226",
-        "y": "0"
+        "x": "8.8712057625069362093817345274654456546753030656865",
+        "y": "2.3991740433400145636224201584563689642856994588466"
       },
       "seq": 18,
-      "t": "27.688264662127166253319740619142464832994546577563",
-      "tier": 1
+      "t": "3.2566322671896986113283236040127473796038828302406",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "15.714961024450553819451744675729507067375283192671",
-        "y": "0"
+        "x": "8.6025462194700631464871941444304873779638052593644",
+        "y": "2.278700355805082663001499689333565545860781947803"
       },
       "seq": 19,
-      "t": "29.184927616836742807553240112069084553696954500674",
-      "tier": 1
+      "t": "3.4437533615093710143581554912624144789216889280965",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "16.520856461601864271731321325766917686215041305115",
-        "y": "0"
+        "x": "8.2145268997226570759534860503920667430253511531688",
+        "y": "2.1199909913424334452199540327823267153811015960777"
       },
       "seq": 20,
-      "t": "30.681590571546319361786739604995704274399362423786",
-      "tier": 1
+      "t": "3.6255660021829316450343119045223096750818071910959",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "17.32675189875317472401089797580432830505479941756",
-        "y": "0"
+        "x": "7.7269907391942730192183186538266905510880039322566",
+        "y": "1.9461887094990796541717753989361319178011062028843"
       },
       "seq": 21,
-      "t": "32.178253526255895916020239097922323995101770346897",
-      "tier": 1
+      "t": "3.8010631657423457615774284260389359434779081730055",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "18.132647335904485176290474625841738923894557530005",
-        "y": "0"
+        "x": "7.1615371917849268308463256531587789135498057233316",
+        "y": "1.7803345818881680533475384763869554494669054732024"
       },
       "seq": 22,
-      "t": "33.674916480965472470253738590848943715804178270009",
-      "tier": 1
+      "t": "3.9701169570859798105680034759890248437249283564887",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "18.938542773055795628570051275879149542734315642449",
-        "y": "0"
+        "x": "6.5392556170521730364178067837368715715129742788999",
+        "y": "1.6421584712775999580636098796262652855498230539763"
       },
       "seq": 23,
-      "t": "35.17157943567504902448723808377556343650658619312",
-      "tier": 1
+      "t": "4.1334098828453069382209108178237265710584550915381",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "19.744438210207106080849627925916560161574073754894",
-        "y": "0"
+        "x": "5.8794388885513241251966084642090243451337198187063",
+        "y": "1.5464047655217832977290948729576729965999546052341"
       },
       "seq": 24,
-      "t": "36.668242390384625578720737576702183157208994116232",
-      "tier": 1
+      "t": "4.2922745038307569089948904356379664686883798010184",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "20.550333647358416533129204575953970780413831867339",
-        "y": "0"
+        "x": "5.1993398679537881312652047696323955117020646184408",
+        "y": "1.5023841829773500213024928432212967722747065634091"
       },
       "seq": 25,
-      "t": "38.164905345094202132954237069628802877911402039343",
-      "tier": 1
+      "t": "4.4484949595960370400981794511641243881962534586328",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "21.356229084509726985408781225991381399253589979783",
-        "y": "0"
+        "x": "4.5147648337470266782436112938814478856808204491415",
+        "y": "1.5141271899941130395769636523361029841533299782145"
       },
       "seq": 26,
-      "t": "39.661568299803778687187736562555422598613809962455",
-      "tier": 1
+      "t": "4.6041049956745696134574669389734405499854907035755",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "22.162124521661037437688357876028792018093348092228",
-        "y": "0"
+        "x": "3.8411641521989105623868821038248407434082281149523",
+        "y": "1.5805740313289321834136027934863179390906347038232"
       },
       "seq": 27,
-      "t": "41.158231254513355241421236055482042319316217885566",
-      "tier": 1
+      "t": "4.7611938461140123106810154153667305228427090459107",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "22.968019958812347889967934526066202636933106204672",
-        "y": "0"
+        "x": "3.1948365510480254931951568189393707547092412267511",
+        "y": "1.6955169046459312722678069492751027192200301469447"
       },
       "seq": 28,
-      "t": "42.654894209222931795654735548408662040018625808677",
-      "tier": 1
+      "t": "4.9217149368568605748613749936343030667521558601736",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "23.773915395963658342247511176103613255772864317117",
-        "y": "0"
+        "x": "2.5938572806289784501805168391894224325597789462714",
+        "y": "1.8473713671589304737510888400331243557544182719514"
       },
       "seq": 29,
-      "t": "44.151557163932508349888235041335281760721033731789",
-      "tier": 1
+      "t": "5.0872883991022112114293482037572582977941331596638",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "24.579810833114968794527087826141023874612622429562",
-        "y": "0"
+        "x": "2.0583578228784347781272577022680416415779020200777",
+        "y": "2.0191955218932301258109532865493645614947359354755"
       },
       "seq": 30,
-      "t": "45.6482201186420849041217345342619014814234416549",
-      "tier": 1
+      "t": "5.258997900551269074826790477916946391464120823621",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "25.385706270266279246806664476178434493452380542006",
-        "y": "0"
+        "x": "1.6098590262143273386789020972130947696686784078547",
+        "y": "2.1895833493284281334383096489947135936187849729553"
       },
       "seq": 31,
-      "t": "47.144883073351661458355234027188521202125849578012",
-      "tier": 1
+      "t": "5.4372025582403288703539580166462823573171571295823",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "26.191601707417589699086241126215845112292138654451",
-        "y": "0"
+        "x": "1.2695469442037227841592483804320371079625666142351",
+        "y": "2.33497680008998695423324659699364653060609126233"
       },
       "seq": 32,
-      "t": "48.641546028061238012588733520115140922828257501123",
-      "tier": 1
+      "t": "5.6214078353066995010284039732046374396162532412849",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "26.997497144568900151365817776253255731131896766896",
-        "y": "0"
+        "x": "1.0557033239620665605794782679480379333742528895042",
+        "y": "2.4334485761162334272419596848197742201675293890473"
       },
       "seq": 33,
-      "t": "50.138208982770814566822233013041760643530665424235",
-      "tier": 1
+      "t": "5.810251839397138147854097144745770167684911269576",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "27.80339258172021060364539442629066634997165487934",
-        "y": "0"
+        "x": "0.9808834709974689621235066589775364003853262752303",
+        "y": "2.4691978604220811747997931180645820002567209951753"
       },
       "seq": 34,
-      "t": "51.634871937480391121055732505968380364233073347346",
-      "tier": 1
+      "t": "6.0016507018998699683563113441983611101875464814173",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "28.609288018871521055924971076328076968811412991785",
-        "y": "0"
+        "x": "1.0496854228719507216362258997247257815547648372534",
+        "y": "2.4362991154962215274483535015076660532909610803036"
       },
       "seq": 35,
-      "t": "53.131534892189967675289231998895000084935481270458",
-      "tier": 1
+      "t": "6.1931038370584234628939699886457660208974105259757",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "29.41518345602283150820454772636548758765117110423",
-        "y": "0"
+        "x": "1.2578769667146735408945736676189523108757787404083",
+        "y": "2.3402090877746743510900144857384783063302844846401"
       },
       "seq": 36,
-      "t": "54.628197846899544229522731491821619805637889193569",
-      "tier": 1
+      "t": "6.3821016602350485543230355390850913645730237682875",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "30.221078893174141960484124376402898206490929216674",
-        "y": "0"
+        "x": "1.5932002423676621375980192511626786211620102754884",
+        "y": "2.1963770753162253600807471645085461210386296060265"
       },
       "seq": 37,
-      "t": "56.124860801609120783756230984748239526340297116681",
-      "tier": 1
+      "t": "6.5665355964129945837560024517538350514549695161298",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "31.026974330325452412763701026440308825330687329119",
-        "y": "0"
+        "x": "2.0375588565228158577896731364885335079456351710132",
+        "y": "2.0265634517139843792341865135279619817104946282463"
       },
       "seq": 38,
-      "t": "57.621523756318697337989730477674859247042705039792",
-      "tier": 1
+      "t": "6.7450092138529241214320857021162146892607102027902",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "31.832869767476762865043277676477719444170445441564",
-        "y": "0"
+        "x": "2.5698329381819118503734035687396903293033771456666",
+        "y": "1.854342716900733568206195384848242739244330456485"
       },
       "seq": 39,
-      "t": "59.118186711028273892223229970601478967745112962904",
-      "tier": 1
+      "t": "6.9169907130539783092286470343138650688106355669611",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "32.638765204628073317322854326515130063010203554008",
-        "y": "0"
+        "x": "3.1684737720488790642203723588110815733420464788999",
+        "y": "1.7012692994203716844657783481244968212837171280516"
       },
       "seq": 40,
-      "t": "60.614849665737850446456729463528098688447520886015",
-      "tier": 1
+      "t": "7.0828052471250894134903367875672184818659010873574",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "33.444660641779383769602430976552540681849961666453",
-        "y": "0"
+        "x": "3.8132705093679255892856983442008553541316490971169",
+        "y": "1.584499613036151767192255132403910837912075143888"
       },
       "seq": 41,
-      "t": "62.111512620447427000690228956454718409149928809127",
-      "tier": 1
+      "t": "7.2435095263521785654187740236726108704190393210518",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "34.250556078930694221882007626589951300689719778898",
-        "y": "0"
+        "x": "4.486061153739896239081164521532825495488616579534",
+        "y": "1.5158479882617099941712855826427206652306451158907"
       },
       "seq": 42,
-      "t": "63.608175575157003554923728449381338129852336732238",
-      "tier": 1
+      "t": "7.4007051834959788402148295292372109582022035314855",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "35.056451516082004674161584276627361919529477891342",
-        "y": "0"
+        "x": "5.1704875576139666723837095379211139721888903962873",
+        "y": "1.5017439604380705363291114651740078687907300617985"
       },
       "seq": 43,
-      "t": "65.10483852986658010915722794230795785055474465535",
-      "tier": 1
+      "t": "7.5563356538199895241380236696692678490995407426085",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "35.862346953233315126441160926664772538369236003787",
-        "y": "0"
+        "x": "5.8510873123625769094497790540754518768214290867845",
+        "y": "1.5434609767958732735187133034112066747348092374186"
       },
       "seq": 44,
-      "t": "66.601501484576156663390727435234577571257152578461",
-      "tier": 1
+      "t": "7.7124883268209642039381320752989100982257703817172",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "36.668242390384625578720737576702183157208994116232",
-        "y": "0"
+        "x": "6.5120932681543124734111218437605680069793132599841",
+        "y": "1.6371855630958553717070351007203878136250944059922"
       },
       "seq": 45,
-      "t": "68.098164439285733217624226928161197291959560501573",
-      "tier": 1
+      "t": "7.8712031491927113051534137194635083956017152057636",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "37.474137827535936031000314226739593776048752228676",
-        "y": "0"
+        "x": "7.1363302206579217216771784631780075085636632159257",
+        "y": "1.7738344087017794707955779117377199224694749224359"
       },
       "seq": 46,
-      "t": "69.594827393995309771857726421087817012661968424684",
-      "tier": 1
+      "t": "8.034278802267441527958400488313163199748760034663",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "38.280033264687246483279890876777004394888510341121",
-        "y": "0"
+        "x": "7.7045931552593327805571068298069697105637840460218",
+        "y": "1.9388894481285380010834593956842504616282984620113"
       },
       "seq": 47,
-      "t": "71.091490348704886326091225914014436733364376347796",
-      "tier": 1
+      "t": "8.2030709810553163723325145433879592217623967522799",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "39.085928701838556935559467526814415013728268453565",
-        "y": "0"
+        "x": "8.195849998630371200250681968231996824873711834611",
+        "y": "2.1128074328247446161510900191270726971367413710061"
       },
       "seq": 48,
-      "t": "72.588153303414462880324725406941056454066784270907",
-      "tier": 1
+      "t": "8.3782932408356671812955478207775388912161819938769",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "39.89182413898986738783904417685182563256802656601",
-        "y": "0"
+        "x": "8.5884829858668554142675287209088120743606570878637",
+        "y": "2.2726326083913541220915846649123060340274228722131"
       },
       "seq": 49,
-      "t": "74.084816258124039434558224899867676174769192194019",
-      "tier": 1
+      "t": "8.5598540511169000580850329650352572704132076915265",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "40.697719576141177840118620826889236251407784678455",
-        "y": "0"
+        "x": "8.862520027382359393968038873383286803337082721742",
+        "y": "2.3951436577157893417543478999322318607164095367772"
       },
       "seq": 50,
-      "t": "75.58147921283361598879172439279429589547160011713",
-      "tier": 1
+      "t": "8.746783043666422186960805848113809408904343914974",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "41.503615013292488292398197476926646870247542790899",
-        "y": "0"
+        "x": "9.0024358984163932597310162093858022706639485380303",
+        "y": "2.4611695872559344639023218528608396362652567441649"
       },
       "seq": 51,
-      "t": "77.078142167543192543025223885720915616174008040242",
-      "tier": 1
+      "t": "8.9372998270623451440211240378935646299651327198363",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "42.309510450443798744677774126964057489087300903344",
-        "y": "0"
+        "x": "8.9997644869491476822847748869921353115752977923439",
+        "y": "2.4598869570635747148026753511466903399759639651241"
       },
       "seq": 52,
-      "t": "78.574805122252769097258723378647535336876415963353",
-      "tier": 1
+      "t": "9.1290492174792616803252272946520599268468917859278",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "43.115405887595109196957350777001468107927059015789",
-        "y": "0"
+        "x": "8.8546709679948450062246167435191817418311548113387",
+        "y": "2.3915092962901389248584587282180604957694770834981"
       },
       "seq": 53,
-      "t": "80.071468076962345651492222871574155057578823886465",
-      "tier": 1
+      "t": "9.3194724011757824231452130931986958989067167420287",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "43.921301324746419649236927427038878726766817128233",
-        "y": "0"
+        "x": "8.5759201727832316530470177355525844158623332418364",
+        "y": "2.2672323049270834391743754275405956195183872530386"
       },
       "seq": 54,
-      "t": "81.568131031671922205725722364500774778281231809576",
-      "tier": 1
+      "t": "9.5062295287846543557071801867603148071135345544502",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "44.727196761897730101516504077076289345606575240678",
-        "y": "0"
+        "x": "8.1792528337037411353300043773549507525356584235113",
+        "y": "2.1064589148367960731533014319263091993044400113757"
       },
       "seq": 55,
-      "t": "83.064793986381498759959221857427394498983639732688",
-      "tier": 1
+      "t": "9.6875670722596991747658006433928344842272425819135",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "45.533092199049040553796080727113699964446333353123",
-        "y": "0"
+        "x": "7.6847505936634896093820327923458017170777916906446",
+        "y": "1.9324731450105875936349432160409757899492025803829"
       },
       "seq": 56,
-      "t": "84.561456941091075314192721350354014219686047655799",
-      "tier": 1
+      "t": "9.8625470501257248855109028076210443651590650278808",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "46.338987636200351006075657377151110583286091465567",
-        "y": "0"
+        "x": "7.1140440139068500794689455182327129025544800707657",
+        "y": "1.7681509255641231679321304430671358543910965102637"
       },
       "seq": 57,
-      "t": "86.058119895800651868426220843280633940388455578911",
-      "tier": 1
+      "t": "10.031109849320204193910262891088222412789685460548",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "47.144883073351661458355234027188521202125849578012",
-        "y": "0"
+        "x": "6.4881128749046391190112735334027394975608901534794",
+        "y": "1.6328687957074170069280656316817798679617024536596"
       },
       "seq": 58,
-      "t": "87.554782850510228422659720336207253661090863502022",
-      "tier": 1
+      "t": "10.193996128890987021251577478960868849369317691955",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "47.950778510502971910634810677225931820965607690457",
-        "y": "0"
+        "x": "5.8260845268944021148037353421700167926741863180154",
+        "y": "1.5409449387344608902553222637578395865253600512636"
       },
       "seq": 59,
-      "t": "89.051445805219804976893219829133873381793271425134",
-      "tier": 1
+      "t": "10.352581665302810169042333721554953318236480241248",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "48.756673947654282362914387327263342439805365802901",
-        "y": "0"
+        "x": "5.1450667234989452813232204981583849402138646921838",
+        "y": "1.5012626612560031665850815078021941913296248846132"
       },
       "seq": 60,
-      "t": "90.548108759929381531126719322060493102495679348245",
-      "tier": 1
+      "t": "10.508677651703884198581447225517500924053591655348",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "49.562569384805592815193963977300753058645123915346",
-        "y": "0"
+        "x": "4.4607938155089011364330022345913143994625513719617",
+        "y": "1.517444598563606936677354384838513148683764258267"
       },
       "seq": 61,
-      "t": "92.044771714638958085360218814987112823198087271357",
-      "tier": 1
+      "t": "10.664329213220389329492573267748135075518376280398",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "50.368464821956903267473540627338163677484882027791",
-        "y": "0"
+        "x": "3.7887406318363436405340648397176979875851691289664",
+        "y": "1.5880289554178532012659137370123209835535776329151"
       },
       "seq": 62,
-      "t": "93.541434669348534639593718307913732543900495194468",
-      "tier": 1
+      "t": "10.821621834554867620020394533467744822340796117007",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "51.174360259108213719753117277375574296324640140235",
-        "y": "0"
+        "x": "3.1453190434108047824933741899024830693441777302567",
+        "y": "1.7063904870440767340939270635166732643505761946873"
       },
       "seq": 63,
-      "t": "95.03809762405811119382721780084035226460290311758",
-      "tier": 1
+      "t": "10.982489859738195574400765400204686713751669667415",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "51.98025569625952417203269392741298491516439825268",
-        "y": "0"
+        "x": "2.5487678588040548773343683936330237584606540431328",
+        "y": "1.860512340601923470768325724216850053533934797565"
       },
       "seq": 64,
-      "t": "96.534760578767687748060717293766971985305311040691",
-      "tier": 1
+      "t": "11.148518325629951211567035829490804987607390385341",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "52.786151133410834624312270577450395534004156365125",
-        "y": "0"
+        "x": "2.0193668111928396093737549634884380627452532719803",
+        "y": "2.0330504523731244864798460809293507392801679644478"
       },
       "seq": 65,
-      "t": "98.031423533477264302294216786693591706007718963803",
-      "tier": 1
+      "t": "11.32073991643164889316041353224489635603201281319",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "53.592046570562145076591847227487806152843914477569",
-        "y": "0"
+        "x": "1.5786865423625773044999532337961578985472819895748",
+        "y": "2.2023231465246561924737612630054172548121665656982"
       },
       "seq": 66,
-      "t": "99.528086488186840856527716279620211426710126886914",
-      "tier": 1
+      "t": "11.499449675489390563128699746736241928516888150057",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "54.397942007713455528871423877525216771683672590014",
-        "y": "0"
+        "x": "1.2477847365241660810026258532079896214642211884754",
+        "y": "2.3447471630076613053753914267698540367128420646465"
       },
       "seq": 67,
-      "t": "101.02474944289641741076121577254683114741253481003",
-      "tier": 1
+      "t": "11.684082962277335923168853570584148116267972201396",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "55.203837444864765981151000527562627390523430702458",
-        "y": "0"
+        "x": "1.0445902664271128564352425420512610497523847780455",
+        "y": "2.4387159696265882833876851765502808524140749439727"
       },
       "seq": 68,
-      "t": "102.52141239760599396499471526547345086811494273314",
-      "tier": 1
+      "t": "11.87321314384817041588282762288831216539255190412",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "56.009732882016076433430577177600038009363188814903",
-        "y": "0"
+        "x": "0.98109566466392956655734742346482449202906980326046",
+        "y": "2.4690955233949837241261372498223962779959493375332"
       },
       "seq": 69,
-      "t": "104.01807535231557051922821475840007058881735065625",
-      "tier": 1
+      "t": "12.064710346514439291972603689096778272739616634328",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "56.815628319167386885710153827637448628202946927348",
-        "y": "0"
+        "x": "1.0612096734827868794942775668904694824821155584708",
+        "y": "2.4308441541759344608394359743821561254093999128788"
       },
       "seq": 70,
-      "t": "105.51473830702514707346171425132669030951975857936",
-      "tier": 1
+      "t": "12.256057674378082303575773575589909357527634292165",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "57.621523756318697337989730477674859247042705039792",
-        "y": "0"
+        "x": "1.280013331521279796189076327404370915613320067248",
+        "y": "2.3302980488195644665592158445907667958779336000239"
       },
       "seq": 71,
-      "t": "107.01140126173472362769521374425331003022216650247",
-      "tier": 1
+      "t": "12.44476308093714027687554131539723274894081794005",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "58.427419193470007790269307127712269865882463152237",
-        "y": "0"
+        "x": "1.6246926984319290880287675368089540144010269536184",
+        "y": "2.1835619628011239436788297818589038172977974748497"
       },
       "seq": 72,
-      "t": "108.50806421644430018192871323717992975092457442558",
-      "tier": 1
+      "t": "12.628764917065749339451071102147220841053821901402",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "59.233314630621318242548883777749680484722221264682",
-        "y": "0"
+        "x": "2.0768070104259974294510862474080507453065052984743",
+        "y": "2.0127034352576756820673562446369016392812690291365"
       },
       "seq": 73,
-      "t": "110.00472717115387673616221273010654947162698234869",
-      "tier": 1
+      "t": "12.806731928905628970023428237891473470215116971075",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "60.039210067772628694828460427787091103561979377126",
-        "y": "0"
+        "x": "2.6151157680832794812339248227754860860992059252288",
+        "y": "1.8412603679787003588431448627223973490585275127995"
       },
       "seq": 74,
-      "t": "111.50139012586345329039571222303316919232939027181",
-      "tier": 1
+      "t": "12.978202377559323955102653668463670043807529010957",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "60.845105504923939147108037077824501722401737489571",
-        "y": "0"
+        "x": "3.2181252313908203491814657384185816200491025038074",
+        "y": "1.6905046614603610513389776005129364225044940869576"
       },
       "seq": 75,
-      "t": "112.99805308057302984462921171595978891303179819492",
-      "tier": 1
+      "t": "13.143565101088957321604633508645829333642210941897",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "61.651000942075249599387613727861912341241495602016",
-        "y": "0"
+        "x": "3.865774797173697838606471776207843904785193111645",
+        "y": "1.5771880086435819765913198538502201162506313604946"
       },
       "seq": 76,
-      "t": "114.49471603528260639886271120888640863373420611803",
-      "tier": 1
+      "t": "13.303927231352656315527453006220450092124922544111",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "62.45689637922656005166719037789932296008125371446",
-        "y": "0"
+        "x": "4.5400651798902177991543847871659856794808922934308",
+        "y": "1.5126924023249650628149389535818393078193556376729"
       },
       "seq": 77,
-      "t": "115.99137898999218295309621070181302835443661404114",
-      "tier": 1
+      "t": "13.460924893238251986515563257808702623322171124951",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "63.262791816377870503946767027936733578921011826905",
-        "y": "0"
+        "x": "5.2247485837265059289088526765472714654498569210301",
+        "y": "1.5030307155532242147392722569095536852775345623515"
       },
       "seq": 78,
-      "t": "117.48804194470175950732971019473964807513902196425",
-      "tier": 1
+      "t": "13.616520023055400054209779825041419022557224418048",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "64.06868725352918095622634367797414419776076993935",
-        "y": "0"
+        "x": "5.9043834325563571419835406100794676767339290156048",
+        "y": "1.5490745635849451392367462855007707463699098111093"
       },
       "seq": 79,
-      "t": "118.98470489941133606156320968766626779584142988736",
-      "tier": 1
+      "t": "13.772803199837873830991446202702921525430149101663",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "64.874582690680491408505920328011554816600528051794",
-        "y": "0"
+        "x": "6.5631273293703550038679280371811534754210696384768",
+        "y": "1.6466020228694698978255728523161834740237596176133"
       },
       "seq": 80,
-      "t": "120.48136785412091261579670918059288751654383781048",
-      "tier": 1
+      "t": "13.931802422236195284301913218983184290841901867231",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "65.680478127831801860785496978048965435440286164239",
-        "y": "0"
+        "x": "7.1836580893981306214830720503837183391343315483235",
+        "y": "1.7861017590836336535191233746325764841406424860021"
       },
       "seq": 81,
-      "t": "121.97803080883048917003020867351950723724624573359",
-      "tier": 1
+      "t": "14.095288722264446060802314312283849500056676209662",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "66.486373564983112313065073628086376054280044276684",
-        "y": "0"
+        "x": "7.7466057744524727684100062697476125037841871745614",
+        "y": "1.952630596815340062767406458752956193135482576617"
       },
       "seq": 82,
-      "t": "123.4746937635400657242637081664461269579486536567",
-      "tier": 1
+      "t": "14.264573986416188727757693037610270128461593362177",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "67.292269002134422765344650278123786673119802389128",
-        "y": "0"
+        "x": "8.2308324566355973053499286415279087380063772068086",
+        "y": "2.1262967017710005245527220631539682633538814941575"
       },
       "seq": 83,
-      "t": "124.97135671824964227849720765937274667865106157981",
-      "tier": 1
+      "t": "14.440313128729634651782795732463661278626933653765",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "68.098164439285733217624226928161197291959560501573",
-        "y": "0"
+        "x": "8.6147581946945847395152492987247676360501247146455",
+        "y": "2.2839886083666992036197592364842209108158737745872"
       },
       "seq": 84,
-      "t": "126.46801967295921883273070715229936639935346950292",
-      "tier": 1
+      "t": "14.622346113214331234499783400836295600250550301647",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "68.904059876437043669903803578198607910799318614017",
-        "y": "0"
+        "x": "8.8786580489058408897947033072173185626382002295499",
+        "y": "2.4026392956205238651783977090947238846887840082568"
       },
       "seq": 85,
-      "t": "127.96468262766879538696420664522598612005587742603",
-      "tier": 1
+      "t": "14.809633735458744281043111046650019918107373339256",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "69.709955313588354122183380228236018529639076726462",
-        "y": "0"
+        "x": "9.0074792972041790719927713571840084437133427201451",
+        "y": "2.4635934190512060610095057953147304854486937909076"
       },
       "seq": 86,
-      "t": "129.46134558237837194119770613815260584075828534914",
-      "tier": 1
+      "t": "15.000339350647275124749865820190096562899231742005",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "70.515850750739664574462956878273429148478834838907",
-        "y": "0"
+        "x": "8.993401047379196493695634057488674439364934409963",
+        "y": "2.4568351155125558135417722721903594659866103432113"
       },
       "seq": 87,
-      "t": "130.95800853708794849543120563107922556146069327226",
-      "tier": 1
+      "t": "15.192076783391375793046965081655833088604596699227",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "71.321746187890975026742533528310839767318592951351",
-        "y": "0"
+        "x": "8.8372935858021918749735982772732367772009784821687",
+        "y": "2.3834893238183186218316479939061365610858790250143"
       },
       "seq": 88,
-      "t": "132.45467149179752504966470512400584528216310119537",
-      "tier": 1
+      "t": "15.382289210486081532099402592832334200547841449512",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "72.127641625042285479022110178348250386158351063796",
-        "y": "0"
+        "x": "8.5485517671762417625198340947142561184297339889943",
+        "y": "2.2555331786597776994789378674527801249695547527797"
       },
       "seq": 89,
-      "t": "133.95133444650710160389820461693246500286550911848",
-      "tier": 1
+      "t": "15.568671244444429388036366452010947880773516492149",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "72.933537062193595931301686828385661004998109176241",
-        "y": "0"
+        "x": "8.1433639553013596999125519996608475876175058717717",
+        "y": "2.0928442173292685076888169730595326674225906789752"
       },
       "seq": 90,
-      "t": "135.44799740121667815813170410985908472356791704159",
-      "tier": 1
+      "t": "15.749527772999884339550592792934594524421945802441",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "73.739432499344906383581263478423071623837867288685",
-        "y": "0"
+        "x": "7.6420325696253074868326135644308267629975058909003",
+        "y": "1.9188201659376543151856170098194260618279939928924"
       },
       "seq": 91,
-      "t": "136.9446603559262547123652036027857044442703249647",
-      "tier": 1
+      "t": "15.923990235697293828021875525008774821167670683293",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "74.54532793649621683586084012846048224267762540113",
-        "y": "0"
+        "x": "7.0662052609401348047746691760073413652135455082493",
+        "y": "1.7561522508202014335011705550160704627604441954562"
       },
       "seq": 92,
-      "t": "138.44132331063583126659870309571232416497273288781",
-      "tier": 1
+      "t": "16.092066781109992457385406939437631360018231649156",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "75.351223373647527288140416778497892861517383513575",
-        "y": "0"
+        "x": "6.4367446788573822174798809019269424294917314182185",
+        "y": "1.6238541163335001416412331509611280051907831606852"
       },
       "seq": 93,
-      "t": "139.93798626534540782083220258863894388567514081092",
-      "tier": 1
+      "t": "16.254555155525953840022190741626325583846263257523",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "76.157118810798837740419993428535303480357141626019",
-        "y": "0"
+        "x": "5.7726117260117471095279687071374971941663235156994",
+        "y": "1.5358157327502510591081580734463945527714850893509"
       },
       "seq": 94,
-      "t": "141.43464922005498437506570208156556360637754873404",
-      "tier": 1
+      "t": "16.41287308046414334857225158976908360684625421946",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "76.963014247950148192699570078572714099196899738464",
-        "y": "0"
+        "x": "5.0907732892838332705371826107519002954209725515113",
+        "y": "1.5004943874028443888041481030124168199947877899548"
       },
       "seq": 95,
-      "t": "142.93131217476456092929920157449218332707995665715",
-      "tier": 1
+      "t": "16.56885753361586740959161872428381282720407164547",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "77.768909685101458644979146728610124718036657850909",
-        "y": "0"
+        "x": "4.4068989849641542448390061182132016791817565949661",
+        "y": "1.5211061288421930319524083302533685268920300612646"
       },
       "seq": 96,
-      "t": "144.42797512947413748353270106741880304778236458026",
-      "tier": 1
+      "t": "16.724563808713635635458126097452877854158828940186",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "78.574805122252769097258723378647535336876415963353",
-        "y": "0"
+        "x": "3.7364958182097526934728656881912438811455288496909",
+        "y": "1.5957865690440865387959921834786739579833511236526"
       },
       "seq": 97,
-      "t": "145.92463808418371403776620056034542276848477250337",
-      "tier": 1
+      "t": "16.882072444688336660062341126120459777105478273729",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "79.380700559404079549538300028684945955716174075798",
-        "y": "0"
+        "x": "3.096094584345533702674194271521804648702636037494",
+        "y": "1.7174913499055043648153317535426396974369358199922"
       },
       "seq": 98,
-      "t": "147.42130103889329059199970005327204248918718042648",
-      "tier": 1
+      "t": "17.043297459728180816898621852533088541057570214335",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "80.186595996555390001817876678722356574555932188243",
-        "y": "0"
+        "x": "2.5040991515058062138294277622063874894022059684597",
+        "y": "1.873771262730842189052189080411896530261684984916"
       },
       "seq": 99,
-      "t": "148.91796399360286714623319954619866220988958834959",
-      "tier": 1
+      "t": "17.209787510401755014435605119476000654647720064012",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "80.992491433706700454097453328759767193395690300687",
-        "y": "0"
+        "x": "1.9809328538881733863331203303105221712051661294882",
+        "y": "2.0468859859639085656051636313828322377126631632695"
       },
       "seq": 100,
-      "t": "150.4146269483124437004666990391252819305919962727",
-      "tier": 1
+      "t": "17.382523110023794112520460337245394324947718453039",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "81.798386870858010906377029978797177812235448413132",
-        "y": "0"
+        "x": "1.5482046838105586930633663413256712103519614754335",
+        "y": "2.2148934542920419052750481251448304969039015657061"
       },
       "seq": 101,
-      "t": "151.91128990302202025470019853205190165129440419582",
-      "tier": 1
+      "t": "17.561734430966731837048108475477568191913537373775",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "82.604282308009321358656606628834588431075206525577",
-        "y": "0"
+        "x": "1.2268272055270724198449603060608203266665168550349",
+        "y": "2.354209976217038483650209638783646021764438574634"
       },
       "seq": 102,
-      "t": "153.40795285773159680893369802497852137199681211893",
-      "tier": 1
+      "t": "17.74678669075845915250112722211407254687924642237",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "83.410177745160631810936183278871999049914964638021",
-        "y": "0"
+        "x": "1.0343583278862071629319555262113218896905181995103",
+        "y": "2.4435788322963287290390341443627629073105273628727"
       },
       "seq": 103,
-      "t": "154.90461581244117336316719751790514109269922004204",
-      "tier": 1
+      "t": "17.93618951298900497989069875721065013783309675033",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "84.216073182311942263215759928909409668754722750466",
-        "y": "0"
+        "x": "0.98221391762226137065003239681132792635381988825712",
+        "y": "2.4685563002248954043648879735152729896890214149396"
       },
       "seq": 104,
-      "t": "156.40127876715074991740069701083176081340162796515",
-      "tier": 1
+      "t": "18.127769037064454744322851149482068958475304235284",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "85.02196861946325271549533657894682028759448086291",
-        "y": "0"
+        "x": "1.0736085992340978521114728336682085127229359431932",
+        "y": "2.4249929659205053928405213129545974373792751048415"
       },
       "seq": 105,
-      "t": "157.89794172186032647163419650375838053410403588826",
-      "tier": 1
+      "t": "18.318994698344366505732003933897391950761431667113",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "85.827864056614563167774913228984230906434238975355",
-        "y": "0"
+        "x": "1.302942708521066110657984058903904078555442498047",
+        "y": "2.3200939569886530441736291275417219772007520191065"
       },
       "seq": 106,
-      "t": "159.39460467656990302586769599668500025480644381137",
-      "tier": 1
+      "t": "18.507394588599766166671056462734621864091273589916",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "86.6337594937658736200544898790216415252739970878",
-        "y": "0"
+        "x": "1.6568608933767536959671188881777267221782028581659",
+        "y": "2.1705947451740206451851809999032548747584042759723"
       },
       "seq": 107,
-      "t": "160.89126763127947958010119548961161997550885173449",
-      "tier": 1
+      "t": "18.690955897283968595599824036481958728644198163139",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "87.439654930917184072334066529059052144113755200244",
-        "y": "0"
+        "x": "2.116596224063067450928276044502776314742132703538",
+        "y": "1.9988410401052416194223243479752375182051473908579"
       },
       "seq": 108,
-      "t": "162.3879305859890561343346949825382396962112596576",
-      "tier": 1
+      "t": "18.868413418775372231166342921620989718560241923376",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "88.245550368068494524613643179096462762953513312689",
-        "y": "0"
+        "x": "2.6608038648166004173456055710634957477934154124111",
+        "y": "1.8283103135314172048907108230871247120940289009055"
       },
       "seq": 109,
-      "t": "163.88459354069863268856819447546485941691366758071",
-      "tier": 1
+      "t": "19.039375330336729534312738402475607614674624885082",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "89.051445805219804976893219829133873381793271425134",
-        "y": "0"
+        "x": "3.2680557323962540094013254018850558451559504061367",
+        "y": "1.6799778567651285662188637974302832768935932043516"
       },
       "seq": 110,
-      "t": "165.38125649540820924280169396839147913761607550382",
-      "tier": 1
+      "t": "19.204293293625743943345602376518698067075140282719",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "89.857341242371115429172796479171284000633029537578",
-        "y": "0"
+        "x": "3.9184453388858392770605369070194129248963324685974",
+        "y": "1.5701856290986660227005786717257992913227649296956"
       },
       "seq": 111,
-      "t": "166.87791945011778579703519346131809885831848342693",
-      "tier": 1
+      "t": "19.364323650858527645798567281418718934948956615767",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "90.663236679522425881452373129208694619472787650023",
-        "y": "0"
+        "x": "4.5941339997178792270319941015209090127990223658659",
+        "y": "1.5098836326111003875617474496714576767751165368042"
       },
       "seq": 112,
-      "t": "168.37458240482736235126869295424471857902089135004",
-      "tier": 1
+      "t": "19.521135733758754347374591763392892346463465706471",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "91.469132116673736333731949779246105238312545762468",
-        "y": "0"
+        "x": "5.2789781402335000706996176424231583698687866767828",
+        "y": "1.5046697281636885458529090764123313240410241227511"
       },
       "seq": 113,
-      "t": "169.87124535953693890550219244717133829972329927315",
-      "tier": 1
+      "t": "19.676708743015891717351228753648444231808525366801",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "92.275027553825046786011526429283515857152303874912",
-        "y": "0"
+        "x": "5.9575492372994929551117144389968579875687473029816",
+        "y": "1.5550140325111704402238734511084917733621662908842"
       },
       "seq": 114,
-      "t": "171.36790831424651545973569194009795802042570719627",
-      "tier": 1
+      "t": "19.833135252711941478803918767301416043247771201203",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "93.080922990976357238291103079320926475992061987357",
-        "y": "0"
+        "x": "6.6139226734148225648950201892701377690066562893928",
+        "y": "1.6562847837457468808810550994114641942454576417131"
       },
       "seq": 115,
-      "t": "172.86457126895609201396919143302457774112811511938",
-      "tier": 1
+      "t": "19.992430096709200390976180222028662627512242764451",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "93.886818428127667690570679729358337094831820099802",
-        "y": "0"
+        "x": "7.2306255371508510649712711608309471212798783727989",
+        "y": "1.7985414172193713706783929973523153750166896184708"
       },
       "seq": 116,
-      "t": "174.36123422366566856820269092595119746183052304249",
-      "tier": 1
+      "t": "20.156335382959017065401386170907823980110404494604",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "94.692713865278978142850256379395747713671578212246",
-        "y": "0"
+        "x": "7.7881246092376716212364862885340318822848013501844",
+        "y": "1.9664183301982031443870341995428078470068358893503"
       },
       "seq": 117,
-      "t": "175.8578971783752451224361904188778171825329309656",
-      "tier": 1
+      "t": "20.326117929059194007984205748173722034941327002215",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "95.498609302430288595129833029433158332511336324691",
-        "y": "0"
+        "x": "8.2651844600887721166293304717499187041210424501803",
+        "y": "2.139685773504312376284400521708927514175749523383"
       },
       "seq": 118,
-      "t": "177.35456013308482167666968991180443690323533888871",
-      "tier": 1
+      "t": "20.502372986814275558940640387628321587326695631382",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "96.304504739581599047409409679470568951351094437136",
-        "y": "0"
+        "x": "8.6402776258574554334197214923591421401155443455752",
+        "y": "2.2950972715991035369896125151020513778498634172073"
       },
       "seq": 119,
-      "t": "178.85122308779439823090318940473105662393774681182",
-      "tier": 1
+      "t": "20.684871582252450087776321154714255783798810865298",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "97.11040017673290949968898632950797957019085254958",
-        "y": "0"
+        "x": "8.8939444221577745724609282550842567495659464613372",
+        "y": "2.4097681897712186950056135359622178872315625206051"
       },
       "seq": 120,
-      "t": "180.34788604250397478513668889765767634464015473493",
-      "tier": 1
+      "t": "20.872506175337546337481142298244706870718378986488",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "97.916295613884219951968562979545390189030610662025",
-        "y": "0"
+        "x": "9.0116211622015310187902747929708635310132460658886",
+        "y": "2.4655862609413897466158552050053289643519446859414"
       },
       "seq": 121,
-      "t": "181.84454899721355133937018839058429606534256265805",
-      "tier": 1
+      "t": "21.063385442268692752945790255132290976445064901106",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "98.722191051035530404248139629582800807870368774469",
-        "y": "0"
+        "x": "8.9861416275724267939961314811205892362227299346579",
+        "y": "2.4533595045039453403946363509322748162499077531264"
       },
       "seq": 122,
-      "t": "183.34121195192312789360368788351091578604497058116",
-      "tier": 1
+      "t": "21.255094642330137451306931068165649255502715420281",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "99.528086488186840856527716279620211426710126886914",
-        "y": "0"
+        "x": "8.8190801357279778363921132452500882973779121704938",
+        "y": "2.375122384986721776774045075689287982799951589703"
       },
       "seq": 123,
-      "t": "184.83787490663270444783718737643753550674737850427",
-      "tier": 1
+      "t": "21.44508165090300056602848084016405676301561169544",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "100.33398192533815130880729292965762204554988499936",
-        "y": "0"
+        "x": "8.5204503553424491354954938997172232961686087776274",
+        "y": "2.2436142422658465831819828366432766467107695050909"
       },
       "seq": 124,
-      "t": "186.33453786134228100207068686936415522744978642738",
-      "tier": 1
+      "t": "21.631077838000729013218407668434248728183150588944",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "101.1398773624894617610868695796950326643896431118",
-        "y": "0"
+        "x": "8.106870989159076331361804633536269481814011373616",
+        "y": "2.0791588405966978439348633181863252959849458757706"
       },
       "seq": 125,
-      "t": "187.83120081605185755630418636229077494815219435049",
-      "tier": 1
+      "t": "21.811447876458723565769632181757764234908564420781",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "101.94577279964077221336644622973244328322940122425",
-        "y": "0"
+        "x": "7.5988474605619396908913223313624549869127920873262",
+        "y": "1.90524048739615456062047835420025343124909191278"
       },
       "seq": 126,
-      "t": "189.3278637707614341105376858552173946688546022736",
-      "tier": 1
+      "t": "21.985392924552779434074336170730796282000205701589",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "102.75166823679208266564602287976985390206915933669",
-        "y": "0"
+        "x": "7.0180309452578065840493537017246809627102973731107",
+        "y": "1.7443469337610869812363485553664365148302860764615"
       },
       "seq": 127,
-      "t": "190.82452672547101066477118534814401438955701019672",
-      "tier": 1
+      "t": "22.152988315085235138683776064951630130284948634592",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "103.55756367394339311792559952980726452090891744914",
-        "y": "0"
+        "x": "6.3851599567055390974520938640212759178802257901092",
+        "y": "1.6151200863396294568118297709374805761589407279436"
       },
       "seq": 128,
-      "t": "192.32118968018058721900468484107063411025941811983",
-      "tier": 1
+      "t": "22.315087789031044744216287494682379003954877814729",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "104.36345911109470357020517617984467513974867556158",
-        "y": "0"
+        "x": "5.7190285029715749723949465658140510559852159259472",
+        "y": "1.5310201192851326519344570494095330558444210577876"
       },
       "seq": 129,
-      "t": "193.81785263489016377323818433399725383096182604294",
-      "tier": 1
+      "t": "22.473149737029595678185148242503172753413971740784",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "105.16935454824601402248475282988208575858843367403",
-        "y": "0"
+        "x": "5.036467165227924980021041706983834539630006937094",
+        "y": "1.5000797912483856468456028715591108732559677071693"
       },
       "seq": 130,
-      "t": "195.31451558959974032747168382692387355166423396605",
-      "tier": 1
+      "t": "22.629035656556491543498553330200684266777527117898",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "105.97524998539732447476432947991949637742819178647",
-        "y": "0"
+        "x": "4.353088149283384720171840309994668364787435668702",
+        "y": "1.5251096965558557800002405436158045687381840334561"
       },
       "seq": 131,
-      "t": "196.81117854430931688170518331985049327236664188916",
-      "tier": 1
+      "t": "22.784809802500891174487853239186341637958585246852",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "106.78114542254863492704390612995690699626794989892",
-        "y": "0"
+        "x": "3.6844382862020123100250078920401126305647134653664",
+        "y": "1.6038421573686659084633766865662002907624963873692"
       },
       "seq": 132,
-      "t": "198.30784149901889343593868281277711299306904981227",
-      "tier": 1
+      "t": "22.942546569735831185940887279362119861850947310221",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "107.58704085969994537932348277999431761510770801136",
-        "y": "0"
+        "x": "3.0471728205425724932628243275346997436514254404191",
+        "y": "1.7288120395696591065819818669817281667125463422037"
       },
       "seq": 133,
-      "t": "199.80450445372846999017218230570373271377145773538",
-      "tier": 1
+      "t": "23.104138401714242710426897230336081668487845523181",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "108.39293629685125583160305943003172823394746612381",
-        "y": "0"
+        "x": "2.4598617517998063671079707818248512975772173608592",
+        "y": "1.8871381391981729107122183620094583516255370330627"
       },
       "seq": 134,
-      "t": "201.3011674084380465444056817986303524344738656585",
-      "tier": 1
+      "t": "23.271096289372319134755861402302630683775588850108",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "109.19883173400256628388263608006913885278722423625",
-        "y": "0"
+        "x": "1.9430668276256593900280147105302546629577412900674",
+        "y": "2.0606904252217590024384169521855822980841989369058"
       },
       "seq": 135,
-      "t": "202.79783036314762309863918129155697215517627358161",
-      "tier": 1
+      "t": "23.444347406268771820470161032972600401069890426702",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "110.00472717115387673616221273010654947162698234869",
-        "y": "0"
+        "x": "1.5184234404787927067288210343521766366138513344656",
+        "y": "2.227282520388451600232232436604743494057403809779"
       },
       "seq": 136,
-      "t": "204.29449331785719965287268078448359187587868150472",
-      "tier": 1
+      "t": "23.624056303126707056551688026160463784802584076658",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "110.81062260830518718844178938014396009046674046114",
-        "y": "0"
+        "x": "1.2066820028677377175456799287089207644793247050077",
+        "y": "2.3633556856420510681040419575008144473372972141931"
       },
       "seq": 137,
-      "t": "205.79115627256677620710618027741021159658108942783",
-      "tier": 1
+      "t": "23.809518091844172198045741653802960814616755298486",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "111.61651804545649764072136603018137070930649857358",
-        "y": "0"
+        "x": "1.0250114928620536273515078602518247397125218768603",
+        "y": "2.4480320179127255724443532008690727436828209424714"
       },
       "seq": 138,
-      "t": "207.28781922727635276133967977033683131728349735094",
-      "tier": 1
+      "t": "23.999179736015199995938746616803325888782993019117",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "112.42241348260780809300094268021878132814625668603",
-        "y": "0"
+        "x": "0.98423778619172958300868922749931281248067135100819",
+        "y": "2.4675807694710180579919331379647703387766950615516"
       },
       "seq": 139,
-      "t": "208.78448218198592931557317926326345103798590527405",
-      "tier": 1
+      "t": "24.190825475023055431608187939599115888352359996959",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "113.22830891975911854528051933025619194698601479847",
-        "y": "0"
+        "x": "1.0868774152454404136513235778274142853862468834962",
+        "y": "2.4187517017989723223919260668944647608424981533899"
       },
       "seq": 140,
-      "t": "210.28114513669550586980667875619007075868831319716",
-      "tier": 1
+      "t": "24.381913739652539242476180317224296245761088509557",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "114.03420435691042899756009598029360256582577291092",
-        "y": "0"
+        "x": "1.3266568738326957068149025789741043242967291838313",
+        "y": "2.3096069833536350416002913944509861119218871687968"
       },
       "seq": 141,
-      "t": "211.77780809140508242404017824911669047939072112028",
-      "tier": 1
+      "t": "24.569995326769258120258561355856930116602683558694",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "114.84009979406173944983967263033101318466553102336",
-        "y": "0"
+        "x": "1.6896945536758918763364959027763510542643755787704",
+        "y": "2.1574873288777831613890394546874116660801857454804"
       },
       "seq": 142,
-      "t": "213.27447104611465897827367774204331020009312904339",
-      "tier": 1
+      "t": "24.753108102410245405854164938832517055210014359764",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "115.64599523121304990211924928036842380350528913581",
-        "y": "0"
+        "x": "2.1569155981963678852733922513144909818990984463179",
+        "y": "1.9849877349467469996413727789412174516195674713901"
       },
       "seq": 143,
-      "t": "214.7711340008242355325071772349699299207955369665",
-      "tier": 1
+      "t": "24.930053693467591297011413672758925898450839545768",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "116.45189066836436035439882593040583442234504724825",
-        "y": "0"
+        "x": "2.7068867857527959135032969877515089269231697394766",
+        "y": "1.8155020928013086226397132290013144132215853307315"
       },
       "seq": 144,
-      "t": "216.26779695553381208674067672789654964149794488961",
-      "tier": 1
+      "t": "25.100509979053010795805893627982667245612423040474",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "117.2577861055156708066784025804432450411848053607",
-        "y": "0"
+        "x": "3.3182558436840009852497228326698512659655945007122",
+        "y": "1.6696958044381806797289556937039141639349189213238"
       },
       "seq": 145,
-      "t": "217.76445991024338864097417622082316936220035281272",
-      "tier": 1
+      "t": "25.264990542378530508904790897982318194759642714015",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "118.06368154266698125895797923048065566002456347314",
-        "y": "0"
+        "x": "3.9712737443584963316732577305220566804858099039184",
+        "y": "1.5634966625427713014790754203362294695120271844156"
       },
       "seq": 146,
-      "t": "219.26112286495296519520767571374978908290276073583",
-      "tier": 1
+      "t": "25.424699710764680355202250497395561913605415685582",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "118.86957697981829171123755588051806627886432158559",
-        "y": "0"
+        "x": "4.6482598954239518461253508167242267850183678607203",
+        "y": "1.5074232660700301574862551413376157539299432272559"
       },
       "seq": 147,
-      "t": "220.75778581966254174944117520667640880360516865894",
-      "tier": 1
+      "t": "25.581338738875917476310435779640462815085622395302",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "119.67547241696960216351713253055547689770407969803",
-        "y": "0"
+        "x": "5.333168593402244690442820144183296888840986546535",
+        "y": "1.5066600786977778146564946395861191512332687146462"
       },
       "seq": 148,
-      "t": "222.25444877437211830367467469960302852430757658206",
-      "tier": 1
+      "t": "25.736902859974329496758599035340329436433860270658",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "120.48136785412091261579670918059288751654383781048",
-        "y": "0"
+        "x": "6.0105765628206687422863104495038467033598081895576",
+        "y": "1.5612758993593462222148774671208603190855782452965"
       },
       "seq": 149,
-      "t": "223.75111172908169485790817419252964824500998450517",
-      "tier": 1
+      "t": "25.893485449466378143790952586938944314636841342501",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "121.28726329127222306807628583063029813538359592292",
-        "y": "0"
+        "x": "6.6644701610029398102849764146765047051086246154816",
+        "y": "1.6662276550121491424398018164072072451180375019973"
       },
       "seq": 150,
-      "t": "225.24777468379127141214167368545626796571239242828",
-      "tier": 1
+      "t": "26.053086955422598438020188182611983626821091693606",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "122.09315872842353352035586248066770875422335403536",
-        "y": "0"
+        "x": "7.2772223579781412544729826728366372983222805157684",
+        "y": "1.8111445000605315429561939062289836624736158676311"
       },
       "seq": 151,
-      "t": "226.74443763850084796637517317838288768641480035139",
-      "tier": 1
+      "t": "26.217419283624502503129469835245800820537068901082",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "122.89905416557484397263543913070511937306311214781",
-        "y": "0"
+        "x": "7.8291387959836222531853311540480243156452819374367",
+        "y": "1.9802415796163795866914826873584096883570048984559"
       },
       "seq": 152,
-      "t": "228.2411005932104245206086726713095074071172082745",
-      "tier": 1
+      "t": "26.387702931098623661905165889079202200019878293764",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "123.70494960272615442491501578074252999190287026025",
-        "y": "0"
+        "x": "8.2988954397856699516423489777373374713861778212522",
+        "y": "2.1529626673583213257009121086033032737915706178544"
       },
       "seq": 153,
-      "t": "229.73776354792000107484217216423612712781961619761",
-      "tier": 1
+      "t": "26.564472499294727034325049096246533238795488948097",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "124.5108450398774648771945924307799406107426283727",
-        "y": "0"
+        "x": "8.6650323678817055872804863536518476693765863572623",
+        "y": "2.305947735457234903252371403794797283270015834191"
       },
       "seq": 154,
-      "t": "231.23442650262957762907567165716274684852202412073",
-      "tier": 1
+      "t": "26.747429706470387201195416898194301921671796753987",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "125.31674047702877532947416908081735122958238648514",
-        "y": "0"
+        "x": "8.9083733360147990880973902384753938042412497784982",
+        "y": "2.416522928020286977118047738289780111437246213634"
       },
       "seq": 155,
-      "t": "232.73108945733915418330917115008936656922443204384",
-      "tier": 1
+      "t": "26.935399261520252052640488056079010537721392400228",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "126.12263591418008578175374573085476184842214459759",
-        "y": "0"
+        "x": "9.0148598547263502890417000735381621272989403924005",
+        "y": "2.4671459791855974328414332154023234579362865599936"
       },
       "seq": 156,
-      "t": "234.22775241204873073754267064301598628992683996695",
-      "tier": 1
+      "t": "27.126436816903596340875198065747465211868511339219",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "126.92853135133139623403332238089217246726190271003",
-        "y": "0"
+        "x": "8.9779890813564411920442146297416315621510636950744",
+        "y": "2.4494638278834637740640842033630742263230193029185"
       },
       "seq": 157,
-      "t": "235.72441536675830729177617013594260601062924789006",
-      "tier": 1
+      "t": "27.31810153943027389252003260242536850389781987242",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "127.73442678848270668631289903092958308610166082248",
-        "y": "0"
+        "x": "8.8000374116675337766229842134503380919521762764965",
+        "y": "2.3664170598043733741995509510047959479124292056386"
       },
       "seq": 158,
-      "t": "237.22107832146788384600966962886922573133165581317",
-      "tier": 1
+      "t": "27.507848703251363471409701561617200430494501116352",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "128.54032222563401713859247568096699370494141893492",
-        "y": "0"
+        "x": "8.4916254524353577145753943154442809480079104432999",
+        "y": "2.2314868980056649874836919601473827957466878189821"
       },
       "seq": 159,
-      "t": "238.71774127617746040024316912179584545203406373628",
-      "tier": 1
+      "t": "27.693448672675178782632825631597919177114578066913",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "129.34621766278532759087205233100440432378117704737",
-        "y": "0"
+        "x": "8.0697847082939102391663175296598746712717096925001",
+        "y": "2.0654146893165076547712691002678744830966970528878"
       },
       "seq": 160,
-      "t": "240.21440423088703695447666861472246517273647165939",
-      "tier": 1
+      "t": "27.873327190153320358941538068240360156111135695922",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "130.15211309993663804315162898104181494262093515981",
-        "y": "0"
+        "x": "7.555206021976996615536495079150250516498489209481",
+        "y": "1.891744668884850462659128267783976960682379773776"
       },
       "seq": 161,
-      "t": "241.71106718559661350871016810764908489343887958251",
-      "tier": 1
+      "t": "28.046755350424237344107458228682212548082638175019",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "130.95800853708794849543120563107922556146069327226",
-        "y": "0"
+        "x": "6.9695309973518993218306362695888527868228069884612",
+        "y": "1.7327431409717980352076760180248149843314344073623"
       },
       "seq": 162,
-      "t": "243.20773014030619006294366760057570461414128750562",
-      "tier": 1
+      "t": "28.213875038474783333638977519009835177595880369464",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "131.7639039742392589477107822811166361803004513847",
-        "y": "0"
+        "x": "6.3333675524273298347706365526210237418608027159009",
+        "y": "1.6066721417919628905331192242591076054585959756832"
       },
       "seq": 163,
-      "t": "244.70439309501576661717716709350232433484369542873",
-      "tier": 1
+      "t": "28.375594872176328585531273890541304251280502315498",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "132.56979941139056939999035893115404679914020949714",
-        "y": "0"
+        "x": "5.6653428208529679183888075788492673259071737658173",
+        "y": "1.5265608641556350736664939471019053956794644926082"
       },
       "seq": 164,
-      "t": "246.20105604972534317141066658642894405554610335184",
-      "tier": 1
+      "t": "28.533412631245289324426939679281393206405580228756",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "133.37569484854187985226993558119145741797996760959",
-        "y": "0"
+        "x": "4.9821559445058224545418838384738107422349317387118",
+        "y": "1.500019104618988757270763041784019972522648790936"
       },
       "seq": 165,
-      "t": "247.69771900443491972564416607935556377624851127495",
-      "tier": 1
+      "t": "28.689213072734087150179470122162361432352264814153",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "134.18159028569319030454951223122886803681972572203",
-        "y": "0"
+        "x": "4.2993691581839456149026032147010775264326287663804",
+        "y": "1.5294530145902323813158599227575630810338567837752"
       },
       "seq": 166,
-      "t": "249.19438195914449627987766557228218349695091919806",
-      "tier": 1
+      "t": "28.845068208428833891919962183757671457531306362492",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "134.98748572284450075682908888126627865565948383448",
-        "y": "0"
+        "x": "3.632576689154915924100498753391526131285348603164",
+        "y": "1.6121907906625518857582244923587131124154777197665"
       },
       "seq": 167,
-      "t": "250.69104491385407283411116506520880321765332712117",
-      "tier": 1
+      "t": "29.003045088577803236132552318517682580992571430385",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "135.79338115999581120910866553130368927449924194692",
-        "y": "0"
+        "x": "2.998563484874056528111382002481995901234224114482",
+        "y": "1.7403448874447688571166024342609270794901757700235"
       },
       "seq": 168,
-      "t": "252.18770786856364938834466455813542293835573504429",
-      "tier": 1
+      "t": "29.165013328097216575136555873937472127610841876516",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "136.59927659714712166138824218134109989333900005937",
-        "y": "0"
+        "x": "2.4160663067053948690311154490564292805436432196813",
+        "y": "1.9006027998805859098301489540888236959943946206431"
       },
       "seq": 169,
-      "t": "253.6843708232732259425781640510620426590581429674",
-      "tier": 1
+      "t": "29.332444968511099561090360882617712590312333781427",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "137.40517203429843211366781883137851051217875817181",
-        "y": "0"
+        "x": "1.9057795871698582136789360137217897399771418595194",
+        "y": "2.0744519977904839838920015517517947551717643093564"
       },
       "seq": 170,
-      "t": "255.18103377798280249681166354398866237976055089051",
-      "tier": 1
+      "t": "29.506212695206177432355617821251591890473828356299",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "138.21106747144974256594739548141592113101851628426",
-        "y": "0"
+        "x": "1.4893526712665443246138389472219215535664336198466",
+        "y": "2.2394786800046008799123808338389335483774008728163"
       },
       "seq": 171,
-      "t": "256.67769673269237905104516303691528210046295881362",
-      "tier": 1
+      "t": "29.686414735599658641542187166449363480441411314497",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "139.0169629086010530182269721314533317498582743967",
-        "y": "0"
+        "x": "1.187356533339975260466615705096470417087756155986",
+        "y": "2.3721750122319222706557751019074818066360866747333"
       },
       "seq": 172,
-      "t": "258.17435968740195560527866252984190182116536673673",
-      "tier": 1
+      "t": "29.872276208620802442112755830011796068193841686802",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "139.82285834575236347050654878149074236869803250915",
-        "y": "0"
+        "x": "1.0165534127495437737993581110785068475085139950907",
+        "y": "2.4520708028086383940779853284305866269039596930241"
       },
       "seq": 173,
-      "t": "259.67102264211153215951216202276852154186777465984",
-      "tier": 1
+      "t": "30.062182587444073285576024561895809266624520107159",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "140.62875378290367392278612543152815298753779062159",
-        "y": "0"
+        "x": "0.98716646778398426819018564262146942819722806525516",
+        "y": "2.466169977436635922088312819781391669995433809861"
       },
       "seq": 174,
-      "t": "261.16768559682110871374566151569514126257018258296",
-      "tier": 1
+      "t": "30.253878364279844706908906261114012091512362970641",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "141.43464922005498437506570208156556360637754873404",
-        "y": "0"
+        "x": "1.1010110222179860506661435639846380056869191001482",
+        "y": "2.4121269029319380439742458774480923890769529879844"
       },
       "seq": 175,
-      "t": "262.66434855153068526797916100862176098327259050607",
-      "tier": 1
+      "t": "30.444813647873319892028467523194904720202639208289",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "142.24054465720629482734527873160297422521730684648",
-        "y": "0"
+        "x": "1.3511473871830508889685595298588697772122622765862",
+        "y": "2.2988475234036645803990222998325401736019469614327"
       },
       "seq": 176,
-      "t": "264.16101150624026182221266050154838070397499842918",
-      "tier": 1
+      "t": "30.632564469577445785802245068958498989210648009776",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "143.04644009435760527962485538164038484405706495893",
-        "y": "0"
+        "x": "1.7231833068307341848028208656062151721263047703521",
+        "y": "2.144251658437965740796803415862803283059630545934"
       },
       "seq": 177,
-      "t": "265.65767446094983837644615999447500042467740635229",
-      "tier": 1
+      "t": "30.815221133256215107109172853505055843844710741337",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "143.85233553150891573190443203167779546289682307137",
-        "y": "0"
+        "x": "2.1977542365904350300407527729166054023529541495541",
+        "y": "1.9711548791128113343590473468487361080836817712815"
       },
       "seq": 178,
-      "t": "267.1543374156594149306796594874016201453798142754",
-      "tier": 1
+      "t": "30.991652796934531325392571498534661121812682062839",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "144.65823096866022618418400868171520608173658118381",
-        "y": "0"
+        "x": "2.7533541554736658136524876872782324493924945394489",
+        "y": "1.8028450530436467216541528697969083565049819828158"
       },
       "seq": 179,
-      "t": "268.65100037036899148491315898032823986608222219851",
-      "tier": 1
+      "t": "31.161606759459589301144846055748627215436509640008",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "145.46412640581153663646358533175261670057633929626",
-        "y": "0"
+        "x": "3.3687162215120372933606421840036595302639798127168",
+        "y": "1.6596652059574778747674573323729291724614579916732"
       },
       "seq": 180,
-      "t": "270.14766332507856803914665847325485958678463012162",
-      "tier": 1
+      "t": "31.325657585243861925214092855007428092013767704346",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "146.2700218429628470887431619817900273194160974087",
-        "y": "0"
+        "x": "4.0242516942441650015077757580930314303196254567888",
+        "y": "1.5571250853711229477708930358632205832686816771417"
       },
       "seq": 181,
-      "t": "271.64432627978814459338015796618147930748703804474",
-      "tier": 1
+      "t": "31.485056349106160605180126743541283160445292059513",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "147.07591728011415754102273863182743793825585552115",
-        "y": "0"
+        "x": "4.7024351788943444977285823215897267030974784469933",
+        "y": "1.5053126893655784457351969244967001573505789334705"
       },
       "seq": 182,
-      "t": "273.14098923449772114761365745910809902818944596785",
-      "tier": 1
+      "t": "31.641534946829686070730956199967191381546203926682",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "147.88181271726546799330231528186484855709561363359",
-        "y": "0"
+        "x": "5.3873122889149368893970817209235239868238457483242",
+        "y": "1.5090006485486716526911849701172405708030797287652"
       },
       "seq": 183,
-      "t": "274.63765218920729770184715695203471874889185389096",
-      "tier": 1
+      "t": "31.797103417172982646860702307722336874639458045734",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "148.68770815441677844558189193190225917593537174604",
-        "y": "0"
+        "x": "6.063457180786701716505577256059417505925217008275",
+        "y": "1.5678564705220079747094756526052996251601020681563"
       },
       "seq": 184,
-      "t": "276.13431514391687425608065644496133846959426181407",
-      "tier": 1
+      "t": "31.953854743451457690634038574134415993516021896435",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "149.49360359156808889786146858193966979477512985848",
-        "y": "0"
+        "x": "6.7147605658536196666340156779197157046192873401804",
+        "y": "1.6764242278923975545660147567664784506861505804633"
       },
       "seq": 185,
-      "t": "277.63097809862645081031415593788795819029666973718",
-      "tier": 1
+      "t": "32.113773762452234040866411284320748491339714852055",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "150.29949902871939935014104523197708041361488797093",
-        "y": "0"
+        "x": "7.3234382716914986056356580530377610466533861575317",
+        "y": "1.8239019241416466854499331236194373792298582671717"
       },
       "seq": 186,
-      "t": "279.12764105333602736454765543081457791099907766029",
-      "tier": 1
+      "t": "32.278540896817835972146215620574986590770214216821",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "151.10539446587070980242062188201449103245464608337",
-        "y": "0"
+        "x": "7.8696374528915490956115536694936057787056456041666",
+        "y": "1.994089146662273859295328777859572478043835639422"
       },
       "seq": 187,
-      "t": "280.6243040080456039187811549237411976317014855834",
-      "tier": 1
+      "t": "32.449329081536327773811217615462651431739181215223",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "151.91128990302202025470019853205190165129440419582",
-        "y": "0"
+        "x": "8.3319549045126290288494996998241587933172959680578",
+        "y": "2.1661154091423457697687090716062269312203514270312"
       },
       "seq": 188,
-      "t": "282.12096696275518047301465441666781735240389350652",
-      "tier": 1
+      "t": "32.626611314752772821308615294808175847153923832012",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "152.71718534017333070697977518208931227013416230826",
-        "y": "0"
+        "x": "8.6890137042246383378805423103325412052349073623417",
+        "y": "2.3165293265974312457892400907029717978074200582784"
       },
       "seq": 189,
-      "t": "283.61762991746475702724815390959443707310630142963",
-      "tier": 1
+      "t": "32.81001970208024007949999173843167065935840331384",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "153.52308077732464115925935183212672288897392042071",
-        "y": "0"
+        "x": "8.9219392787468197827569179655156578593738111206256",
+        "y": "2.4228964623706274978232784306965903785966759810303"
       },
       "seq": 190,
-      "t": "285.11429287217433358148165340252105679380870935274",
-      "tier": 1
+      "t": "32.998311870719627308022123940127083831950365697213",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "154.32897621447595161153892848216413350781367853315",
-        "y": "0"
+        "x": "9.017194091900472385648233126087177494609870528148",
+        "y": "2.4682709023200036585168216692838453028810542918383"
       },
       "seq": 191,
-      "t": "286.61095582688391013571515289544767651451111727585",
-      "tier": 1
+      "t": "33.189492183869959440963175871917994433811453078123",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "155.13487165162726206381850513220154412665343664559",
-        "y": "0"
+        "x": "8.9689466056945659489428254422392282311671898293638",
+        "y": "2.4451522295312649813295729568158118742531650360496"
       },
       "seq": 192,
-      "t": "288.10761878159348668994865238837429623521352519896",
-      "tier": 1
+      "t": "33.381096231497472695690953512985783382420306812728",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "155.94076708877857251609808178223895474549319475804",
-        "y": "0"
+        "x": "8.7801724737275861106333184790210818233285840088871",
+        "y": "2.357382235867664262230147266227717752876396902107"
       },
       "seq": 193,
-      "t": "289.60428173630306324418215188130091595591593312207",
-      "tier": 1
+      "t": "33.570589374333111995817706714964013255021006206196",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "156.74666252592988296837765843227636536433295287048",
-        "y": "0"
+        "x": "8.4620867266467089411813808355873031017867405977998",
+        "y": "2.2191626701693994374870427491847474197741573094652"
       },
       "seq": 194,
-      "t": "291.10094469101263979841565137422753567661834104518",
-      "tier": 1
+      "t": "33.755783145784139717556275155302445650934931805088",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "157.55255796308119342065723508231377598317271098293",
-        "y": "0"
+        "x": "8.0321159259430598536468635606384394303352285879608",
+        "y": "2.051623619301452353609860632675308466758000103812"
       },
       "seq": 195,
-      "t": "292.5976076457222163526491508671541553973207489683",
-      "tier": 1
+      "t": "33.935165556934726204358338639387685942345691928408",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "158.35845340023250387293681173235118660201246909537",
-        "y": "0"
+        "x": "7.5111189662906354359043701811515086836514926904024",
+        "y": "1.8783431077718729680000050962971284970727877202245"
       },
       "seq": 196,
-      "t": "294.09427060043179290688265036008077511802315689141",
-      "tier": 1
+      "t": "34.108077778207467802254329866893319330311564001765",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "159.16434883738381432521638838238859722085222720782",
-        "y": "0"
+        "x": "6.9207152642388639162683888330979961635354249601184",
+        "y": "1.721348827576810130162884840519920668980368598064"
       },
       "seq": 197,
-      "t": "295.59093355514136946111614985300739483872556481452",
-      "tier": 1
+      "t": "34.274727562480393346841509992869884718143521930925",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "159.97024427453512477749596503242600783969198532026",
-        "y": "0"
+        "x": "6.2813762275625305902205965387355122503550335756364",
+        "y": "1.5985155021937429307912605707553363667260067172243"
       },
       "seq": 198,
-      "t": "297.08759650985094601534964934593401455942797273763",
-      "tier": 1
+      "t": "34.436077263576210058784990302098298676274572385872",
+      "tier": 2
     },
     {
       "ball_id": 0,
       "contact": {
-        "x": "160.77613971168643522977554168246341845853174343271",
-        "y": "0"
+        "x": "5.6115625920532022531138735781935921204599100910418",
+        "y": "1.522440528239929888777917100381030105248335185709"
       },
       "seq": 199,
-      "t": "298.58425946456052256958314883886063428013038066074",
-      "tier": 1
+      "t": "34.593662767277734802192032328333545396790853882069",
+      "tier": 2
     }
   ],
   "reference_termination": {

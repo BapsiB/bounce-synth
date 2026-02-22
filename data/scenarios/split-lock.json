@@ -1,9 +1,9 @@
 {
   "calibration_count": 3,
   "heldout_count": 33,
-  "heldout_manifest_sha256": "f61da243dbb77d22ac20cbea7a771c65f9722d84f2af848e5e6a4c5836a5e677",
-  "lock_version": "3",
-  "note": "Corpus-B\u2032 locked (I-003-T6). Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
+  "heldout_manifest_sha256": "a8d619363a45d386e2ab59a6dcda7890f648009dcc865c348b0333bd90e8f684",
+  "lock_version": "4",
+  "note": "Corpus-B\u2032 locked (I-003-T6-R1). Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
   "schema_version": "1.1",
   "split_locked": true
 }

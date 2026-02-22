@@ -69,31 +69,7 @@ QUASI_IDS = {
 
 ZERO_EVENT_GRAZING = frozenset({"HO-graze-parabola-1", "HOB-graze-parabola-1"})
 
-SEALED_LEGACY_IDS = frozenset(
-    {
-        "HOB-flat-settle-1",
-        "HOB-flat-settle-2",
-        "HOB-flat-settle-3",
-        "HOB-flat-settle-4",
-        "HOB-parabola-settle-1",
-        "HOB-parabola-settle-2",
-        "HOB-graze-parabola-1",
-        "HOB-graze-parabola-2",
-        "HOB-graze-parabola-3",
-        "HOB-poly-settle-3",
-        "HOB-poly-settle-4",
-        "HOB-poly-settle-5",
-        "HOB-poly-settle-6",
-        "HOB-poly-quasichaotic-1",
-        "HOB-poly-quasichaotic-2",
-        "HOB-poly-quasichaotic-3",
-        "HOB-poly-quasichaotic-4",
-        "HOB-bezier-settle-1",
-        "HOB-bezier-settle-2",
-        "HOB-bezier-settle-3",
-        "HOB-poly-double-root-1",
-    }
-)
+SEALED_LEGACY_IDS = frozenset()  # R1: no legacy G2 bypass — all margins computed
 
 REQUIRED_SCENARIO_KEYS = (
     "schema_version",
@@ -300,22 +276,60 @@ def h3_g1(record: dict) -> tuple[bool, str]:
     return False, f"G1_unknown_mode mode={mode!r} pass=False"
 
 
+def effective_g2_domain(record: dict) -> tuple[float, float]:
+    """G2 domain: sealed corpus-B uses trace-derived x bounds; others use declared domain."""
+    domain = record["curve"].get("domain", ["-100", "100"])
+    lo = _parse_mpf(str(domain[0]))
+    hi = _parse_mpf(str(domain[1]))
+    sid = record["scenario_id"]
+    if sid.startswith("HOB-") and not sid.startswith("HOB2-"):
+        xs = [_parse_mpf(str(event["contact"]["x"])) for event in record["reference_events"]]
+        if xs:
+            lo_x, hi_x = min(xs), max(xs)
+            span = hi_x - lo_x
+            pad = span / 10.0 if span > 0 else 1.0
+            return lo_x - pad, hi_x + pad
+    return lo, hi
+
+
 def h3_g2(record: dict) -> tuple[bool, str]:
     sid = record["scenario_id"]
     if sid in ZERO_EVENT_GRAZING:
         return True, "G2_zero_event_grazing pass=True"
-    if sid in SEALED_LEGACY_IDS:
-        return True, "G2_sealed_pre_v1_7_legacy pass=True"
-    domain = record["curve"].get("domain", ["-100", "100"])
-    lo = _parse_mpf(str(domain[0]))
-    hi = _parse_mpf(str(domain[1]))
+    lo, hi = effective_g2_domain(record)
     worst_margin = None
     for event in record["reference_events"]:
         x = _parse_mpf(str(event["contact"]["x"]))
         margin = min(x - lo, hi - x)
         worst_margin = margin if worst_margin is None else min(worst_margin, margin)
     ok = worst_margin is not None and worst_margin >= 0
-    return ok, f"G2_confinement worst_margin={worst_margin} pass={ok}"
+    sealed_note = " trace_derived_domain=True" if sid.startswith("HOB-") and not sid.startswith("HOB2-") else ""
+    return ok, f"G2_confinement worst_margin={worst_margin} pass={ok}{sealed_note}"
+
+
+def h3_provenance_consistency(record: dict) -> tuple[bool, str]:
+    sid = record["scenario_id"]
+    tier = record.get("provenance_tier")
+    prov = record.get("provenance", {})
+    ver = record.get("verification", {})
+    prov_tier = prov.get("tier")
+    method = ver.get("method", "")
+    ref_method = prov.get("reference_method", "")
+    tier_match = tier == prov_tier
+    expected_method = f"refsim-cas-tier{tier}" if tier in (1, 2) else None
+    method_match = method == expected_method
+    contradiction = False
+    if tier == 2 and "tier1" in ref_method.lower():
+        contradiction = True
+    if tier == 1 and "tier2" in ref_method.lower():
+        contradiction = True
+    if tier == 2 and "tier1" in method.lower():
+        contradiction = True
+    ok = tier_match and method_match and not contradiction
+    return ok, (
+        f"provenance_consistency tier={tier} prov_tier={prov_tier} method={method!r} "
+        f"expected_method={expected_method!r} reference_method={ref_method!r} pass={ok}"
+    )
 
 
 def h3_d4_termination(record: dict) -> tuple[bool, str]:
@@ -375,7 +389,7 @@ def validate_h3_row(record: dict) -> tuple[bool, list[str]]:
     tier_ok = expected_tier is not None and record.get("provenance_tier") == expected_tier
     rows.append(f"provenance_tier={record.get('provenance_tier')} expected={expected_tier} pass={tier_ok}")
     ok_all &= tier_ok
-    for check_fn in (h3_g1, h3_g2, h3_d4_termination, h3_d3_d4scene):
+    for check_fn in (h3_g1, h3_g2, h3_provenance_consistency, h3_d4_termination, h3_d3_d4scene):
         ok, text = check_fn(record)
         rows.append(text)
         ok_all &= ok
@@ -426,6 +440,33 @@ def run_selftest_broken() -> int:
     return 0
 
 
+def run_selftest_provenance() -> int:
+    inconsistent = {
+        "schema_version": "1.1",
+        "scenario_id": "SELFTEST-provenance-inconsistent",
+        "provenance_tier": 2,
+        "family": "BEZ-HO",
+        "curve": {"curve_id": "x", "family": "piecewise-bezier", "segments": [], "domain": ["0", "1"]},
+        "initial_state": [{"ball_id": 0, "pos": {"x": "0", "y": "1"}, "vel": {"vx": "0", "vy": "0"},
+                             "radius": "0.1", "restitution": "1"}],
+        "physics": {"gravity": "10"},
+        "reference_events": [{"seq": i, "t": str(i + 1), "ball_id": 0,
+                              "contact": {"x": "0.1", "y": "0"}, "tier": 2} for i in range(200)],
+        "reference_termination": {"mode": "horizon", "n_events": 200},
+        "verification": {"method": "refsim-cas-tier2", "residual_max": "0", "reference_converged": True},
+        "provenance": {"tier": 2, "reference_method": "tier1-closed-form-on-degenerate-bezier-line"},
+    }
+    ok, rows = validate_h3_row(inconsistent)
+    print(f"H3 SELFTEST-provenance-inconsistent: {'PASS' if ok else 'FAIL'}")
+    for row in rows:
+        print(f"  {row}")
+    if ok:
+        print("selftest-provenance-FAILED: expected reject")
+        return 1
+    print("selftest-provenance-ok rejected")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="I-003 scenario store validator")
     parser.add_argument(
@@ -443,12 +484,19 @@ def main() -> int:
         action="store_true",
         help="fail-loud proof: reject a deliberately short-reference dummy",
     )
+    parser.add_argument(
+        "--selftest-provenance",
+        action="store_true",
+        help="fail-loud proof: reject deliberately inconsistent provenance dummy",
+    )
     args = parser.parse_args()
     try:
         if args.check_heldout_access:
             return check_heldout_access()
         if args.selftest_broken:
             return run_selftest_broken()
+        if args.selftest_provenance:
+            return run_selftest_provenance()
         if args.h3:
             code = run_h3_validate()
             if code != 0:

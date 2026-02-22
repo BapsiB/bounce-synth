@@ -1,5 +1,5 @@
 {
-  "description": "Corpus-B\u2032 gate-bearing held-out: 21 sealed + 12 HOB2-* (I-003-T6).",
+  "description": "Corpus-B\u2032 gate-bearing held-out: 21 sealed + 12 HOB2-* (I-003-T6-R1).",
   "locked": true,
   "scenarios": [
     {
@@ -115,14 +115,6 @@
       "sha256": "66d6464947ed34e30904299475ec8ed67cfbd1ed65f572e7b625854e19de0496"
     },
     {
-      "scenario_id": "HOB2-bezier-periodic-1",
-      "sha256": "26e889544169949706403c4fcaddfa4714ab66770f76a5eebad37ac819ecdfc1"
-    },
-    {
-      "scenario_id": "HOB2-bezier-periodic-2",
-      "sha256": "76f93427088d7464e9022274818c4c3b73fadb1617dc15b68fadc7c5012082c3"
-    },
-    {
       "scenario_id": "HOB2-parabola-settle-3",
       "sha256": "a25ef0d92f32024f1b09e26d88cbaa07115254d046a77fc0484e28fe2fd9e1eb"
     },
@@ -133,6 +125,14 @@
     {
       "scenario_id": "HOB2-parabola-D4scene-1",
       "sha256": "53099d06f2b49e7733a7d50ef363cc87246608f0bcd16f3f0b4428868841944b"
+    },
+    {
+      "scenario_id": "HOB2-bezier-periodic-1",
+      "sha256": "518b3577267310437387e70fa120d66dc2e075b8075be255c91b28c86c17320f"
+    },
+    {
+      "scenario_id": "HOB2-bezier-periodic-2",
+      "sha256": "cb44c1d7b4a9911bb2c3a2dd7fd6e773337976cc721b6d8f771ddb535e36b698"
     }
   ],
   "schema_version": "1.1"
