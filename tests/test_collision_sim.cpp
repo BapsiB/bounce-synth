@@ -20,7 +20,13 @@ TEST_CASE("reflect_velocity inverts normal component with restitution 0.5") {
   const auto reflected = reflect_velocity(curve, 1.0, 1.0, -10.0, 0.5);
   CHECK(reflected.vx == doctest::Approx(1.0));
   CHECK(reflected.vy == doctest::Approx(5.0));
-  CHECK(reflected.normal_speed_out == doctest::Approx(10.0));
+  // Post-bounce normal speed = e * |vn_in| (DELIVERABLE_B_NUMERICS.md §3 Rule S-1).
+  CHECK(reflected.normal_speed_out == doctest::Approx(5.0));
+}
+
+TEST_CASE("kVSettle equals registered DELIVERABLE_B section 3 v_settle") {
+  // Registered value: order 1e-9 m/s (DELIVERABLE_B_NUMERICS.md §3; refsim V_SETTLE).
+  CHECK(bounce::core::engine::kVSettle == 1e-9);
 }
 
 TEST_CASE("simulate FL-1 produces eight tier-1 event times") {
@@ -52,6 +58,10 @@ TEST_CASE("simulate stops at max_events") {
 
 TEST_CASE("S-1 settle triggers when post-bounce normal speed below kVSettle") {
   const auto curve = compile_polynomial({0.0});
+  // e=0.5, |vn_in|=1e-9 → post-bounce = 5e-10 < kVSettle; e=1 kept for equal in/out case.
+  const auto reflected_half = reflect_velocity(curve, 1.0, 1.0, -1e-9, 0.5);
+  CHECK(reflected_half.normal_speed_out < bounce::core::engine::kVSettle);
+  CHECK(reflected_half.normal_speed_out == doctest::Approx(5e-10));
   const auto reflected = reflect_velocity(curve, 1.0, 1.0, -1e-12, 1.0);
   CHECK(reflected.normal_speed_out < bounce::core::engine::kVSettle);
 }

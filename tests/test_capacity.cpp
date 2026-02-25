@@ -20,10 +20,10 @@ bounce::core::scenario::CalibrationScenario make_capacity_scenario() {
   scenario.balls[0].ball_id = 0;
   scenario.balls[0].init.x0 = 0.0;
   scenario.balls[0].init.y0 = 5.0;
-  scenario.balls[0].init.vx = 0.1;
+  scenario.balls[0].init.vx = 1.0;
   scenario.balls[0].init.vy = 0.0;
   scenario.balls[0].init.g = 10.0;
-  scenario.balls[0].restitution = 0.999;
+  scenario.balls[0].restitution = 1.0;
   scenario.ref_event_count = 1;
   scenario.reference_events[0].t = 1.0;
   return scenario;
@@ -38,7 +38,7 @@ TEST_CASE("capacity lift: >64 events reached with monotone seq") {
   const auto result =
       bounce::core::scenario::run_calibration_scenario(scenario, kRequestedHorizon);
 
-  MESSAGE("scenario: flat line, restitution=0.999, vx=0.1, domain=[0,1000000], --max-events=",
+  MESSAGE("scenario: flat line, restitution=1.0, vx=1.0, domain=[0,1000000], --max-events=",
           kRequestedHorizon);
   MESSAGE("events emitted: ", result.count);
   CHECK(result.count == kRequestedHorizon);

@@ -49,7 +49,8 @@ ReflectedVelocity reflect_velocity(const curve::CompiledPolynomial& curve_y, dou
   ReflectedVelocity out{};
   out.vx = to_double(dd_sub(vxd, vnx));
   out.vy = to_double(dd_sub(vyd, vny));
-  out.normal_speed_out = std::abs(to_double(vn_dd));
+  // Rule S-1 (DELIVERABLE_B_NUMERICS.md §3): post-bounce normal speed = e * |vn_in|.
+  out.normal_speed_out = std::abs(restitution * to_double(vn_dd));
   return out;
 }
 
@@ -137,9 +138,6 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
       if (ball.settled) {
         continue;
       }
-      if (ball.init.y0 <= 1e-15 && ball.init.vy < 0.0) {
-        ball.init.vy = -ball.restitution * ball.init.vy;
-      }
       const BallCollisionStep step =
           step_ball_next_collision(curve_y, ball.init, ball.x_min, x_max);
       if (!step.found) {
@@ -211,7 +209,8 @@ ReflectedVelocity reflect_velocity_bezier(const curve::CompiledBezierSegment& se
   ReflectedVelocity out{};
   out.vx = vx - (1.0 + restitution) * vn * n.nx;
   out.vy = vy - (1.0 + restitution) * vn * n.ny;
-  out.normal_speed_out = std::abs(vn);
+  // Rule S-1 (DELIVERABLE_B_NUMERICS.md §3): post-bounce normal speed = e * |vn_in|.
+  out.normal_speed_out = std::abs(restitution * vn);
   return out;
 }
 
@@ -253,9 +252,6 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
       auto& ball = active[static_cast<std::size_t>(i)];
       if (ball.settled) {
         continue;
-      }
-      if (ball.init.y0 <= 1e-15 && ball.init.vy < 0.0) {
-        ball.init.vy = -ball.restitution * ball.init.vy;
       }
       const double x_bound = ball.init.vx > 0.0 ? x_max : domain_min;
       const BallCollisionStep step = step_ball_next_collision_bezier(
