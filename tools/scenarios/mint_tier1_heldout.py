@@ -228,23 +228,38 @@ def simulate_mp(curve, x0, y0, vx, vy, g, e, n_events, dps=55):
 
 
 def parabola_bowl_periodic(
-    coeff: str, n_events: int
+    coeff: str,
+    n_events: int,
+    *,
+    x0: str,
+    y0: str,
+    vx: str,
+    vy: str,
+    g: str,
 ) -> tuple[list[tuple], dict, Callable[[int], list]]:
+    """Generate parabola-bowl periodic reference from the fixture body's OWN ICs.
+
+    Callers must pass the body-declared (x0, y0, vx, vy, g). Hardcoded IC defaults
+    are intentionally absent (I-003-T7 / L-26): a silent default previously poisoned
+    HOB2-parabola-periodic-1/2 by ignoring body ICs.
+    """
     old_dps = mp.mp.dps
     mp.mp.dps = WORKING_DPS
     c = mp.mpf(coeff)
-    g = mp.mpf(10)
-    x0 = mp.mpf("0.1")
-    y0 = c * x0 * x0
-    vx, vy = mp.mpf("0.5"), mp.mpf("0.5")
-    two_cg = 2 * c * g
+    g_mp = mp.mpf(g)
+    x0_mp = mp.mpf(x0)
+    y0_mp = mp.mpf(y0)
+    vx_mp, vy_mp = mp.mpf(vx), mp.mpf(vy)
+    two_cg = 2 * c * g_mp
     period_expr = f"pi/sqrt({mp.nstr(two_cg, 50)})"
     period_val = mp.pi / mp.sqrt(two_cg)
     check = non_dyadic_check(period_expr, period_val)
 
     def regen(dps: int) -> list[tuple[mp.mpf, mp.mpf, mp.mpf]]:
         mp.mp.dps = dps
-        return simulate_mp(["0", "0", coeff], x0, y0, vx, vy, g, mp.mpf(1), n_events, dps=dps)
+        return simulate_mp(
+            ["0", "0", coeff], x0_mp, y0_mp, vx_mp, vy_mp, g_mp, mp.mpf(1), n_events, dps=dps
+        )
 
     events = regen(WORKING_DPS)
     if len(events) < 4:
@@ -689,7 +704,9 @@ def build_all(
     ]
     for sid, c, x0s, y0s, vxs, vys in bowl_specs:
         x0, y0, vx, vy = mp.mpf(x0s), mp.mpf(y0s), mp.mpf(vxs), mp.mpf(vys)
-        evs, check, regen = parabola_bowl_periodic(c, 6)
+        evs, check, regen = parabola_bowl_periodic(
+            c, 6, x0=x0s, y0=y0s, vx=vxs, vy=vys, g="10"
+        )
         periodic_checks.append((sid, check))
         worst = dual_precision_check(regen)
         self_checks.append((sid, worst))

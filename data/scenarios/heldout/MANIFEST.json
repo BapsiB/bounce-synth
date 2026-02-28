@@ -1,5 +1,5 @@
 {
-  "description": "Corpus-B\u2032 gate-bearing held-out: 21 sealed + 12 HOB2-* (I-003-T6-R1).",
+  "description": "Corpus-B\u2032 gate-bearing held-out: 21 sealed + 12 HOB2-* (I-003-T6; T7 oracle-fix on 2 periodics + concurrent D4).",
   "locked": true,
   "scenarios": [
     {
@@ -100,11 +100,11 @@
     },
     {
       "scenario_id": "HOB2-parabola-periodic-1",
-      "sha256": "ac682722c0939edffd683feb6f2f947146deda5c828f79e8ca5db8e30a15c9e9"
+      "sha256": "449f246712d9a804eb71d15dfb14e946f0a385e72a4313d44c6cd7d4500a581d"
     },
     {
       "scenario_id": "HOB2-parabola-periodic-2",
-      "sha256": "37d5b02b6b2718f1dbd860078ea9f6bd45b9e133f6cb5ed846a2443958c5fa31"
+      "sha256": "ef0c558e401be14096877f5fa7cb590e6cd49fa9956319bd191c0e1d3ad8c078"
     },
     {
       "scenario_id": "HOB2-poly-periodic-1",
@@ -124,7 +124,7 @@
     },
     {
       "scenario_id": "HOB2-parabola-D4scene-1",
-      "sha256": "53099d06f2b49e7733a7d50ef363cc87246608f0bcd16f3f0b4428868841944b"
+      "sha256": "61b5422ff09ea44795884186cc92a403e2c1ee647f0dc288fc124961ae07c7f4"
     },
     {
       "scenario_id": "HOB2-bezier-periodic-1",

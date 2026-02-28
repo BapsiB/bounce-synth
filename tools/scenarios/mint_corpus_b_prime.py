@@ -226,7 +226,10 @@ def build_flat_periodic(suffix: str, h_s: str, g_s: str, vx_s: str, period_expr:
 
 
 def build_parabola_periodic(suffix: str, coeff: str, x0s: str, y0s: str, vxs: str, vys: str) -> dict:
-    evs, check, _ = t1.parabola_bowl_periodic(coeff, HORIZON)
+    # Reference ICs MUST match the body (g=12 + declared kinematics) — I-003-T7 / L-26.
+    evs, check, _ = t1.parabola_bowl_periodic(
+        coeff, HORIZON, x0=x0s, y0=y0s, vx=vxs, vy=vys, g="12"
+    )
     ref = t1.mp_events_to_ref(evs)
     sid = f"{PREFIX}parabola-{suffix}"
     balls = [{"ball_id": 0, "pos": {"x": x0s, "y": y0s}, "vel": {"vx": vxs, "vy": vys},
@@ -353,12 +356,31 @@ def build_d4_scene() -> tuple[dict, dict]:
         )
         checks["positions"].append((mp.nstr(x, 50), mp.nstr(y, 50)))
 
+    # PREREG v1.9 I1 concurrent: per-ball S-1 on a shared global clock ≡ simulate each
+    # ball to settle independently (R2) then TB-1-merge the full streams (no per-ball
+    # event-count truncation before merge).
+    settle_cap = 5000
     per_ball = []
-    n_events = 10
+    settle_counts = {}
     for ball_id, (x, y) in enumerate(positions):
-        evs = t1.simulate_mp(coeffs, x, y, mp.mpf(vx_str), mp.mpf(vy_str), g, mp.mpf(e_str), n_events)
+        evs = t1.simulate_mp(coeffs, x, y, mp.mpf(vx_str), mp.mpf(vy_str), g, mp.mpf(e_str), settle_cap)
+        settle_counts[ball_id] = len(evs)
         per_ball.append([(ev[0], ev[1], ev[2], ball_id) for ev in evs])
-    ref = t1.merge_tb1(per_ball, n_events * 5)
+    merged = []
+    for ball_events in per_ball:
+        merged.extend(ball_events)
+    merged.sort(key=lambda item: (item[0], item[3]))
+    ref = []
+    for seq, (t, x, y, ball_id) in enumerate(merged):
+        ref.append(
+            {
+                "seq": seq,
+                "t": mp.nstr(t, 50),
+                "ball_id": ball_id,
+                "contact": {"x": mp.nstr(x, 50), "y": mp.nstr(y, 50)},
+                "tier": 1,
+            }
+        )
     balls = []
     for ball_id, (x, y) in enumerate(positions):
         balls.append(
@@ -391,6 +413,7 @@ def build_d4_scene() -> tuple[dict, dict]:
             "generator_git_commit": git_commit(),
             "mpmath_version": mp.__version__,
             "parameter_tuple": {"a": a_str, "L": L_str, "s": s_str, "r": r_str, "y0": y0_str, "e": e_str, "g": g_str},
+            "s1_settle_truncation": {str(k): v for k, v in sorted(settle_counts.items())},
             "d4_scene_checks": {
                 "a": a_str,
                 "L": L_str,
@@ -398,10 +421,14 @@ def build_d4_scene() -> tuple[dict, dict]:
                 "r": r_str,
                 "y0": y0_str,
                 "e": e_str,
+                "g": g_str,
                 "even_coeffs": checks["even_coeffs"],
                 "s_gt_2r": bool(checks["s_gt_2r"]),
                 "clearances": checks["clearances"],
-                "tb1_merge": "independent per-ball Tier-1 sequences merged ascending t then ball_id",
+                "tb1_merge": (
+                    "concurrent global-clock: per-ball S-1 settle streams merged by TB-1 "
+                    "(t exact-compare, then ball_id); PREREG v1.9 I1"
+                ),
             },
         },
     }

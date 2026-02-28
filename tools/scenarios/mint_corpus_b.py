@@ -320,7 +320,9 @@ def build_tier1_fresh(v_graze, contact_version, v_graze_hex) -> list[dict]:
         (f"{PREFIX}parabola-periodic-2", "1/5", "0.14", "0.0098", "0.45", "0.55"),
     ]
     for sid, c, x0s, y0s, vxs, vys in bowl_specs:
-        evs, check, _ = t1.parabola_bowl_periodic(c, 6)
+        evs, check, _ = t1.parabola_bowl_periodic(
+            c, 6, x0=x0s, y0=y0s, vx=vxs, vy=vys, g="12"
+        )
         ref = t1.mp_events_to_ref(evs)
         balls = [{"ball_id": 0, "pos": {"x": x0s, "y": y0s}, "vel": {"vx": vxs, "vy": vys},
                   "radius": "0.12", "restitution": "1"}]

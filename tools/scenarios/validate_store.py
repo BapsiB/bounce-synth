@@ -13,6 +13,8 @@ import json
 import os
 import sys
 
+import mpmath as mp
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCENARIOS_ROOT = os.path.join(REPO_ROOT, "data", "scenarios")
 CALIBRATION_DIR = os.path.join(SCENARIOS_ROOT, "calibration")
@@ -23,6 +25,11 @@ SCHEMA_PATH = os.path.join(REPO_ROOT, "config", "scenario-fixture-schema-v1.json
 SCHEMA_V11_PATH = os.path.join(REPO_ROOT, "config", "scenario-fixture-schema-v1.1.json")
 
 HELDOUT_LOCK_ENV = "BOUNCE_HELDOUT_LOCK"
+BODY_REF_TOL = mp.mpf("1e-9")
+BODY_REF_DPS = 55
+
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "refsim"))
+import tier2_refsim as _t2  # noqa: E402
 
 CELL_TIERS: dict[str, int] = {
     "HOB-flat-settle-1": 1,
@@ -348,6 +355,124 @@ def h3_d4_termination(record: dict) -> tuple[bool, str]:
     return False, f"D4_unclassified sid={sid} pass=False"
 
 
+def _simulate_ball_events(record: dict, ball: dict, n_events: int):
+    curve = record["curve"]
+    g = record["physics"]["gravity"]
+    family = curve["family"]
+    if family == "polynomial":
+        return _t2.simulate(
+            curve["coeffs"],
+            ball["pos"]["x"],
+            ball["pos"]["y"],
+            ball["vel"]["vx"],
+            ball["vel"]["vy"],
+            g,
+            ball["restitution"],
+            n_events,
+        )
+    if family == "piecewise-bezier":
+        return _t2.simulate_piecewise_bezier(
+            curve["segments"],
+            ball["pos"]["x"],
+            ball["pos"]["y"],
+            ball["vel"]["vx"],
+            ball["vel"]["vy"],
+            g,
+            ball["restitution"],
+            n_events,
+        )
+    raise ValueError(f"unsupported curve family {family}")
+
+
+def _recompute_concurrent_stream(record: dict, n_per_ball: int):
+    """PREREG v1.9 I1 concurrent: per-ball S-1 streams merged by TB-1 total order."""
+    merged = []
+    for ball in record["initial_state"]:
+        bid = int(ball["ball_id"])
+        evs = _simulate_ball_events(record, ball, n_per_ball)
+        merged.extend((t, x, y, bid) for t, x, y in evs)
+    merged.sort(key=lambda item: (item[0], item[3]))
+    return merged
+
+
+def h3_body_ref_consistency(record: dict) -> tuple[bool, str]:
+    """PREREG v1.9 I2 / L-26: recompute-from-body vs stored reference at 1e-9."""
+    old_dps = mp.mp.dps
+    mp.mp.dps = BODY_REF_DPS
+    try:
+        refs = record.get("reference_events", [])
+        term = record.get("reference_termination", {})
+        mode = term.get("mode")
+        is_horizon_or_cap = mode in ("horizon", "cap")
+        n_balls = len(record.get("initial_state", []))
+        if is_horizon_or_cap:
+            n_need = max(101, 1)
+        elif len(refs) == 0:
+            n_need = 2
+        else:
+            n_need = 1
+        if n_balls > 1 and mode == "settle":
+            # Concurrent full S-1: generous cap so every ball settles.
+            n_need = max(n_need, 5000)
+        merged = _recompute_concurrent_stream(record, n_need)
+
+        if len(refs) == 0:
+            ok = len(merged) == 0
+            verdict = "CONSISTENT" if ok else "MISMATCH"
+            first = "CONSISTENT" if ok else "MISMATCH"
+            return ok, (
+                f"body_ref_consistency first={first} idx100=n/a "
+                f"verdict={verdict} pass={ok}"
+            )
+
+        if len(merged) == 0:
+            return False, (
+                "body_ref_consistency first=MISMATCH idx100=n/a "
+                "verdict=MISMATCH pass=False"
+            )
+
+        rt = mp.mpf(refs[0]["t"])
+        rb = int(refs[0]["ball_id"])
+        ct, cx, cy, cb = merged[0]
+        d0 = abs(ct - rt)
+        dx0 = abs(cx - mp.mpf(refs[0]["contact"]["x"]))
+        dy0 = abs(cy - mp.mpf(refs[0]["contact"]["y"]))
+        first_ok = d0 <= BODY_REF_TOL and dx0 <= BODY_REF_TOL and dy0 <= BODY_REF_TOL and cb == rb
+        first_label = "CONSISTENT" if first_ok else "MISMATCH"
+
+        idx100_label = "n/a"
+        idx100_ok = True
+        if is_horizon_or_cap:
+            idx = min(100, len(refs) - 1)
+            if len(merged) <= idx:
+                idx100_ok = False
+                idx100_label = "MISMATCH"
+            else:
+                rt100 = mp.mpf(refs[idx]["t"])
+                rb100 = int(refs[idx]["ball_id"])
+                ct100, cx100, cy100, cb100 = merged[idx]
+                d100 = abs(ct100 - rt100)
+                dx100 = abs(cx100 - mp.mpf(refs[idx]["contact"]["x"]))
+                dy100 = abs(cy100 - mp.mpf(refs[idx]["contact"]["y"]))
+                idx100_ok = (
+                    d100 <= BODY_REF_TOL
+                    and dx100 <= BODY_REF_TOL
+                    and dy100 <= BODY_REF_TOL
+                    and cb100 == rb100
+                )
+                idx100_label = "CONSISTENT" if idx100_ok else "MISMATCH"
+
+        ok = first_ok and idx100_ok
+        verdict = "CONSISTENT" if ok else "MISMATCH"
+        return ok, (
+            f"body_ref_consistency first={first_label} "
+            f"|Δt0|={mp.nstr(d0, 12)} idx100={idx100_label} "
+            f"verdict={verdict} pass={ok}"
+        )
+    finally:
+        mp.mp.dps = old_dps
+
+
 def h3_d3_d4scene(record: dict) -> tuple[bool, str]:
     if not record["scenario_id"].endswith("D4scene-1"):
         return True, "D3_n/a pass=True"
@@ -389,7 +514,14 @@ def validate_h3_row(record: dict) -> tuple[bool, list[str]]:
     tier_ok = expected_tier is not None and record.get("provenance_tier") == expected_tier
     rows.append(f"provenance_tier={record.get('provenance_tier')} expected={expected_tier} pass={tier_ok}")
     ok_all &= tier_ok
-    for check_fn in (h3_g1, h3_g2, h3_provenance_consistency, h3_d4_termination, h3_d3_d4scene):
+    for check_fn in (
+        h3_g1,
+        h3_g2,
+        h3_provenance_consistency,
+        h3_d4_termination,
+        h3_d3_d4scene,
+        h3_body_ref_consistency,
+    ):
         ok, text = check_fn(record)
         rows.append(text)
         ok_all &= ok
@@ -467,6 +599,60 @@ def run_selftest_provenance() -> int:
     return 0
 
 
+def run_selftest_body_ref() -> int:
+    """Fail-loud: body ICs disagree with stored reference (I2 / L-26)."""
+    # Flat floor body would bounce at t=sqrt(2h/g)=sqrt(0.2)≈0.447, but reference claims t=1.
+    mismatched = {
+        "schema_version": "1.1",
+        "scenario_id": "HOB2-flat-periodic-1",  # tier lookup only
+        "provenance_tier": 1,
+        "family": "FL-HO",
+        "curve": {
+            "curve_id": "selftest-body-ref",
+            "family": "polynomial",
+            "coeffs": ["0"],
+            "domain": ["-10", "10"],
+        },
+        "initial_state": [
+            {
+                "ball_id": 0,
+                "pos": {"x": "0", "y": "1"},
+                "vel": {"vx": "0", "vy": "0"},
+                "radius": "0.1",
+                "restitution": "1",
+            }
+        ],
+        "physics": {"gravity": "10"},
+        "reference_events": [
+            {
+                "seq": i,
+                "t": str(1 + i),
+                "ball_id": 0,
+                "contact": {"x": "0", "y": "0"},
+                "tier": 1,
+            }
+            for i in range(200)
+        ],
+        "reference_termination": {"mode": "horizon", "n_events": 200},
+        "verification": {"method": "refsim-cas-tier1", "residual_max": "0"},
+        "provenance": {"tier": 1},
+    }
+    ok, rows = validate_h3_row(mismatched)
+    print(f"H3 SELFTEST-body-ref-mismatch: {'PASS' if ok else 'FAIL'}")
+    body_ref_row = next((r for r in rows if r.startswith("body_ref_consistency")), None)
+    print(f"  rejection_row: {body_ref_row}")
+    for row in rows:
+        print(f"  {row}")
+    if ok:
+        print("selftest-body-ref-FAILED: expected reject")
+        return 1
+    if body_ref_row is None or "MISMATCH" not in body_ref_row or "pass=False" not in body_ref_row:
+        print("selftest-body-ref-FAILED: missing body_ref MISMATCH rejection row")
+        return 1
+    print("selftest-body-ref-ok rejected")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="I-003 scenario store validator")
     parser.add_argument(
@@ -489,6 +675,11 @@ def main() -> int:
         action="store_true",
         help="fail-loud proof: reject deliberately inconsistent provenance dummy",
     )
+    parser.add_argument(
+        "--selftest-body-ref",
+        action="store_true",
+        help="fail-loud proof: reject deliberately body↔ref-mismatched dummy (v1.9 I2)",
+    )
     args = parser.parse_args()
     try:
         if args.check_heldout_access:
@@ -497,6 +688,8 @@ def main() -> int:
             return run_selftest_broken()
         if args.selftest_provenance:
             return run_selftest_provenance()
+        if args.selftest_body_ref:
+            return run_selftest_body_ref()
         if args.h3:
             code = run_h3_validate()
             if code != 0:
