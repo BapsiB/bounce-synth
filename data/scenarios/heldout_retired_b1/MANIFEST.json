@@ -40,13 +40,13 @@
     {
       "body_sha256": "24f5213aa49a8dde83ec4cd17f3f99a8998389b590a6a42b27923701803e5415",
       "reason_code": "MINT_SHORT_REF",
-      "reference_sha256": "8e0e6f70f38c538fd1d407dc9c6cd6680556c38deafa75a4773ef6ad7603c8bf",
+      "reference_sha256": "0bbfeec27bd85139cd092827f03360226159517cf5740dbd59e11cc45aa4cc24",
       "scenario_id": "HOB-parabola-periodic-1"
     },
     {
       "body_sha256": "8707f534cb9f6fcd2c48d81521d3f78f4993c731edfab3b9f43fc4e76f7cbf26",
       "reason_code": "MINT_SHORT_REF",
-      "reference_sha256": "5783dc160730ebf8f4af286343b0c6a5f2ddb92ecaff0196b9e5c081c15fbb2e",
+      "reference_sha256": "7935f135dd8665243539719e3798a2585b86fb838e71a485e77ea96148d2f8b6",
       "scenario_id": "HOB-parabola-periodic-2"
     },
     {
