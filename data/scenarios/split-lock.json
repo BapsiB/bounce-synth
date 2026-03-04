@@ -1,9 +1,9 @@
 {
   "calibration_count": 3,
-  "heldout_count": 33,
-  "heldout_manifest_sha256": "cd90ebd5bb7f7ee84023c72c75e7b30496af962625c2039c2134287b5581aea6",
-  "lock_version": "4",
-  "note": "Corpus-B\u2032 re-locked (I-003-T7). 2 periodic refs + D4 concurrent ref corrected; H3 includes v1.9 I2 body\u2194ref. Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
+  "heldout_count": 9,
+  "heldout_manifest_sha256": "e100211467994aac9632dbcd7afb9873d128dd530b477a64283b387f3a0576ba",
+  "lock_version": "5",
+  "note": "Phase-1 elastic gate re-locked (I-003-T8). e<1 fixtures archived to heldout_damping/; H3 on retained e=1 set. Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
   "schema_version": "1.1",
   "split_locked": true
 }
