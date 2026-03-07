@@ -96,7 +96,7 @@ BallSimResult simulate_ball_collisions(const curve::CompiledPolynomial& curve_y,
     event.schema_version = 1;
     out.events[static_cast<std::size_t>(out.count)] = event;
     ++out.count;
-    if (reflected.normal_speed_out < kVSettle) {
+    if (should_settle_after_bounce(restitution, reflected.normal_speed_out)) {
       out.settled = true;
       break;
     }
@@ -185,7 +185,7 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
     }
     out.events.push_back(event);
     ++out.count;
-    if (reflected.normal_speed_out < kVSettle) {
+    if (should_settle_after_bounce(ball.restitution, reflected.normal_speed_out)) {
       ball.settled = true;
     } else {
       ball.init.x0 = chosen_step.x;
@@ -304,7 +304,7 @@ MultiBallSimResult simulate_multi_ball_collisions_bezier(
     }
     out.events.push_back(event);
     ++out.count;
-    if (reflected.normal_speed_out < kVSettle) {
+    if (should_settle_after_bounce(ball.restitution, reflected.normal_speed_out)) {
       ball.settled = true;
     } else {
       ball.init.x0 = chosen_step.x;

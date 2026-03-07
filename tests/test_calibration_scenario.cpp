@@ -130,14 +130,16 @@ TEST_CASE("tier-1 calibration corpus passes reference_agreement") {
 
 TEST_CASE("HOB-graze-parabola-1 loads with empty reference events") {
   bounce::core::scenario::CalibrationScenario scenario{};
-  const char* path = BOUNCE_SOURCE_DIR "/data/scenarios/heldout/HOB-graze-parabola-1.json";
+  const char* path =
+      BOUNCE_SOURCE_DIR "/data/scenarios/heldout_damping/HOB-graze-parabola-1.json";
   REQUIRE(bounce::core::scenario::load_calibration_scenario(path, scenario));
   CHECK(scenario.ref_event_count == 0);
 }
 
 TEST_CASE("HOB-bezier-settle-1 first contact matches reference within epsilon") {
   bounce::core::scenario::CalibrationScenario scenario{};
-  const char* path = BOUNCE_SOURCE_DIR "/data/scenarios/heldout/HOB-bezier-settle-1.json";
+  const char* path =
+      BOUNCE_SOURCE_DIR "/data/scenarios/heldout_damping/HOB-bezier-settle-1.json";
   REQUIRE(bounce::core::scenario::load_calibration_scenario(path, scenario));
   REQUIRE(scenario.ref_event_count >= 1);
   const auto result = bounce::core::scenario::run_calibration_scenario(scenario, 1);

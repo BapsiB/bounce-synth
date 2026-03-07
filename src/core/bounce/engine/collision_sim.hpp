@@ -17,6 +17,12 @@ constexpr std::size_t kMaxSimEvents = 256;
 constexpr int kMaxOfflineEvents = 1'000'000;
 constexpr int kMaxBalls = 5;
 
+// Rule S-1 (DELIVERABLE_B_NUMERICS.md §3): settle only when e<1 and post-bounce normal
+// speed is below kVSettle. At e=1 the path is provably inert (PREREG v2.0 J1).
+inline bool should_settle_after_bounce(double restitution, double normal_speed_out) {
+  return restitution < 1.0 && normal_speed_out < kVSettle;
+}
+
 struct EventEmitSink {
   void* user_data = nullptr;
   bool (*on_event)(void* user_data, const events::CollisionEvent& event) = nullptr;

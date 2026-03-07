@@ -1,0 +1,67 @@
+{
+  "curve": {
+    "coeffs": [
+      "0",
+      "0",
+      "1/8"
+    ],
+    "curve_id": "center-drop-curve",
+    "domain": [
+      "-1.0",
+      "1.0"
+    ],
+    "family": "polynomial"
+  },
+  "family": "PB-HO",
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": {
+        "x": "0",
+        "y": "1/2"
+      },
+      "radius": "0.12",
+      "restitution": "1",
+      "vel": {
+        "vx": "0",
+        "vy": "0"
+      }
+    }
+  ],
+  "physics": {
+    "gravity": "12"
+  },
+  "provenance": {
+    "center_drop_invariant": "x==0 contact; vx==0 post-bounce (even bowl, e=1)",
+    "generator_git_commit": "79a608bae47cee7c7dfaef34bdb1454567b13bb0",
+    "mpmath_version": "1.3.0",
+    "non_dyadicity_check": {
+      "gap": "3.3450280739356342175973071721973252e-17",
+      "nearest_double": "0.57735026918962573",
+      "pass": true,
+      "period_50_digits": "0.57735026918962576450914878050195745564760175127013",
+      "period_closed_form": "2*sqrt(2*1/2/12)"
+    },
+    "parameter_tuple": {
+      "coeff": "1/8",
+      "g": "12",
+      "vx": "0",
+      "vy": "0",
+      "x0": "0",
+      "y0": "1/2"
+    },
+    "tier": 1
+  },
+  "provenance_tier": 1,
+  "reference_events": [],
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 200
+  },
+  "scenario_id": "center-drop",
+  "schema_version": "1.1",
+  "verification": {
+    "method": "refsim-cas-tier1",
+    "residual_max": "0"
+  }
+}

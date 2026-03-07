@@ -1,7 +1,15 @@
 {
-  "description": "Phase-1 elastic (e=1) gate corpus after I-003-T8 partition of corpus-B\u2032 (PREREG v2.0 J1). e<1 fixtures archived to heldout_damping/.",
+  "description": "Phase-1 elastic (e=1) gate corpus after I-003-T8 partition + C-001-T21 center-drop (PREREG v2.1 K2).",
   "locked": true,
   "scenarios": [
+    {
+      "scenario_id": "HOB2-bezier-periodic-1",
+      "sha256": "518b3577267310437387e70fa120d66dc2e075b8075be255c91b28c86c17320f"
+    },
+    {
+      "scenario_id": "HOB2-bezier-periodic-2",
+      "sha256": "cb44c1d7b4a9911bb2c3a2dd7fd6e773337976cc721b6d8f771ddb535e36b698"
+    },
     {
       "scenario_id": "HOB2-flat-periodic-1",
       "sha256": "cb84515efa55e78cc4de3ef2a183491735ecfde1ead49b5637c83fc0dceb0451"
@@ -13,6 +21,10 @@
     {
       "scenario_id": "HOB2-flat-periodic-3",
       "sha256": "8ec7e21177c4601b4c421861818e9108a25ae588b05ebd73a4b879906c396443"
+    },
+    {
+      "scenario_id": "HOB2-parabola-center-drop-1",
+      "sha256": "ed963578f70b46f7f69a7036122e9b542c295dc2c522756fc932b9a3f710605e"
     },
     {
       "scenario_id": "HOB2-parabola-periodic-1",
@@ -29,14 +41,6 @@
     {
       "scenario_id": "HOB2-poly-periodic-2",
       "sha256": "66d6464947ed34e30904299475ec8ed67cfbd1ed65f572e7b625854e19de0496"
-    },
-    {
-      "scenario_id": "HOB2-bezier-periodic-1",
-      "sha256": "518b3577267310437387e70fa120d66dc2e075b8075be255c91b28c86c17320f"
-    },
-    {
-      "scenario_id": "HOB2-bezier-periodic-2",
-      "sha256": "cb44c1d7b4a9911bb2c3a2dd7fd6e773337976cc721b6d8f771ddb535e36b698"
     }
   ],
   "schema_version": "1.1"

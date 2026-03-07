@@ -58,6 +58,7 @@ CELL_TIERS: dict[str, int] = {
     "HOB2-flat-periodic-3": 1,
     "HOB2-parabola-periodic-1": 1,
     "HOB2-parabola-periodic-2": 1,
+    "HOB2-parabola-center-drop-1": 1,
     "HOB2-poly-periodic-1": 2,
     "HOB2-poly-periodic-2": 2,
     "HOB2-bezier-periodic-1": 2,
@@ -346,9 +347,12 @@ def h3_d4_termination(record: dict) -> tuple[bool, str]:
     if sid in QUASI_IDS:
         ok = mode == "cap" and term.get("n_events") == 25
         return ok, f"D4_quasi mode={mode} n={term.get('n_events')} pass={ok}"
-    if "periodic" in sid or sid.startswith("HOB2-") and "periodic" in sid:
+    if "periodic" in sid or ("center-drop" in sid) or (
+        sid.startswith("HOB2-") and "periodic" in sid
+    ):
         ok = mode == "horizon" and term.get("n_events") == 200
-        return ok, f"D4_periodic mode={mode} n={term.get('n_events')} pass={ok}"
+        label = "D4_center_drop" if "center-drop" in sid else "D4_periodic"
+        return ok, f"{label} mode={mode} n={term.get('n_events')} pass={ok}"
     if "settle" in sid or "double-root" in sid or "graze" in sid or "D4scene" in sid:
         ok = mode == "settle"
         return ok, f"D4_settle mode={mode} pass={ok}"
@@ -503,6 +507,15 @@ def h3_d3_d4scene(record: dict) -> tuple[bool, str]:
     )
 
 
+def h3_e2_center_symmetry(record: dict) -> tuple[bool, str]:
+    sid = record["scenario_id"]
+    if "center-drop" not in sid:
+        return True, "E2_n/a pass=True"
+    refs = record.get("reference_events", [])
+    xs_ok = all(_parse_mpf(str(event["contact"]["x"])) == 0.0 for event in refs)
+    return xs_ok, f"E2_center_symmetry contact_x_eq_0 n_events={len(refs)} pass={xs_ok}"
+
+
 def validate_h3_row(record: dict) -> tuple[bool, list[str]]:
     sid = record["scenario_id"]
     rows: list[str] = []
@@ -520,6 +533,7 @@ def validate_h3_row(record: dict) -> tuple[bool, list[str]]:
         h3_provenance_consistency,
         h3_d4_termination,
         h3_d3_d4scene,
+        h3_e2_center_symmetry,
         h3_body_ref_consistency,
     ):
         ok, text = check_fn(record)

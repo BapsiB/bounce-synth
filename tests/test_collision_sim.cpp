@@ -13,6 +13,7 @@ using bounce::core::engine::BallisticInit;
 using bounce::core::engine::BallSpec;
 using bounce::core::engine::reflect_velocity;
 using bounce::core::engine::simulate_ball_collisions;
+using bounce::core::engine::should_settle_after_bounce;
 using bounce::core::engine::simulate_multi_ball_collisions;
 
 TEST_CASE("reflect_velocity inverts normal component with restitution 0.5") {
@@ -60,10 +61,24 @@ TEST_CASE("S-1 settle triggers when post-bounce normal speed below kVSettle") {
   const auto curve = compile_polynomial({0.0});
   // e=0.5, |vn_in|=1e-9 → post-bounce = 5e-10 < kVSettle; e=1 kept for equal in/out case.
   const auto reflected_half = reflect_velocity(curve, 1.0, 1.0, -1e-9, 0.5);
+  CHECK(should_settle_after_bounce(0.5, reflected_half.normal_speed_out));
   CHECK(reflected_half.normal_speed_out < bounce::core::engine::kVSettle);
   CHECK(reflected_half.normal_speed_out == doctest::Approx(5e-10));
   const auto reflected = reflect_velocity(curve, 1.0, 1.0, -1e-12, 1.0);
+  CHECK_FALSE(should_settle_after_bounce(1.0, reflected.normal_speed_out));
   CHECK(reflected.normal_speed_out < bounce::core::engine::kVSettle);
+}
+
+TEST_CASE("S-1 settle dormancy at e=1 reaches horizon on periodic parabola orbit") {
+  const auto curve = compile_polynomial({0.0, 0.0, 2.0 / 7.0});
+  const BallisticInit init{0.14, 0.013, 0.48, 0.42, 12.0};
+  constexpr int horizon = 200;
+  const auto result = simulate_ball_collisions(curve, init, 1.0, 1.0, horizon);
+  CHECK_FALSE(result.settled);
+  CHECK(result.count == horizon);
+  for (int i = 0; i < result.count; ++i) {
+    CHECK_FALSE(should_settle_after_bounce(1.0, bounce::core::engine::kVSettle));
+  }
 }
 
 TEST_CASE("PB-1 first contact matches tier-1 reference") {
