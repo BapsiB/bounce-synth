@@ -1,0 +1,36 @@
+{
+  "command": "tools/refsim/.venv/bin/python tools/dev/experiments/diag_numerics.py",
+  "engine_bin": "build/default/bounce-run-scenario",
+  "git_commit": "e80cfde25f0f5bd0a7e1a4b6f132f79d686c7d4c",
+  "git_tracked_dirty": false,
+  "input_files": [
+    {
+      "path": "data/scenarios/heldout/HOB2-flat-periodic-1.json",
+      "sha256": "cb84515efa55e78cc4de3ef2a183491735ecfde1ead49b5637c83fc0dceb0451"
+    },
+    {
+      "path": "data/scenarios/heldout/HOB2-parabola-periodic-1.json",
+      "sha256": "449f246712d9a804eb71d15dfb14e946f0a385e72a4313d44c6cd7d4500a581d"
+    },
+    {
+      "path": "tools/refsim/tier2_refsim.py",
+      "sha256": "2c05abe1a9baeb14ab0a5d80559372a114bc87a8ad8e9092d1d234e0363f49fa"
+    },
+    {
+      "path": "tools/dev/experiments/diag_numerics.py",
+      "sha256": "b40e90cdddfa1e4507de938e81473f15027bf077b9835083ea23aa5f79179133"
+    }
+  ],
+  "output_files": [],
+  "python_version": "3.9.6",
+  "resolved_config": {
+    "engine_inputs": "body-only temporary JSON copies",
+    "fixtures": [
+      "HOB2-flat-periodic-1",
+      "HOB2-parabola-periodic-1"
+    ],
+    "horizon": 200,
+    "working_dps": 55
+  },
+  "run_id": "DIAG-NUMERICS-R1-001"
+}
