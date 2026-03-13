@@ -11,10 +11,6 @@
       "sha256": "cb44c1d7b4a9911bb2c3a2dd7fd6e773337976cc721b6d8f771ddb535e36b698"
     },
     {
-      "scenario_id": "HOB2-flat-periodic-1",
-      "sha256": "cb84515efa55e78cc4de3ef2a183491735ecfde1ead49b5637c83fc0dceb0451"
-    },
-    {
       "scenario_id": "HOB2-flat-periodic-2",
       "sha256": "b8d6699a0597301e86be4e23f10db3b583f72ad2d8b563986a82a42ee39bf8cc"
     },
@@ -25,10 +21,6 @@
     {
       "scenario_id": "HOB2-parabola-center-drop-1",
       "sha256": "ed963578f70b46f7f69a7036122e9b542c295dc2c522756fc932b9a3f710605e"
-    },
-    {
-      "scenario_id": "HOB2-parabola-periodic-1",
-      "sha256": "449f246712d9a804eb71d15dfb14e946f0a385e72a4313d44c6cd7d4500a581d"
     },
     {
       "scenario_id": "HOB2-parabola-periodic-2",

@@ -1,9 +1,9 @@
 {
   "calibration_count": 3,
-  "heldout_count": 10,
-  "heldout_manifest_sha256": "94af19800e71ab41b8880349c9ef0ac3a6190c963b4fb2f657ec73a3170e3cd3",
+  "heldout_count": 8,
+  "heldout_manifest_sha256": "e6c75d876bb68161790bb65cf75afe5fac276795785b5a8ab330cf5b07c46f72",
   "lock_version": "6",
-  "note": "Phase-1 elastic gate re-locked (C-001-T21): +HOB2-parabola-center-drop-1; 9 prior periodic fixtures byte-identical. Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
+  "note": "PREREG v2.2: HOB2-flat-periodic-1 and HOB2-parabola-periodic-1 retired after reference-comparison exposure; remaining 8 fixtures re-locked byte-identically. Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
   "schema_version": "1.1",
   "split_locked": true
 }
