@@ -1,0 +1,25 @@
+{
+  "run_id": "DIAG-NUMERICS-R2-001",
+  "status": "BLOCKED",
+  "task_branch_commit": "1793bb4442c737970221955bbb0177462c159271",
+  "observation_branch": "throwaway/DIAG-NUMERICS-R2-OBS",
+  "observation_commit": "a007d406b5567173f8fcdb4db7c5c555cbde92bc",
+  "engine_bin": "build/default/bounce-run-scenario",
+  "engine_bin_sha256": "34383bb2119bcca82f53d9d80967aadc660e541a55ddd7a0c2a4f4779eb5ecd2",
+  "command": "BOUNCE_DIAG_NUMERICS_R2=1 build/default/bounce-run-scenario --scenario data/scenarios/heldout_retired_numerics/HOB2-parabola-periodic-1.json --out build/r2-parabola-events.jsonl --max-events 48",
+  "exit_status": 1,
+  "stderr": "failed to load scenario: data/scenarios/heldout_retired_numerics/HOB2-parabola-periodic-1.json",
+  "input_files": [
+    {
+      "path": "data/scenarios/heldout_retired_numerics/HOB2-parabola-periodic-1.json",
+      "sha256": "449f246712d9a804eb71d15dfb14e946f0a385e72a4313d44c6cd7d4500a581d"
+    }
+  ],
+  "output_files": [],
+  "resolved_config": {
+    "max_events": 48,
+    "instrumentation_point": "immediately after reflection and before state carry",
+    "instrumentation_environment_variable": "BOUNCE_DIAG_NUMERICS_R2"
+  },
+  "access_log_lines_after": 127
+}
