@@ -1,0 +1,65 @@
+{
+  "curve": {
+    "coeffs": [
+      "0",
+      "0",
+      "2/7"
+    ],
+    "curve_id": "HOB2-parabola-periodic-1-curve",
+    "domain": [
+      "-0.28971099125054489600896140082003683103332391224944",
+      "0.28971861009541034501334081010699449319203110588851"
+    ],
+    "family": "polynomial"
+  },
+  "family": "PB-HO",
+  "initial_state": [
+    {
+      "ball_id": 0,
+      "pos": {
+        "x": "0.14",
+        "y": "0.013"
+      },
+      "radius": "0.12",
+      "restitution": "1",
+      "vel": {
+        "vx": "0.48",
+        "vy": "0.42"
+      }
+    }
+  ],
+  "physics": {
+    "gravity": "12"
+  },
+  "provenance": {
+    "generator_git_commit": "9d58dc3d818ed7a73b77af53b002cde0b9d1c61c",
+    "mpmath_version": "1.3.0",
+    "non_dyadicity_check": {
+      "gap": "3.4640440662226766263729246033610876e-17",
+      "nearest_double": "1.1997155114827007",
+      "pass": true,
+      "period_50_digits": "1.1997155114827006903140570107981228179872914419751",
+      "period_closed_form": "pi/sqrt(6.8571428571428571428571428571428571428571428571429)"
+    },
+    "parameter_tuple": {
+      "coeff": "2/7",
+      "vx": "0.48",
+      "vy": "0.42",
+      "x0": "0.14",
+      "y0": "0.013"
+    },
+    "tier": 1
+  },
+  "provenance_tier": 1,
+  "reference_events": [],
+  "reference_termination": {
+    "mode": "horizon",
+    "n_events": 200
+  },
+  "scenario_id": "HOB2-parabola-periodic-1",
+  "schema_version": "1.1",
+  "verification": {
+    "method": "refsim-cas-tier1",
+    "residual_max": "0"
+  }
+}
