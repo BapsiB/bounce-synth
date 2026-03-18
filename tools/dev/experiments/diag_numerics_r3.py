@@ -158,7 +158,15 @@ def energy_residuals(
         event_t = float(event["t"])
         event_x = float(event["s"])
         contact_vy = vy - gravity * (event_t - previous_t)
-        vx, vy = reflect(coeffs, event_x, vx, contact_vy, restitution)
+        direction_vx, direction_vy = reflect(
+            coeffs, event_x, vx, contact_vy, restitution
+        )
+        if direction_vx == 0.0:
+            raise RuntimeError("cannot recover emitted vy from a zero reflected vx")
+        emitted_vx = float(event["vx"])
+        direction_scale = emitted_vx / direction_vx
+        vx = emitted_vx
+        vy = direction_vy * direction_scale
         curve_y = 0.0
         for coefficient in reversed(coeffs):
             curve_y = curve_y * event_x + coefficient
