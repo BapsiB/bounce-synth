@@ -1,0 +1,143 @@
+{
+  "access_log_lines_after": 127,
+  "access_log_lines_before": 127,
+  "branches": {
+    "BASELINE": {
+      "binary_sha256": "84402c0aa7c86e82849cb6e9dfbfd4b1558660eee7414ee20d5fc013d743efee",
+      "branch": "task/DIAG-NUMERICS-R3",
+      "commit": "47f30801a0962166a4e9aa043f9dec00c7ec6673"
+    },
+    "T": {
+      "binary_sha256": "ab437a3875bcd7157390ad26d7f4ba33548a60bd4037376a39d8e560e0ee29be",
+      "branch": "throwaway/DIAG-NUMERICS-R3-T",
+      "commit": "079db9d4ce6899100fcc94b084533eb6f9877229"
+    },
+    "TD": {
+      "binary_sha256": "ac58abf406fec14f756f66d9079ebdd04d35ef3cc6477dd464901ac9a70b571b",
+      "branch": "throwaway/DIAG-NUMERICS-R3-TD",
+      "commit": "b2a39d7dbfc1edad886303c963349233b7e072fb"
+    },
+    "TDE": {
+      "binary_sha256": "a12d93d5c631123c6d3faa809abb50eadf397bda4aee9b6189f68f36d8e29210",
+      "branch": "throwaway/DIAG-NUMERICS-R3-TDE",
+      "commit": "1467b6d537f8c7f425512f9dc5e2d892acad77c8"
+    },
+    "TDET": {
+      "binary_sha256": "d8b016a6bba2d9c702a5f55b925213500eb28d515e12d15fb9a7fe8fc4571526",
+      "branch": "throwaway/DIAG-NUMERICS-R3-TDET",
+      "commit": "eddff3a9bdbf9227ff5d9a3b789a9f7a0578a0e8"
+    },
+    "observation": {
+      "branch": "throwaway/DIAG-NUMERICS-R3-OBS",
+      "commit": "7926bdb190a10c5eee50249299bd479669cd4fec"
+    },
+    "probe": {
+      "branch": "throwaway/DIAG-NUMERICS-R3-PROBE",
+      "commit": "4a5ae3d7b8c88b6727875aec1067e7c38e19a4d9"
+    }
+  },
+  "command": [
+    "tools/refsim/.venv/bin/python tools/dev/experiments/materialize_retired_body.py",
+    "build/default/bounce-run-scenario --scenario <source-or-derivative> --out <temporary> --max-events 1",
+    "BOUNCE_DIAG_NUMERICS_R2=1 build/default/bounce-run-scenario --scenario tools/dev/experiments/HOB2-parabola-periodic-1-body.json --out <temporary> --max-events 48",
+    "build/default/bounce-diag-numerics-r3 correct-state",
+    "build/default/bounce-diag-numerics-r3 flat-control tools/dev/experiments/HOB2-flat-periodic-1-body.json",
+    "tools/refsim/.venv/bin/python tools/dev/experiments/diag_numerics_r3.py --label <candidate> --commit <commit> --binary build/default/bounce-run-scenario",
+    "ctest --test-dir build/default --output-on-failure"
+  ],
+  "generator": {
+    "cmake": "3.27.8",
+    "compiler": "Apple clang 17.0.0 (clang-1700.6.4.2)",
+    "fp_flags": [
+      "-ffp-contract=off",
+      "-fno-fast-math"
+    ],
+    "rng": "none",
+    "root_solver": "VCA fixed refinement, kBisectBits=40, kNewtonSteps=3",
+    "tie_break": "TB-1"
+  },
+  "git_commit": "47f30801a0962166a4e9aa043f9dec00c7ec6673",
+  "git_tracked_dirty": false,
+  "input_files": [
+    {
+      "path": "data/scenarios/heldout_retired_numerics/HOB2-flat-periodic-1.json",
+      "sha256": "cb84515efa55e78cc4de3ef2a183491735ecfde1ead49b5637c83fc0dceb0451"
+    },
+    {
+      "path": "data/scenarios/heldout_retired_numerics/HOB2-parabola-periodic-1.json",
+      "sha256": "449f246712d9a804eb71d15dfb14e946f0a385e72a4313d44c6cd7d4500a581d"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-flat-periodic-1-body.json",
+      "sha256": "f7491ac5ad5e25c60801520d8cb8c61d5257532163141eb4054360fc99916853"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-parabola-periodic-1-body.json",
+      "sha256": "521513bf461d948231192c97a6ec4a4ac3032689a523f4cc37d9ffcc33a774a5"
+    },
+    {
+      "path": "tools/dev/experiments/materialize_retired_body.py",
+      "sha256": "e9f007676ab02503436dceb7ce4d3a724fec394824634eb9fb89650d97918d1d"
+    },
+    {
+      "path": "tools/dev/experiments/diag_numerics_r3.cpp",
+      "sha256": "28b42bd4871c4bb97573b670a4f179f99a7c1da94eca29ac1ac25cd425c049b7"
+    },
+    {
+      "path": "tools/dev/experiments/diag_numerics_r3.py",
+      "sha256": "039777ed011131343b2d6e3696bf2c019a20777f27262354b52180dd3943365b"
+    },
+    {
+      "path": "tools/refsim/tier2_refsim.py",
+      "sha256": "2c05abe1a9baeb14ab0a5d80559372a114bc87a8ad8e9092d1d234e0363f49fa"
+    },
+    {
+      "path": "config/fp-determinism.cmake",
+      "sha256": "b77db124fea082c5ecc0da29a446bfb150fb1c75bb29463e82842f9ad7c183f4"
+    }
+  ],
+  "key_package_versions": {
+    "mpmath": "1.3.0"
+  },
+  "output_files": [
+    {
+      "path": "tools/dev/experiments/HOB2-flat-periodic-1-body.json",
+      "sha256": "f7491ac5ad5e25c60801520d8cb8c61d5257532163141eb4054360fc99916853"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-parabola-periodic-1-body.json",
+      "sha256": "521513bf461d948231192c97a6ec4a4ac3032689a523f4cc37d9ffcc33a774a5"
+    },
+    {
+      "path": "tools/dev/experiments/materialize_retired_body.py",
+      "sha256": "e9f007676ab02503436dceb7ce4d3a724fec394824634eb9fb89650d97918d1d"
+    },
+    {
+      "path": "tools/dev/experiments/diag_numerics_r3.cpp",
+      "sha256": "28b42bd4871c4bb97573b670a4f179f99a7c1da94eca29ac1ac25cd425c049b7"
+    },
+    {
+      "path": "tools/dev/experiments/diag_numerics_r3.py",
+      "sha256": "039777ed011131343b2d6e3696bf2c019a20777f27262354b52180dd3943365b"
+    },
+    {
+      "path": "docs/03_TRACKS/C-001_exact_collision_engine/reports/REPORT_DIAG-NUMERICS-R3.md",
+      "sha256": "b90ec4246ffc83cfa4ec3e966e86ef2d82caa58b65528f90285085566e9a0713"
+    }
+  ],
+  "python_version": "3.9.6",
+  "resolved_config": {
+    "active_heldout_executions": 0,
+    "adapter_max_events": 1,
+    "allow_dirty": false,
+    "fixtures": [
+      "HOB2-flat-periodic-1",
+      "HOB2-parabola-periodic-1"
+    ],
+    "horizon_events": 200,
+    "observation_max_events": 48,
+    "working_dps": 55
+  },
+  "run_id": "DIAG-NUMERICS-R3-001",
+  "status": "DONE"
+}
