@@ -28,10 +28,12 @@
       "commit": "eddff3a9bdbf9227ff5d9a3b789a9f7a0578a0e8"
     },
     "observation": {
+      "binary_sha256": "34383bb2119bcca82f53d9d80967aadc660e541a55ddd7a0c2a4f4779eb5ecd2",
       "branch": "throwaway/DIAG-NUMERICS-R3-OBS",
       "commit": "7926bdb190a10c5eee50249299bd479669cd4fec"
     },
     "probe": {
+      "binary_sha256": "45fd2450821b70862fdcb066fd39f50c4c0312dc0227e3e95db265bce6bb57d3",
       "branch": "throwaway/DIAG-NUMERICS-R3-PROBE",
       "commit": "4a5ae3d7b8c88b6727875aec1067e7c38e19a4d9"
     }
