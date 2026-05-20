@@ -602,9 +602,9 @@ BallCollisionStep step_ball_next_collision(const CompiledPolynomial& curve_y,
     return step_ball_next_collision_time(curve_y, init, x_max);
   }
   BallCollisionStep out =
-      step_ball_next_collision_x(curve_y, init, x_min, x_max);
+      step_ball_next_collision_time(curve_y, init, x_max);
   if (!out.found) {
-    out = step_ball_next_collision_time(curve_y, init, x_max);
+    out = step_ball_next_collision_x(curve_y, init, x_min, x_max);
   }
   return out;
 }
