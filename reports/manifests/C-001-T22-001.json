@@ -1,0 +1,137 @@
+{
+  "access_log_lines_after": 127,
+  "access_log_lines_before": 127,
+  "commands": [
+    "build/default/bounce-tests --test-case=\"T22*\" --success",
+    "tools/refsim/.venv/bin/python tools/dev/experiments/verify_t22_horizon.py"
+  ],
+  "generator": {
+    "cmake": "3.27.8",
+    "compiler": "Apple clang 17.0.0 (clang-1700.6.4.2)",
+    "fp_flags": [
+      "-ffp-contract=off",
+      "-fno-fast-math"
+    ],
+    "rng": "none",
+    "root_solver": "VCA fixed refinement, kBisectBits=40, kNewtonSteps=3",
+    "tie_break": "TB-1"
+  },
+  "git_commit": "b4556ce43f829246a5df9f37c840a4c16f73dae1",
+  "git_tracked_dirty": false,
+  "input_files": [
+    {
+      "path": "src/core/bounce/engine/vca.cpp",
+      "sha256": "b76af512df489d69048c152ea0fc9e203d981bb2388ece53eed51f1c2fdbab0e"
+    },
+    {
+      "path": "tests/test_t22_numerics_repair.cpp",
+      "sha256": "f7924fef2f7a6bc08e603824bbc035693941810530708ec30890922211db5a38"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "b25f181a00111ee8a7dd5eb29af9d48691e2747ceec5bbd57686d6b9bb37b78f"
+    },
+    {
+      "path": "tools/dev/experiments/verify_t22_horizon.py",
+      "sha256": "af3c4bc0dd4fb335565d2496a5251e03e262c5f409bcfcc923e4ea8e449365b8"
+    },
+    {
+      "path": "data/scenarios/calibration/t17/CF-E1-parabola-periodic.json",
+      "sha256": "f099fb24522f8e374c6e11f7d02ce1a3e1f9c3b9d68ac232fe1bb48aa3df0751"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-flat-periodic-1-body.json",
+      "sha256": "f7491ac5ad5e25c60801520d8cb8c61d5257532163141eb4054360fc99916853"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-parabola-periodic-1-body.json",
+      "sha256": "521513bf461d948231192c97a6ec4a4ac3032689a523f4cc37d9ffcc33a774a5"
+    },
+    {
+      "path": "tools/refsim/tier2_refsim.py",
+      "sha256": "2c05abe1a9baeb14ab0a5d80559372a114bc87a8ad8e9092d1d234e0363f49fa"
+    },
+    {
+      "path": "config/fp-determinism.cmake",
+      "sha256": "b77db124fea082c5ecc0da29a446bfb150fb1c75bb29463e82842f9ad7c183f4"
+    }
+  ],
+  "key_package_versions": {
+    "mpmath": "1.3.0"
+  },
+  "measurements": {
+    "calibration_parabola": {
+      "duplicate_or_non_increasing_count": 0,
+      "event_count": 1000,
+      "status": "permanent",
+      "worst_position_error_through_1000_m": "1.6556816173852976606e-7",
+      "worst_position_error_through_1000_seq": 993,
+      "worst_position_error_through_200_m": "7.3785803399917895133e-9",
+      "worst_position_error_through_200_seq": 193,
+      "worst_time_error_through_1000_s": "2.3400512071026170767e-7",
+      "worst_time_error_through_1000_seq": 999,
+      "worst_time_error_through_200_s": "1.0666778347141059903e-8",
+      "worst_time_error_through_200_seq": 199
+    },
+    "registered_flat": {
+      "duplicate_or_non_increasing_count": 0,
+      "event_count": 1000,
+      "status": "permanent",
+      "worst_position_error_through_1000_m": "4.4949375612367241236e-12",
+      "worst_position_error_through_1000_seq": 999,
+      "worst_position_error_through_200_m": "1.2122265479412352442e-13",
+      "worst_position_error_through_200_seq": 199,
+      "worst_time_error_through_1000_s": "6.1009375612367241236e-11",
+      "worst_time_error_through_1000_seq": 999,
+      "worst_time_error_through_200_s": "1.2522265479412352442e-12",
+      "worst_time_error_through_200_seq": 199
+    },
+    "retired_flat_development": {
+      "duplicate_or_non_increasing_count": 0,
+      "event_count": 219,
+      "status": "development",
+      "worst_position_error_through_1000_m": "5.5410159723006024032e-10",
+      "worst_position_error_through_1000_seq": 218,
+      "worst_position_error_through_200_m": "4.5436624094918543681e-10",
+      "worst_position_error_through_200_seq": 199,
+      "worst_time_error_through_1000_s": "8.5519065026463855321e-10",
+      "worst_time_error_through_1000_seq": 218,
+      "worst_time_error_through_200_s": "7.0134146328510476598e-10",
+      "worst_time_error_through_200_seq": 199
+    },
+    "retired_parabola_development": {
+      "duplicate_or_non_increasing_count": 0,
+      "event_count": 1000,
+      "status": "development",
+      "worst_position_error_through_1000_m": "3.5642097815848255551e-8",
+      "worst_position_error_through_1000_seq": 993,
+      "worst_position_error_through_200_m": "4.2501453804016862592e-10",
+      "worst_position_error_through_200_seq": 199,
+      "worst_time_error_through_1000_s": "5.8191832087167129836e-8",
+      "worst_time_error_through_1000_seq": 999,
+      "worst_time_error_through_200_s": "7.5461742876422413558e-10",
+      "worst_time_error_through_200_seq": 199
+    }
+  },
+  "output_files": [
+    {
+      "path": "build/default/bounce-tests",
+      "sha256": "675e46705e65c500a418914092958e887979aef071d08e2df7ceddf6f30fd628"
+    },
+    {
+      "path": "build/default/bounce-run-scenario",
+      "sha256": "ab437a3875bcd7157390ad26d7f4ba33548a60bd4037376a39d8e560e0ee29be"
+    }
+  ],
+  "python_version": "3.9.6",
+  "resolved_config": {
+    "active_heldout_executions": 0,
+    "horizon_events": 1000,
+    "position_limit_through_200_m": "1e-9",
+    "time_limit_through_1000_s": "2e-8",
+    "time_limit_through_200_s": "1e-9",
+    "working_dps": 55
+  },
+  "run_id": "C-001-T22-001",
+  "status": "FAILED"
+}
