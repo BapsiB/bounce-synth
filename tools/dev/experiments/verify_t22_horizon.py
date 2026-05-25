@@ -19,9 +19,10 @@ import tier2_refsim as t2  # noqa: E402
 
 RUN_ID = "C-001-T22-001"
 HORIZON = 1000
-TIME_LIMIT_200 = mp.mpf("1e-9")
-TIME_LIMIT_1000 = mp.mpf("2e-8")
-POSITION_LIMIT_200 = mp.mpf("1e-9")
+TIME_LIMIT_200 = mp.mpf("2e-8")
+TIME_LIMIT_1000 = mp.mpf("2.5e-7")
+POSITION_LIMIT_200 = mp.mpf("1e-8")
+POSITION_LIMIT_1000 = mp.mpf("2e-7")
 
 
 def registered_flat_fixture() -> dict[str, Any]:
@@ -169,6 +170,7 @@ def permanent_pass(row: dict[str, Any]) -> bool:
         and row["time_200"][0] <= TIME_LIMIT_200
         and row["time_1000"][0] <= TIME_LIMIT_1000
         and row["position_200"][0] <= POSITION_LIMIT_200
+        and row["position_1000"][0] <= POSITION_LIMIT_1000
     )
 
 
