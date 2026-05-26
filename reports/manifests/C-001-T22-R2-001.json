@@ -1,0 +1,67 @@
+{
+  "run_id": "C-001-T22-001",
+  "dispatch_manifest_path": "reports/manifests/C-001-T22-R2-001.json",
+  "git_commit": "18e1086cdb4773ad328beee9a492c52ac2620182",
+  "git_dirty": false,
+  "resolved_config": {
+    "horizon_events": 1000,
+    "reference_precision_decimal_digits": 55,
+    "time_limit_200_seconds": "2e-8",
+    "time_limit_1000_seconds": "2.5e-7",
+    "position_limit_200_meters": "1e-8",
+    "position_limit_1000_meters": "2e-7",
+    "allow_dirty": false
+  },
+  "input_files": [
+    {
+      "path": "tools/dev/experiments/verify_t22_horizon.py",
+      "sha256": "3c7902dc225a23b79328404362b82a837d311d0d4fd70809445b3f30a6500551"
+    },
+    {
+      "path": "tests/test_t22_numerics_repair.cpp",
+      "sha256": "3f95bb6a2cc84bc7f49faf25a71015b33bf56bc45d37ea42c46e1a0a8cc756d7"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-flat-periodic-1-body.json",
+      "sha256": "f7491ac5ad5e25c60801520d8cb8c61d5257532163141eb4054360fc99916853"
+    },
+    {
+      "path": "tools/dev/experiments/HOB2-parabola-periodic-1-body.json",
+      "sha256": "521513bf461d948231192c97a6ec4a4ac3032689a523f4cc37d9ffcc33a774a5"
+    },
+    {
+      "path": "tools/refsim/tier2_refsim.py",
+      "sha256": "2c05abe1a9baeb14ab0a5d80559372a114bc87a8ad8e9092d1d234e0363f49fa"
+    },
+    {
+      "path": "data/scenarios/calibration/t17/CF-E1-parabola-periodic.json",
+      "sha256": "f099fb24522f8e374c6e11f7d02ce1a3e1f9c3b9d68ac232fe1bb48aa3df0751"
+    },
+    {
+      "path": "src/core/bounce/engine/vca.cpp",
+      "sha256": "b76af512df489d69048c152ea0fc9e203d981bb2388ece53eed51f1c2fdbab0e"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "b25f181a00111ee8a7dd5eb29af9d48691e2747ceec5bbd57686d6b9bb37b78f"
+    },
+    {
+      "path": "build/default/bounce-run-scenario",
+      "sha256": "ab437a3875bcd7157390ad26d7f4ba33548a60bd4037376a39d8e560e0ee29be"
+    }
+  ],
+  "data_snapshot_hash": null,
+  "split_marker_hash": null,
+  "generator": {
+    "engine": "bounce-run-scenario",
+    "reference": "tier2_refsim.py",
+    "reference_precision_decimal_digits": 55
+  },
+  "python_version": "3.9.6",
+  "key_package_versions": {
+    "mpmath": "1.3.0",
+    "cmake": "3.27.8",
+    "compiler": "Apple clang 17.0.0"
+  },
+  "output_files": []
+}
