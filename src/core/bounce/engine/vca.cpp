@@ -598,11 +598,25 @@ BallCollisionStep step_ball_next_collision_x(const CompiledPolynomial& curve_y,
 BallCollisionStep step_ball_next_collision(const CompiledPolynomial& curve_y,
                                              const BallisticInit& init, double x_min,
                                              double x_max) {
+  // O1: restored x-primary / time-fallback contract for all direct callers.
   if (init.vx == 0.0) {
     return step_ball_next_collision_time(curve_y, init, x_max);
   }
-  BallCollisionStep out =
-      step_ball_next_collision_time(curve_y, init, x_max);
+  BallCollisionStep out = step_ball_next_collision_x(curve_y, init, x_min, x_max);
+  if (!out.found) {
+    out = step_ball_next_collision_time(curve_y, init, x_max);
+  }
+  return out;
+}
+
+BallCollisionStep step_ball_next_collision_time_primary(const CompiledPolynomial& curve_y,
+                                                         const BallisticInit& init, double x_min,
+                                                         double x_max) {
+  // O2: time-primary / x-fallback for nonzero vx; existing time path for vx==0.
+  if (init.vx == 0.0) {
+    return step_ball_next_collision_time(curve_y, init, x_max);
+  }
+  BallCollisionStep out = step_ball_next_collision_time(curve_y, init, x_max);
   if (!out.found) {
     out = step_ball_next_collision_x(curve_y, init, x_min, x_max);
   }

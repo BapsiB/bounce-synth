@@ -53,6 +53,16 @@ BallCollisionStep step_ball_next_collision(const curve::CompiledPolynomial& curv
                                              const BallisticInit& init, double x_min,
                                              double x_max);
 
+// Time-primary / x-fallback for nonzero horizontal velocity; existing time path for vx==0.
+BallCollisionStep step_ball_next_collision_time_primary(const curve::CompiledPolynomial& curve_y,
+                                                         const BallisticInit& init, double x_min,
+                                                         double x_max);
+
+// PREREG v2.5 O3: elastic (e==1) and degree<=2 -> time-primary; otherwise default x-primary.
+inline bool polynomial_route_time_primary(double restitution, int polynomial_degree) {
+  return restitution == 1.0 && polynomial_degree <= 2;
+}
+
 BallCollisionStep step_ball_next_collision_x(const curve::CompiledPolynomial& curve_y,
                                              const BallisticInit& init, double x_min,
                                              double x_max);

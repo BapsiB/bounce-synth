@@ -20,6 +20,7 @@ using bounce::core::engine::BallisticInit;
 using bounce::core::engine::CollisionRootPath;
 using bounce::core::engine::simulate_multi_ball_collisions;
 using bounce::core::engine::step_ball_next_collision;
+using bounce::core::engine::step_ball_next_collision_time_primary;
 
 namespace {
 
@@ -40,11 +41,26 @@ bool strictly_increasing_without_duplicate_contacts(
 TEST_CASE("T22 wrapper uses time-polynomial primary for nonzero vx") {
   const auto curve = compile_polynomial({0.0});
   const BallisticInit init{0.0, 1.0, 0.1, 0.0, 10.0};
-  const auto step = step_ball_next_collision(curve, init, 0.0, 1000.0);
+  const auto step = step_ball_next_collision_time_primary(curve, init, 0.0, 1000.0);
 
   REQUIRE(step.found);
   CHECK(step.accepted);
   CHECK(step.root_path == CollisionRootPath::TimeFallback);
+  CHECK(step.t > 0.0);
+  CHECK(std::isfinite(step.t));
+  CHECK(std::isfinite(step.x));
+  CHECK(std::isfinite(step.y));
+  CHECK(std::isfinite(step.impact_speed));
+}
+
+TEST_CASE("T22 default wrapper uses x-primary for nonzero vx") {
+  const auto curve = compile_polynomial({0.0});
+  const BallisticInit init{0.0, 1.0, 0.1, 0.0, 10.0};
+  const auto step = step_ball_next_collision(curve, init, 0.0, 1000.0);
+
+  REQUIRE(step.found);
+  CHECK(step.accepted);
+  CHECK(step.root_path == CollisionRootPath::XPrimary);
   CHECK(step.t > 0.0);
   CHECK(std::isfinite(step.t));
   CHECK(std::isfinite(step.x));

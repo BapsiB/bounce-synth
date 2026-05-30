@@ -67,8 +67,11 @@ BallSimResult simulate_ball_collisions(const curve::CompiledPolynomial& curve_y,
     if (out.settled) {
       break;
     }
+    // O3: elastic degree<=2 -> time-primary; otherwise restored x-primary default.
     const BallCollisionStep step =
-        step_ball_next_collision(curve_y, init, x_min, x_max);
+        polynomial_route_time_primary(restitution, curve_y.degree)
+            ? step_ball_next_collision_time_primary(curve_y, init, x_min, x_max)
+            : step_ball_next_collision(curve_y, init, x_min, x_max);
     if (!step.found) {
       break;
     }
@@ -138,8 +141,11 @@ MultiBallSimResult simulate_multi_ball_collisions(const curve::CompiledPolynomia
       if (ball.settled) {
         continue;
       }
+      // O3: elastic degree<=2 -> time-primary; otherwise restored x-primary default.
       const BallCollisionStep step =
-          step_ball_next_collision(curve_y, ball.init, ball.x_min, x_max);
+          polynomial_route_time_primary(ball.restitution, curve_y.degree)
+              ? step_ball_next_collision_time_primary(curve_y, ball.init, ball.x_min, x_max)
+              : step_ball_next_collision(curve_y, ball.init, ball.x_min, x_max);
       if (!step.found) {
         ball.settled = true;
         continue;
