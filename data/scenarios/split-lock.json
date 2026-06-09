@@ -1,9 +1,9 @@
 {
   "calibration_count": 3,
-  "heldout_count": 8,
-  "heldout_manifest_sha256": "e6c75d876bb68161790bb65cf75afe5fac276795785b5a8ab330cf5b07c46f72",
-  "lock_version": "6",
-  "note": "PREREG v2.2: HOB2-flat-periodic-1 and HOB2-parabola-periodic-1 retired after reference-comparison exposure; remaining 8 fixtures re-locked byte-identically. Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
+  "heldout_count": 10,
+  "heldout_manifest_sha256": "e24dbe681af1e36d3c1222cc9ea7edc926596a05b99a368309c3f651463c15d6",
+  "lock_version": "7",
+  "note": "PREREG v2.2 L3 / I-003-T9a: added HOB2-flat-periodic-4 and HOB2-parabola-periodic-3 (fresh-parameter elastic periodics). Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
   "schema_version": "1.1",
   "split_locked": true
 }

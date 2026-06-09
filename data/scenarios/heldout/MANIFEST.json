@@ -1,5 +1,5 @@
 {
-  "description": "Phase-1 elastic (e=1) gate corpus after I-003-T8 partition + C-001-T21 center-drop (PREREG v2.1 K2).",
+  "description": "Phase-1 elastic (e=1) gate corpus after I-003-T9a: two fresh periodic replacements (flat-periodic-4, parabola-periodic-3) restoring heldout_count=10 (PREREG v2.2 L3).",
   "locked": true,
   "scenarios": [
     {
@@ -19,12 +19,20 @@
       "sha256": "8ec7e21177c4601b4c421861818e9108a25ae588b05ebd73a4b879906c396443"
     },
     {
+      "scenario_id": "HOB2-flat-periodic-4",
+      "sha256": "7af7071e4bd7d9757a90b62e8c041ffd7ab9559eabbd0306d0dddec7db116b34"
+    },
+    {
       "scenario_id": "HOB2-parabola-center-drop-1",
       "sha256": "ed963578f70b46f7f69a7036122e9b542c295dc2c522756fc932b9a3f710605e"
     },
     {
       "scenario_id": "HOB2-parabola-periodic-2",
       "sha256": "ef0c558e401be14096877f5fa7cb590e6cd49fa9956319bd191c0e1d3ad8c078"
+    },
+    {
+      "scenario_id": "HOB2-parabola-periodic-3",
+      "sha256": "4ffe94b720a96455612c9e8c2673b1fe5d01cb1a87fc29a0120219e7ecfdc8a1"
     },
     {
       "scenario_id": "HOB2-poly-periodic-1",
