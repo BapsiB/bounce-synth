@@ -68,6 +68,13 @@ CELL_TIERS: dict[str, int] = {
     "HOB2-parabola-settle-3": 1,
     "HOB2-parabola-settle-4": 1,
     "HOB2-parabola-D4scene-1": 1,
+    "HOB2-graze-parabola-1": 1,
+    "HOB2-graze-parabola-2": 1,
+    "HOB2-poly-double-root-1": 2,
+    "HOB2-poly-quasichaotic-1": 2,
+    "HOB2-poly-quasichaotic-2": 2,
+    "HOB2-poly-quasichaotic-3": 2,
+    "HOB2-poly-quasichaotic-4": 2,
 }
 
 QUASI_IDS = {
@@ -75,6 +82,10 @@ QUASI_IDS = {
     "HOB-poly-quasichaotic-2",
     "HOB-poly-quasichaotic-3",
     "HOB-poly-quasichaotic-4",
+    "HOB2-poly-quasichaotic-1",
+    "HOB2-poly-quasichaotic-2",
+    "HOB2-poly-quasichaotic-3",
+    "HOB2-poly-quasichaotic-4",
 }
 
 ZERO_EVENT_GRAZING = frozenset({"HO-graze-parabola-1", "HOB-graze-parabola-1"})
@@ -355,7 +366,27 @@ def h3_d4_termination(record: dict) -> tuple[bool, str]:
         ok = mode == "horizon" and term.get("n_events") == 200
         label = "D4_center_drop" if "center-drop" in sid else "D4_periodic"
         return ok, f"{label} mode={mode} n={term.get('n_events')} pass={ok}"
-    if "settle" in sid or "double-root" in sid or "graze" in sid or "D4scene" in sid:
+    if "double-root" in sid or "graze" in sid:
+        # PREREG v2.6 Q2: restitution-aware graze / double-root termination.
+        e = mp.mpf(str(record["initial_state"][0]["restitution"]))
+        if e == 1:
+            if mode == "horizon" and term.get("n_events") == 200:
+                ok = True
+            elif (
+                mode == "cap"
+                and isinstance(term.get("n_events"), int)
+                and bool(term.get("cap_reason"))
+            ):
+                ok = True
+            else:
+                ok = False
+            return ok, (
+                f"D4_elastic_graze_or_double mode={mode} n={term.get('n_events')} "
+                f"pass={ok}"
+            )
+        ok = mode == "settle"
+        return ok, f"D4_damped_graze_or_double mode={mode} pass={ok}"
+    if "settle" in sid or "D4scene" in sid:
         ok = mode == "settle"
         return ok, f"D4_settle mode={mode} pass={ok}"
     return False, f"D4_unclassified sid={sid} pass=False"
@@ -589,12 +620,19 @@ def run_selftest_broken() -> int:
 
 
 def run_selftest_provenance() -> int:
+    # Flat polynomial body is simulable so body↔ref runs without crashing; provenance
+    # contradiction (tier-2 + tier1 reference_method) is the designed rejection signal.
     inconsistent = {
         "schema_version": "1.1",
         "scenario_id": "SELFTEST-provenance-inconsistent",
         "provenance_tier": 2,
-        "family": "BEZ-HO",
-        "curve": {"curve_id": "x", "family": "piecewise-bezier", "segments": [], "domain": ["0", "1"]},
+        "family": "FL-HO",
+        "curve": {
+            "curve_id": "x",
+            "family": "polynomial",
+            "coeffs": ["0"],
+            "domain": ["-10", "10"],
+        },
         "initial_state": [{"ball_id": 0, "pos": {"x": "0", "y": "1"}, "vel": {"vx": "0", "vy": "0"},
                              "radius": "0.1", "restitution": "1"}],
         "physics": {"gravity": "10"},
