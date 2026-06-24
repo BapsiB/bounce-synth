@@ -12,7 +12,7 @@ namespace bounce::core::scenario {
 
 constexpr int kMaxScenarioCoeffs = 9;
 constexpr int kMaxScenarioBalls = 5;
-constexpr int kMaxScenarioRefEvents = 64;
+constexpr int kMaxScenarioRefEvents = 256;
 constexpr int kMaxBezierSegments = 16;
 
 enum class ScenarioCurveFamily { Polynomial, PiecewiseBezier };
