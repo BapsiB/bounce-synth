@@ -1,0 +1,404 @@
+{
+  "engine": "exact",
+  "engine_binary_sha256": "fef632b7bc10cf3a7777015b08243f3c69a2860652bef3c5a6868c75a0c766ee",
+  "engine_git_commit": "ca75655ea3a80b2dce6ae2806d213a6d2ae54072",
+  "engine_git_dirty": false,
+  "fp_determinism_flags": [
+    "-ffp-contract=off",
+    "-fno-fast-math"
+  ],
+  "runner_tool_sha256": "b1542b94c15d9168681d6b241d5e0da2e98729c79d1b5a8f43ade7f3fc98af34",
+  "scenarios": [
+    {
+      "event_count": 200,
+      "event_file_sha256": "5919747f103025811887943007456d6c2feed15d6f54af87322f5729fec9ee4f",
+      "exit_code": 0,
+      "scenario_id": "HOB2-bezier-periodic-1",
+      "scenario_sha256": "518b3577267310437387e70fa120d66dc2e075b8075be255c91b28c86c17320f",
+      "wall_time_median_seconds": 0.016967375000000007,
+      "wall_times_seconds": [
+        0.27572504200000003,
+        0.020972125000000008,
+        0.018821874999999988,
+        0.0177195,
+        0.017020333,
+        0.016664083999999968,
+        0.016875666999999983,
+        0.016235791,
+        0.01612220799999997,
+        0.016967375000000007
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "b25a628787acbdff60ee282177e52e580280cfa1a785e7759f6582fbc387462d",
+      "exit_code": 0,
+      "scenario_id": "HOB2-bezier-periodic-2",
+      "scenario_sha256": "cb44c1d7b4a9911bb2c3a2dd7fd6e773337976cc721b6d8f771ddb535e36b698",
+      "wall_time_median_seconds": 0.017464833999999985,
+      "wall_times_seconds": [
+        0.017765791999999947,
+        0.017938250000000044,
+        0.01766345799999991,
+        0.01813237499999998,
+        0.017276832999999936,
+        0.01760329100000002,
+        0.017532915999999954,
+        0.017548499999999967,
+        0.01784279200000005,
+        0.017464833999999985
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "2aec29c3e979f60f1db541485aa1985bc2903e1aee2f914a25703e197deadac2",
+      "exit_code": 0,
+      "scenario_id": "HOB2-flat-periodic-2",
+      "scenario_sha256": "b8d6699a0597301e86be4e23f10db3b583f72ad2d8b563986a82a42ee39bf8cc",
+      "wall_time_median_seconds": 0.005366708000000053,
+      "wall_times_seconds": [
+        0.005808874999999936,
+        0.005860332999999995,
+        0.00518645800000006,
+        0.005138584000000002,
+        0.004731542000000033,
+        0.0057659580000000155,
+        0.005795041000000056,
+        0.005967708000000016,
+        0.005528583000000031,
+        0.005366708000000053
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "3b3db33269c74a82b64891d0185043d6c233cfa051bfd87871c7be6a04a47ddf",
+      "exit_code": 0,
+      "scenario_id": "HOB2-flat-periodic-3",
+      "scenario_sha256": "8ec7e21177c4601b4c421861818e9108a25ae588b05ebd73a4b879906c396443",
+      "wall_time_median_seconds": 0.006042790999999936,
+      "wall_times_seconds": [
+        0.005741499999999955,
+        0.0054176249999999815,
+        0.005204041000000048,
+        0.0056271669999999885,
+        0.005326750000000047,
+        0.005122375000000012,
+        0.005764208999999965,
+        0.0056197500000000344,
+        0.005027125000000021,
+        0.006042790999999936
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "a05ed3276889a852ea847b92cc8496e61b868824069939022000e3cdfaf3427b",
+      "exit_code": 0,
+      "scenario_id": "HOB2-flat-periodic-4",
+      "scenario_sha256": "7af7071e4bd7d9757a90b62e8c041ffd7ab9559eabbd0306d0dddec7db116b34",
+      "wall_time_median_seconds": 0.004596666999999943,
+      "wall_times_seconds": [
+        0.005034749999999977,
+        0.004521041000000059,
+        0.0054010419999999115,
+        0.005211124999999983,
+        0.004728666999999964,
+        0.005068791999999989,
+        0.005454041000000021,
+        0.004789040999999994,
+        0.004955000000000043,
+        0.004596666999999943
+      ]
+    },
+    {
+      "event_count": 1,
+      "event_file_sha256": "79c2a1208f77b6f5f1dc18e7a6c2d912a4b3ea344affe0777905602bfdea3b0a",
+      "exit_code": 0,
+      "scenario_id": "HOB2-graze-parabola-1",
+      "scenario_sha256": "59055d25965476c67908deb28c350897494c5f50fb99dad8433d11b3e80932d0",
+      "wall_time_median_seconds": 0.004187374999999993,
+      "wall_times_seconds": [
+        0.004442665999999984,
+        0.00431008300000002,
+        0.004348583999999933,
+        0.004069083000000084,
+        0.0041535419999999545,
+        0.004172166000000033,
+        0.00445366700000005,
+        0.0041360000000000285,
+        0.0038207500000000394,
+        0.004187374999999993
+      ]
+    },
+    {
+      "event_count": 4,
+      "event_file_sha256": "5f64cd88d4f9e8f465d792a7ff98ad233f6272b46934ff708a66aabb27f1081c",
+      "exit_code": 0,
+      "scenario_id": "HOB2-graze-parabola-2",
+      "scenario_sha256": "6b41268528fd26d85ea8465de821a632ff7aceb4f04627aca0047fba1209145f",
+      "wall_time_median_seconds": 0.004152791999999961,
+      "wall_times_seconds": [
+        0.004470458999999982,
+        0.004134791999999998,
+        0.004524334000000074,
+        0.00403891699999992,
+        0.004417208000000006,
+        0.004121999999999959,
+        0.00394950000000005,
+        0.004000959000000082,
+        0.00419891700000008,
+        0.004152791999999961
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "b3e29b936eaf499f18d3c3757f53ff60611c3d951ca3125f7857703e5043b97d",
+      "exit_code": 0,
+      "scenario_id": "HOB2-parabola-center-drop-1",
+      "scenario_sha256": "ed963578f70b46f7f69a7036122e9b542c295dc2c522756fc932b9a3f710605e",
+      "wall_time_median_seconds": 0.005694375000000029,
+      "wall_times_seconds": [
+        0.005083082999999933,
+        0.004920999999999953,
+        0.005679042000000023,
+        0.005002500000000021,
+        0.004923082999999995,
+        0.005279915999999996,
+        0.005314166999999981,
+        0.005495083999999983,
+        0.005290207999999907,
+        0.005694375000000029
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "d5c1c9f1920aa88a1dabd67ba50c2ec92358a902f87ab3ae928317181a3f592d",
+      "exit_code": 0,
+      "scenario_id": "HOB2-parabola-periodic-2",
+      "scenario_sha256": "ef0c558e401be14096877f5fa7cb590e6cd49fa9956319bd191c0e1d3ad8c078",
+      "wall_time_median_seconds": 0.006203791999999986,
+      "wall_times_seconds": [
+        0.006568375000000071,
+        0.005657416999999887,
+        0.005420457999999906,
+        0.00629516699999999,
+        0.005883207999999973,
+        0.005996625000000089,
+        0.006011666999999887,
+        0.0059810419999999365,
+        0.006105666999999926,
+        0.006203791999999986
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "24ddaea2d972f96eb88998c76e46303f4f7eec584d1d2ecc2ec5f9f23cd71759",
+      "exit_code": 0,
+      "scenario_id": "HOB2-parabola-periodic-3",
+      "scenario_sha256": "4ffe94b720a96455612c9e8c2673b1fe5d01cb1a87fc29a0120219e7ecfdc8a1",
+      "wall_time_median_seconds": 0.0058333749999999185,
+      "wall_times_seconds": [
+        0.0057712500000000055,
+        0.006313000000000013,
+        0.005895792000000011,
+        0.006172375000000008,
+        0.006190582999999972,
+        0.0060349170000000285,
+        0.006426417000000129,
+        0.006505583000000037,
+        0.006165957999999971,
+        0.0058333749999999185
+      ]
+    },
+    {
+      "event_count": 15,
+      "event_file_sha256": "e836b59fbfabf6d91e92f2e5b3982b7e98900583d4484422811fb0a91cc0f4bf",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-double-root-1",
+      "scenario_sha256": "2ebfc8b39cd968efab9023fe419522b191d73ba61fcd35b5ba7c664de3060cb9",
+      "wall_time_median_seconds": 0.004253832999999929,
+      "wall_times_seconds": [
+        0.004276042000000091,
+        0.004064999999999985,
+        0.004655792000000103,
+        0.0048532919999999535,
+        0.004287250000000187,
+        0.004353250000000086,
+        0.004158584000000021,
+        0.004521374999999939,
+        0.0040605830000000065,
+        0.004253832999999929
+      ]
+    },
+    {
+      "event_count": 3,
+      "event_file_sha256": "45fe34edb7393bb818bcb8b587b17edf98468df27edf14d258a2c9bacd2def79",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-periodic-1",
+      "scenario_sha256": "ea21a6b1221ff857928b3ae610d7b6e554d823f2d262d15e8d12171e600bc2e0",
+      "wall_time_median_seconds": 0.003918957999999861,
+      "wall_times_seconds": [
+        0.003917291999999906,
+        0.004095291000000056,
+        0.0039184580000000135,
+        0.004121000000000041,
+        0.003906791000000132,
+        0.0043697919999998724,
+        0.004038792000000013,
+        0.004190040999999978,
+        0.004322958000000154,
+        0.003918957999999861
+      ]
+    },
+    {
+      "event_count": 7,
+      "event_file_sha256": "8594283d3069f2da58aabc4e2749f1f8144c66f98be886755ea8af79d7057e59",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-periodic-2",
+      "scenario_sha256": "66d6464947ed34e30904299475ec8ed67cfbd1ed65f572e7b625854e19de0496",
+      "wall_time_median_seconds": 0.00458908300000016,
+      "wall_times_seconds": [
+        0.00391787499999996,
+        0.0040159170000000355,
+        0.003963249999999974,
+        0.004289125000000116,
+        0.0038982920000001364,
+        0.004096791999999905,
+        0.005492749999999935,
+        0.004411916000000016,
+        0.004617082999999855,
+        0.00458908300000016
+      ]
+    },
+    {
+      "event_count": 25,
+      "event_file_sha256": "c28b990edcc09a6620485e6672e922ac71a00a80bf112832be68d3c55491097b",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-quasichaotic-1",
+      "scenario_sha256": "e12197a2e785adda890cbb3a926ba708c53f755636452f95677148553104dd8e",
+      "wall_time_median_seconds": 0.004255415999999901,
+      "wall_times_seconds": [
+        0.0037425840000000488,
+        0.00419383299999998,
+        0.0037783750000000005,
+        0.00421399999999994,
+        0.0036566670000000023,
+        0.004161083000000065,
+        0.0037300419999999335,
+        0.0036089999999999733,
+        0.003835583000000087,
+        0.004255415999999901
+      ]
+    },
+    {
+      "event_count": 25,
+      "event_file_sha256": "e50426c384c072b9352c02baf6de22595190ba552b43fd3d6b2ab101f0025c47",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-quasichaotic-2",
+      "scenario_sha256": "9a874ff1e7809c7b7fa2e8080538b9acc775a31850e925c1cdaec48475a17d2c",
+      "wall_time_median_seconds": 0.0044734589999999574,
+      "wall_times_seconds": [
+        0.004034584000000008,
+        0.004126874999999863,
+        0.004307499999999909,
+        0.005425542000000005,
+        0.003668958,
+        0.004534667000000159,
+        0.004307250000000096,
+        0.003816625000000018,
+        0.004128083000000116,
+        0.0044734589999999574
+      ]
+    },
+    {
+      "event_count": 25,
+      "event_file_sha256": "18e7f72a2d3fea8e37cb8292883d2196abe3d7775e71825d265f2657a3a46bd0",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-quasichaotic-3",
+      "scenario_sha256": "0d1134bec5dd0720dd23e5fd98f2c262358f49d57568eeaa1325142e2980d22b",
+      "wall_time_median_seconds": 0.004100167000000043,
+      "wall_times_seconds": [
+        0.0038853329999999353,
+        0.003946875000000016,
+        0.0038279169999999585,
+        0.0035057080000000518,
+        0.0039013749999998737,
+        0.0037875840000001215,
+        0.003979125000000083,
+        0.004070250000000053,
+        0.0039053330000000663,
+        0.004100167000000043
+      ]
+    },
+    {
+      "event_count": 25,
+      "event_file_sha256": "3138966fbc0ea3e6c0ab06f73a7b42c6bfc574330bea34a8ab871065a98b0fcc",
+      "exit_code": 0,
+      "scenario_id": "HOB2-poly-quasichaotic-4",
+      "scenario_sha256": "80d825c7a8fcfd46ab698939490d344c0b1f9738efde3f9d783f3aa978fc71a8",
+      "wall_time_median_seconds": 0.0038765000000000605,
+      "wall_times_seconds": [
+        0.0035114999999998897,
+        0.003924041999999961,
+        0.003638999999999948,
+        0.003724457999999986,
+        0.003554667000000178,
+        0.003428374999999928,
+        0.005525792000000029,
+        0.004261250000000105,
+        0.0039085830000000765,
+        0.0038765000000000605
+      ]
+    }
+  ],
+  "study_spec": {
+    "engine": "exact",
+    "gate_id": "GATE-P1A",
+    "horizon": 200,
+    "notes": "P1A-REGATE-R2 (PACKET 117): study_id P1-A matching checker events/P1-A/; gate_id GATE-P1A; 17 elastic held-out fixtures; per_scenario_max_events 200 horizon / 25 quasi-cap; post C-001-REFCAP (kMaxScenarioRefEvents=256).",
+    "per_scenario_max_events": {
+      "HOB2-bezier-periodic-1": 200,
+      "HOB2-bezier-periodic-2": 200,
+      "HOB2-flat-periodic-2": 200,
+      "HOB2-flat-periodic-3": 200,
+      "HOB2-flat-periodic-4": 200,
+      "HOB2-graze-parabola-1": 200,
+      "HOB2-graze-parabola-2": 200,
+      "HOB2-parabola-center-drop-1": 200,
+      "HOB2-parabola-periodic-2": 200,
+      "HOB2-parabola-periodic-3": 200,
+      "HOB2-poly-double-root-1": 200,
+      "HOB2-poly-periodic-1": 200,
+      "HOB2-poly-periodic-2": 200,
+      "HOB2-poly-quasichaotic-1": 25,
+      "HOB2-poly-quasichaotic-2": 25,
+      "HOB2-poly-quasichaotic-3": 25,
+      "HOB2-poly-quasichaotic-4": 25
+    },
+    "scenario_set": [
+      "HOB2-bezier-periodic-1",
+      "HOB2-bezier-periodic-2",
+      "HOB2-flat-periodic-2",
+      "HOB2-flat-periodic-3",
+      "HOB2-flat-periodic-4",
+      "HOB2-graze-parabola-1",
+      "HOB2-graze-parabola-2",
+      "HOB2-parabola-center-drop-1",
+      "HOB2-parabola-periodic-2",
+      "HOB2-parabola-periodic-3",
+      "HOB2-poly-double-root-1",
+      "HOB2-poly-periodic-1",
+      "HOB2-poly-periodic-2",
+      "HOB2-poly-quasichaotic-1",
+      "HOB2-poly-quasichaotic-2",
+      "HOB2-poly-quasichaotic-3",
+      "HOB2-poly-quasichaotic-4"
+    ],
+    "study_id": "P1-A",
+    "timing_runs": 10
+  },
+  "toolchain": {
+    "cmake": "cmake version 3.27.8",
+    "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+    "python": "Python 3.9.6"
+  }
+}
