@@ -4,7 +4,7 @@
   "engine": "exact",
   "horizon": 200,
   "timing_runs": 10,
-  "notes": "P1A-REGATE-R1 (PACKET 115): corrected study_id P1-A matching checker events/P1-A/; gate_id GATE-P1A; 17 elastic held-out fixtures; per_scenario_max_events 200 horizon / 25 quasi-cap.",
+  "notes": "P1A-REGATE-R2 (PACKET 117): study_id P1-A matching checker events/P1-A/; gate_id GATE-P1A; 17 elastic held-out fixtures; per_scenario_max_events 200 horizon / 25 quasi-cap; post C-001-REFCAP (kMaxScenarioRefEvents=256).",
   "scenario_set": [
     "HOB2-bezier-periodic-1",
     "HOB2-bezier-periodic-2",
