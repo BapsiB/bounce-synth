@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <vector>
@@ -66,6 +68,21 @@ CompiledPolynomial deflate_linear_root(const CompiledPolynomial& q, double root)
 }
 
 namespace {
+
+bool bounce_debug_vca() {
+  static const bool enabled = [] {
+    const char* flag = std::getenv("BOUNCE_DEBUG_VCA");
+    return flag != nullptr && flag[0] != '\0' && flag[0] != '0';
+  }();
+  return enabled;
+}
+
+void debug_vca(const char* msg, double a = 0.0, double b = 0.0, double c = 0.0, double d = 0.0) {
+  if (!bounce_debug_vca()) {
+    return;
+  }
+  std::fprintf(stderr, "BOUNCE_DEBUG_VCA %s a=%.17g b=%.17g c=%.17g d=%.17g\n", msg, a, b, c, d);
+}
 
 double strict_departure_x_min(double x_dep, double vx, double x_max) {
   if (vx > 0.0) {
@@ -276,7 +293,7 @@ bool polish_collision_x(const CompiledPolynomial& curve_y, const BallisticInit& 
   step.y = curve_y_at_x(curve_y, step.x);
   const double vy_contact = init.vy - init.g * step.t;
   step.impact_speed = normal_impact_speed(curve_y, step.x, init.vx, vy_contact);
-  step.accepted = step.impact_speed >= kVGraze;
+  step.accepted = impact_at_or_above_graze(step.impact_speed);
   return true;
 }
 
@@ -473,7 +490,7 @@ BallCollisionStep step_ball_next_collision_time(const CompiledPolynomial& curve_
                           : CollisionRootPath::TimeFallback;
       const double vy_contact = init.vy - init.g * out.t;
       out.impact_speed = normal_impact_speed(curve_y, out.x, init.vx, vy_contact);
-      out.accepted = out.impact_speed >= kVGraze;
+      out.accepted = impact_at_or_above_graze(out.impact_speed);
       return out;
     }
     const BallisticParabola arc = ballistic_parabola_px(init);
@@ -485,14 +502,18 @@ BallCollisionStep step_ball_next_collision_time(const CompiledPolynomial& curve_
     out.found = true;
     out.x = vca_refine_root_x(diff_x, x_a, x_b);
     out.t = (out.x - init.x0) / init.vx;
-    if (out.t <= t_lo) {
-      if (eval(diff_x, out.x) == 0.0) {
+    // Ghost rehit on time path (same class as x-primary near_zero_t): after a floor-graze
+    // accept, the next isolate can re-admit the departure contact at Δt ~ 1e-25..1e-14.
+    if (out.t <= t_lo || (out.t > 0.0 && out.t <= 1e-12)) {
+      debug_vca("time_path_depart_reject", out.x, out.t, t_lo, 0.0);
+      if (eval(diff_x, out.x) == 0.0 || std::abs(eval(diff_x, out.x)) <= 1e-14) {
         diff = deflate_linear_root(diff, out.t);
-        t_lo = std::nextafter(out.t, std::numeric_limits<double>::infinity());
-        out = BallCollisionStep{};
-        continue;
+      } else {
+        diff = deflate_linear_root(diff, 0.0);
       }
-      return out;
+      t_lo = std::nextafter(std::max(out.t, t_lo), std::numeric_limits<double>::infinity());
+      out = BallCollisionStep{};
+      continue;
     }
     const double x_hit = out.x;
     if (x_hit > x_max + 1e-12 || x_hit < -x_max - 1e-12) {
@@ -509,7 +530,7 @@ BallCollisionStep step_ball_next_collision_time(const CompiledPolynomial& curve_
                         : CollisionRootPath::TimeFallback;
     const double vy_contact = init.vy - init.g * out.t;
     out.impact_speed = normal_impact_speed(curve_y, out.x, init.vx, vy_contact);
-    out.accepted = out.impact_speed >= kVGraze;
+    out.accepted = impact_at_or_above_graze(out.impact_speed);
     return out;
   }
   return out;
@@ -524,7 +545,14 @@ BallCollisionStep step_ball_next_collision_x(const CompiledPolynomial& curve_y,
   }
   const BallisticParabola arc = ballistic_parabola_px(init);
   CompiledPolynomial diff = collision_difference_x(curve_y, arc);
-  if (eval(diff, init.x0) == 0.0) {
+  // Soft-deflate departure only after a bounce (x_min already advanced). Exact ==0.0 alone
+  // misses a few-ulp residual and lets a ghost rehit through before near_zero_t can help;
+  // that residual compounds on some high-degree elastics (HOB2-poly-periodic-1 ~5e-9).
+  const bool already_departed =
+      (init.vx > 0.0 && x_min > init.x0) || (init.vx < 0.0 && x_min < init.x0);
+  const double diff_at_depart = eval(diff, init.x0);
+  if (diff_at_depart == 0.0 ||
+      (already_departed && std::abs(diff_at_depart) <= 1e-16)) {
     diff = deflate_linear_root(diff, init.x0);
   }
   const double depart_x = strict_departure_x_min(init.x0, init.vx, x_max);
@@ -540,12 +568,14 @@ BallCollisionStep step_ball_next_collision_x(const CompiledPolynomial& curve_y,
   }
   for (int attempt = 0; attempt < 8; ++attempt) {
     if (search_hi <= search_lo) {
+      debug_vca("x_primary_empty_interval", search_lo, search_hi, init.x0, init.vx);
       return out;
     }
     const RootBracket bracket =
         init.vx > 0.0 ? vca_isolate_smallest_root(diff, search_lo, search_hi)
                       : vca_isolate_largest_root(diff, search_lo, search_hi);
     if (!bracket.found) {
+      debug_vca("x_primary_no_bracket", search_lo, search_hi, init.x0, init.vx);
       return out;
     }
     out.found = true;
@@ -554,25 +584,32 @@ BallCollisionStep step_ball_next_collision_x(const CompiledPolynomial& curve_y,
     out.root_path = CollisionRootPath::XPrimary;
     const bool depart_rehit =
         init.vx > 0.0 ? out.x <= depart_x : out.x >= depart_x;
-    if (out.t <= 0.0 || depart_rehit) {
-      if (eval(diff, out.x) == 0.0) {
+    // Ghost rehit: root slips just past depart_x with tiny step time (poly shortfalls;
+    // observed Δt ~1e-15..1e-14). Absolute floor — not only machine eps — is required.
+    const bool near_zero_t = out.t > 0.0 && out.t <= 1e-12;
+    if (out.t <= 0.0 || depart_rehit || near_zero_t) {
+      debug_vca("x_primary_depart_reject", out.x, out.t, depart_x, near_zero_t ? 1.0 : 0.0);
+      const double resid = eval(diff, out.x);
+      if (resid == 0.0 || std::abs(resid) <= 1e-14) {
         diff = deflate_linear_root(diff, out.x);
-        if (init.vx > 0.0) {
-          search_lo = strict_departure_x_min(out.x, init.vx, x_max);
-        } else {
-          search_hi = strict_departure_x_min(out.x, init.vx, x_max);
-        }
-        out = BallCollisionStep{};
-        continue;
+      } else {
+        // Ghost slipped past depart_x with non-zero residual — still kill departure root.
+        diff = deflate_linear_root(diff, init.x0);
       }
-      out.found = false;
-      return out;
+      if (init.vx > 0.0) {
+        search_lo = strict_departure_x_min(out.x, init.vx, x_max);
+      } else {
+        search_hi = strict_departure_x_min(out.x, init.vx, x_max);
+      }
+      out = BallCollisionStep{};
+      continue;
     }
     out.y = curve_y_at_x(curve_y, out.x);
     const double vy_contact = init.vy - init.g * out.t;
     out.impact_speed = normal_impact_speed(curve_y, out.x, init.vx, vy_contact);
-    out.accepted = out.impact_speed >= kVGraze;
+    out.accepted = impact_at_or_above_graze(out.impact_speed);
     if (!out.accepted) {
+      debug_vca("x_primary_graze_skip", out.x, out.t, out.impact_speed, 0.0);
       if (eval(diff, out.x) == 0.0) {
         diff = deflate_linear_root(diff, out.x);
       }
@@ -947,7 +984,7 @@ BallCollisionStep step_ball_next_collision_segment(const CompiledBezierSegment& 
       candidate.y = pos.y;
       candidate.t = t;
       candidate.impact_speed = impact;
-      candidate.accepted = impact >= kVGraze;
+      candidate.accepted = impact_at_or_above_graze(impact);
       candidate.root_path = CollisionRootPath::BezierSParam;
       if (!best.found || collision_less(candidate.t, candidate.segment_index, best.t,
                                         best.segment_index)) {
@@ -1202,7 +1239,7 @@ BallCollisionStep step_ball_next_collision_bezier_time(const CompiledPiecewiseBe
     out.impact_speed =
         bezier_normal_impact_speed(curve.segments[static_cast<std::size_t>(seg_idx)], s_hit,
                                    init.vx, vy_contact);
-    out.accepted = out.impact_speed >= kVGraze;
+    out.accepted = impact_at_or_above_graze(out.impact_speed);
     if (!out.accepted) {
       t_lo = std::nextafter(t_hit, std::numeric_limits<double>::infinity());
       out = BallCollisionStep{};

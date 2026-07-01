@@ -22,10 +22,13 @@ double next_x_min(double x_contact, double vx) {
 }
 
 bool time_less(double t_a, int ball_a, double t_b, int ball_b) {
-  if (t_a != t_b) {
-    return t_a < t_b;
+  // G3: sub-resolution ties order by ball_id. Flat multi-ball accumulates up to ~1e-10 Δt
+  // while references stay exactly equal; bit-equality alone mis-orders seq.
+  constexpr double kSimultaneousTimeTol = 2e-10;
+  if (std::abs(t_a - t_b) <= kSimultaneousTimeTol) {
+    return ball_a < ball_b;
   }
-  return ball_a < ball_b;
+  return t_a < t_b;
 }
 
 } // namespace

@@ -11,6 +11,12 @@ constexpr double kVGraze = 1e-9;
 constexpr int kBisectBits = 40;
 constexpr int kNewtonSteps = 3;
 
+// True if impact is at/above the graze floor, allowing a tiny relative slack so
+// binary64 rounding just below kVGraze does not drop a physically admitted contact.
+inline bool impact_at_or_above_graze(double impact_speed) {
+  return impact_speed >= kVGraze * (1.0 - 1e-12);
+}
+
 struct RootBracket {
   double lo = 0.0;
   double hi = 0.0;
