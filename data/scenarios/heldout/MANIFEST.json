@@ -1,74 +1,38 @@
 {
-  "description": "Phase-1 elastic (e=1) gate corpus after I-003-T9b-R1: K1 restoration (2 graze + 1 double-root + 4 quasi) \u2192 heldout_count=17 (PREREG v2.6/v2.7; 0.5\u00d7 graze deferred).",
+  "description": "Confirmation-C gate-bearing held-out corpus (I-003-T10 / PREREG v2.8): exactly 8 fresh elastic HOB3-* fixtures (6 repair-stress + 2 smoke). Prior 17 HOB2 fixtures archived to heldout_retired_exposed_p1a/.",
   "locked": true,
   "scenarios": [
     {
-      "scenario_id": "HOB2-bezier-periodic-1",
-      "sha256": "518b3577267310437387e70fa120d66dc2e075b8075be255c91b28c86c17320f"
+      "scenario_id": "HOB3-bezier-periodic-1",
+      "sha256": "7379aa840abf0ccfa3d79adcec071ebe994e3b726ec02ad043c2a21c0113ca5d"
     },
     {
-      "scenario_id": "HOB2-bezier-periodic-2",
-      "sha256": "cb44c1d7b4a9911bb2c3a2dd7fd6e773337976cc721b6d8f771ddb535e36b698"
+      "scenario_id": "HOB3-flat-periodic-1",
+      "sha256": "b01e8d05c03766630dab8d07b032ac11f0c97d4fd729af71f9026d815bdda59f"
     },
     {
-      "scenario_id": "HOB2-flat-periodic-2",
-      "sha256": "b8d6699a0597301e86be4e23f10db3b583f72ad2d8b563986a82a42ee39bf8cc"
+      "scenario_id": "HOB3-graze-parabola-1",
+      "sha256": "1f0e704de7c9a7a175f630c646e4c021331dc526ffc5af10b1dd3b69030de49c"
     },
     {
-      "scenario_id": "HOB2-flat-periodic-3",
-      "sha256": "8ec7e21177c4601b4c421861818e9108a25ae588b05ebd73a4b879906c396443"
+      "scenario_id": "HOB3-graze-parabola-2",
+      "sha256": "a4353eb6fd9adf124f5429055ab4310d73020243fe6c246fa0cb978895f698b6"
     },
     {
-      "scenario_id": "HOB2-flat-periodic-4",
-      "sha256": "7af7071e4bd7d9757a90b62e8c041ffd7ab9559eabbd0306d0dddec7db116b34"
+      "scenario_id": "HOB3-parabola-periodic-1",
+      "sha256": "d92d9d42e407d1e30291afeae032704d18b1b6f0f6a432102a1fdd107aec9861"
     },
     {
-      "scenario_id": "HOB2-graze-parabola-1",
-      "sha256": "59055d25965476c67908deb28c350897494c5f50fb99dad8433d11b3e80932d0"
+      "scenario_id": "HOB3-poly-double-root-1",
+      "sha256": "1acab1f1a26443fdfb794126e3413d38e7219d7eb957e291e43800122617d7d5"
     },
     {
-      "scenario_id": "HOB2-graze-parabola-2",
-      "sha256": "6b41268528fd26d85ea8465de821a632ff7aceb4f04627aca0047fba1209145f"
+      "scenario_id": "HOB3-poly-periodic-1",
+      "sha256": "5c78b05f0168d2692f4a1af17ab9ea6482ed6686e6fde13261ba7538e879da70"
     },
     {
-      "scenario_id": "HOB2-parabola-center-drop-1",
-      "sha256": "ed963578f70b46f7f69a7036122e9b542c295dc2c522756fc932b9a3f710605e"
-    },
-    {
-      "scenario_id": "HOB2-parabola-periodic-2",
-      "sha256": "ef0c558e401be14096877f5fa7cb590e6cd49fa9956319bd191c0e1d3ad8c078"
-    },
-    {
-      "scenario_id": "HOB2-parabola-periodic-3",
-      "sha256": "4ffe94b720a96455612c9e8c2673b1fe5d01cb1a87fc29a0120219e7ecfdc8a1"
-    },
-    {
-      "scenario_id": "HOB2-poly-double-root-1",
-      "sha256": "2ebfc8b39cd968efab9023fe419522b191d73ba61fcd35b5ba7c664de3060cb9"
-    },
-    {
-      "scenario_id": "HOB2-poly-periodic-1",
-      "sha256": "ea21a6b1221ff857928b3ae610d7b6e554d823f2d262d15e8d12171e600bc2e0"
-    },
-    {
-      "scenario_id": "HOB2-poly-periodic-2",
-      "sha256": "66d6464947ed34e30904299475ec8ed67cfbd1ed65f572e7b625854e19de0496"
-    },
-    {
-      "scenario_id": "HOB2-poly-quasichaotic-1",
-      "sha256": "e12197a2e785adda890cbb3a926ba708c53f755636452f95677148553104dd8e"
-    },
-    {
-      "scenario_id": "HOB2-poly-quasichaotic-2",
-      "sha256": "9a874ff1e7809c7b7fa2e8080538b9acc775a31850e925c1cdaec48475a17d2c"
-    },
-    {
-      "scenario_id": "HOB2-poly-quasichaotic-3",
-      "sha256": "0d1134bec5dd0720dd23e5fd98f2c262358f49d57568eeaa1325142e2980d22b"
-    },
-    {
-      "scenario_id": "HOB2-poly-quasichaotic-4",
-      "sha256": "80d825c7a8fcfd46ab698939490d344c0b1f9738efde3f9d783f3aa978fc71a8"
+      "scenario_id": "HOB3-poly-periodic-2",
+      "sha256": "64255190854f1a9efbe9d2af13a39b41feceeac769fc80848f0844f43e462cd9"
     }
   ],
   "schema_version": "1.1"

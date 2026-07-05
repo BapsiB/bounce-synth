@@ -1,9 +1,9 @@
 {
   "calibration_count": 3,
-  "heldout_count": 17,
-  "heldout_manifest_sha256": "a92ef55c85c21ae106cb9cea1fc2e1bc56324bf8af0e095e25747cd510b0b163",
-  "lock_version": "8",
-  "note": "PREREG v2.6/v2.7 / I-003-T9b-R1: added 2 graze + 1 double-root + 4 quasi (elastic K1; 0.5\u00d7 deferred). Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
+  "heldout_count": 8,
+  "heldout_manifest_sha256": "e7a0f6b7a3171489e816621ebad272ee59b59226578e86749d5e2ad893f93f79",
+  "lock_version": "9",
+  "note": "PREREG v2.8 / I-003-T10 confirmation-C: 8 HOB3-* elastic fixtures; exposed HOB2-17 retired to heldout_retired_exposed_p1a/. Held-out readable only when BOUNCE_HELDOUT_LOCK=1.",
   "schema_version": "1.1",
   "split_locked": true
 }

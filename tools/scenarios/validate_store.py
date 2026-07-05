@@ -75,6 +75,15 @@ CELL_TIERS: dict[str, int] = {
     "HOB2-poly-quasichaotic-2": 2,
     "HOB2-poly-quasichaotic-3": 2,
     "HOB2-poly-quasichaotic-4": 2,
+    # Confirmation-C (I-003-T10 / PREREG v2.8); historical HOB2 keys retained for selftests.
+    "HOB3-flat-periodic-1": 1,
+    "HOB3-graze-parabola-1": 1,
+    "HOB3-graze-parabola-2": 1,
+    "HOB3-poly-double-root-1": 2,
+    "HOB3-poly-periodic-1": 2,
+    "HOB3-poly-periodic-2": 2,
+    "HOB3-bezier-periodic-1": 2,
+    "HOB3-parabola-periodic-1": 1,
 }
 
 QUASI_IDS = {
@@ -297,13 +306,18 @@ def h3_g1(record: dict) -> tuple[bool, str]:
     return False, f"G1_unknown_mode mode={mode!r} pass=False"
 
 
+def is_sealed_corpus_b_id(sid: str) -> bool:
+    """Sealed corpus-B HOB-* ids only — not HOB2-/HOB3- confirmation prefixes."""
+    return sid.startswith("HOB-") and not sid.startswith(("HOB2-", "HOB3-"))
+
+
 def effective_g2_domain(record: dict) -> tuple[float, float]:
     """G2 domain: sealed corpus-B uses trace-derived x bounds; others use declared domain."""
     domain = record["curve"].get("domain", ["-100", "100"])
     lo = _parse_mpf(str(domain[0]))
     hi = _parse_mpf(str(domain[1]))
     sid = record["scenario_id"]
-    if sid.startswith("HOB-") and not sid.startswith("HOB2-"):
+    if is_sealed_corpus_b_id(sid):
         xs = [_parse_mpf(str(event["contact"]["x"])) for event in record["reference_events"]]
         if xs:
             lo_x, hi_x = min(xs), max(xs)
@@ -324,7 +338,7 @@ def h3_g2(record: dict) -> tuple[bool, str]:
         margin = min(x - lo, hi - x)
         worst_margin = margin if worst_margin is None else min(worst_margin, margin)
     ok = worst_margin is not None and worst_margin >= 0
-    sealed_note = " trace_derived_domain=True" if sid.startswith("HOB-") and not sid.startswith("HOB2-") else ""
+    sealed_note = " trace_derived_domain=True" if is_sealed_corpus_b_id(sid) else ""
     return ok, f"G2_confinement worst_margin={worst_margin} pass={ok}{sealed_note}"
 
 
@@ -361,7 +375,7 @@ def h3_d4_termination(record: dict) -> tuple[bool, str]:
         ok = mode == "cap" and term.get("n_events") == 25
         return ok, f"D4_quasi mode={mode} n={term.get('n_events')} pass={ok}"
     if "periodic" in sid or ("center-drop" in sid) or (
-        sid.startswith("HOB2-") and "periodic" in sid
+        (sid.startswith("HOB2-") or sid.startswith("HOB3-")) and "periodic" in sid
     ):
         ok = mode == "horizon" and term.get("n_events") == 200
         label = "D4_center_drop" if "center-drop" in sid else "D4_periodic"
