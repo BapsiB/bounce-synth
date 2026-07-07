@@ -1,0 +1,206 @@
+{
+  "engine": "exact",
+  "engine_binary_sha256": "c1b9ca9daa543ae18a34ca24d1044939fa14e0e48b3b41c64a8f13d3be10697d",
+  "engine_git_commit": "e2027b9c1fdefcb13ea0a78dac2e9e1dfbb4afec",
+  "engine_git_dirty": false,
+  "fp_determinism_flags": [
+    "-ffp-contract=off",
+    "-fno-fast-math"
+  ],
+  "runner_tool_sha256": "b1542b94c15d9168681d6b241d5e0da2e98729c79d1b5a8f43ade7f3fc98af34",
+  "scenarios": [
+    {
+      "event_count": 200,
+      "event_file_sha256": "bd2a502ba6c1c056e275549aa2f21502be4f9ad827ea770258529fed6a517eb1",
+      "exit_code": 0,
+      "scenario_id": "HOB3-flat-periodic-1",
+      "scenario_sha256": "b01e8d05c03766630dab8d07b032ac11f0c97d4fd729af71f9026d815bdda59f",
+      "wall_time_median_seconds": 0.005915291999999989,
+      "wall_times_seconds": [
+        0.009691832999999983,
+        0.006946167000000003,
+        0.018522333000000002,
+        0.007565292000000001,
+        0.008460040999999974,
+        0.006033874999999994,
+        0.007579667000000012,
+        0.007140583000000006,
+        0.006770500000000013,
+        0.005915291999999989
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "c0b71d1e858c2c9f05334eaed43d74a1a3ad55208f6f4bd0319909828abf0015",
+      "exit_code": 0,
+      "scenario_id": "HOB3-graze-parabola-1",
+      "scenario_sha256": "1f0e704de7c9a7a175f630c646e4c021331dc526ffc5af10b1dd3b69030de49c",
+      "wall_time_median_seconds": 0.006497334000000021,
+      "wall_times_seconds": [
+        0.006681333999999983,
+        0.006266833999999999,
+        0.006500665999999988,
+        0.006117916000000001,
+        0.006316417000000019,
+        0.006308375000000033,
+        0.005895083999999995,
+        0.0067567920000000115,
+        0.0075164999999999815,
+        0.006497334000000021
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "9573dec22d7bc2bacc9a917faa93727a369e5a368e0f8c648e8b8cffaff83108",
+      "exit_code": 0,
+      "scenario_id": "HOB3-graze-parabola-2",
+      "scenario_sha256": "a4353eb6fd9adf124f5429055ab4310d73020243fe6c246fa0cb978895f698b6",
+      "wall_time_median_seconds": 0.00639166699999999,
+      "wall_times_seconds": [
+        0.006524917000000019,
+        0.02396425000000002,
+        0.021703207999999974,
+        0.007399666999999999,
+        0.006747833000000036,
+        0.007167458999999987,
+        0.007063750000000035,
+        0.008112541000000029,
+        0.0073000839999999845,
+        0.00639166699999999
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "0ac8e4a8a1d6395bb28554eed933396d3c7e42881d3759fef725eb6cafef2575",
+      "exit_code": 0,
+      "scenario_id": "HOB3-poly-double-root-1",
+      "scenario_sha256": "1acab1f1a26443fdfb794126e3413d38e7219d7eb957e291e43800122617d7d5",
+      "wall_time_median_seconds": 0.00646845800000001,
+      "wall_times_seconds": [
+        0.006092584000000012,
+        0.006683791999999966,
+        0.006784166000000036,
+        0.007466499999999987,
+        0.006466333000000046,
+        0.007904666999999976,
+        0.007477000000000011,
+        0.006593792000000043,
+        0.006499666999999987,
+        0.00646845800000001
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "6d99e1e34ba28cf0660edf640a398e58d898fc847dd99bc414b27ef432e6c297",
+      "exit_code": 0,
+      "scenario_id": "HOB3-poly-periodic-1",
+      "scenario_sha256": "5c78b05f0168d2692f4a1af17ab9ea6482ed6686e6fde13261ba7538e879da70",
+      "wall_time_median_seconds": 0.006365750000000059,
+      "wall_times_seconds": [
+        0.008707708000000036,
+        0.006159416000000029,
+        0.006315124999999977,
+        0.00619575,
+        0.006590166000000064,
+        0.006223749999999972,
+        0.00628454200000006,
+        0.005955292000000001,
+        0.00586929199999997,
+        0.006365750000000059
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "b3882c65bd505bbde95be7369767b79bf988d129ed388bfa030bbb255f4651c5",
+      "exit_code": 0,
+      "scenario_id": "HOB3-poly-periodic-2",
+      "scenario_sha256": "64255190854f1a9efbe9d2af13a39b41feceeac769fc80848f0844f43e462cd9",
+      "wall_time_median_seconds": 0.007796332999999933,
+      "wall_times_seconds": [
+        0.006100832999999972,
+        0.00647058300000003,
+        0.0076545000000000085,
+        0.0068186670000000005,
+        0.007002541999999945,
+        0.009250541999999973,
+        0.006946165999999976,
+        0.007568000000000019,
+        0.008445999999999954,
+        0.007796332999999933
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "ea53fa637035bc8301ed295a2a1b7943a7aa3c70731510d448dd96a6a90e032f",
+      "exit_code": 0,
+      "scenario_id": "HOB3-bezier-periodic-1",
+      "scenario_sha256": "7379aa840abf0ccfa3d79adcec071ebe994e3b726ec02ad043c2a21c0113ca5d",
+      "wall_time_median_seconds": 0.016333415999999934,
+      "wall_times_seconds": [
+        0.01673304199999992,
+        0.017443915999999948,
+        0.01605499999999993,
+        0.02059445900000001,
+        0.018348457999999956,
+        0.016868165999999962,
+        0.017251624999999993,
+        0.017155250000000066,
+        0.01665387499999993,
+        0.016333415999999934
+      ]
+    },
+    {
+      "event_count": 200,
+      "event_file_sha256": "eecd9ea9722fa3c8dbfcc0d39fe2eb2db9ccb27a5468d033ebff1061bc7fc144",
+      "exit_code": 0,
+      "scenario_id": "HOB3-parabola-periodic-1",
+      "scenario_sha256": "d92d9d42e407d1e30291afeae032704d18b1b6f0f6a432102a1fdd107aec9861",
+      "wall_time_median_seconds": 0.006605250000000007,
+      "wall_times_seconds": [
+        0.006448582999999952,
+        0.008784459000000022,
+        0.006340041999999935,
+        0.006662124999999963,
+        0.006480290999999916,
+        0.006258791000000041,
+        0.006363041000000069,
+        0.007412750000000079,
+        0.00706779099999999,
+        0.006605250000000007
+      ]
+    }
+  ],
+  "study_spec": {
+    "engine": "exact",
+    "gate_id": "GATE-P1A-CONFIRM-C",
+    "horizon": 200,
+    "notes": "P1A-REGATE-R3 (PACKET 121): confirmation-C after C-001-T23 repair + I-003-T10 lock; study_id P1-A for events/P1-A/; 8 HOB3-* elastic fixtures all horizon-200; ACCESS_LOG 144\u2192152.",
+    "per_scenario_max_events": {
+      "HOB3-bezier-periodic-1": 200,
+      "HOB3-flat-periodic-1": 200,
+      "HOB3-graze-parabola-1": 200,
+      "HOB3-graze-parabola-2": 200,
+      "HOB3-parabola-periodic-1": 200,
+      "HOB3-poly-double-root-1": 200,
+      "HOB3-poly-periodic-1": 200,
+      "HOB3-poly-periodic-2": 200
+    },
+    "scenario_set": [
+      "HOB3-flat-periodic-1",
+      "HOB3-graze-parabola-1",
+      "HOB3-graze-parabola-2",
+      "HOB3-poly-double-root-1",
+      "HOB3-poly-periodic-1",
+      "HOB3-poly-periodic-2",
+      "HOB3-bezier-periodic-1",
+      "HOB3-parabola-periodic-1"
+    ],
+    "study_id": "P1-A",
+    "timing_runs": 10
+  },
+  "toolchain": {
+    "cmake": "cmake version 3.27.8",
+    "compiler": "Apple clang version 17.0.0 (clang-1700.6.4.2)",
+    "python": "Python 3.9.6"
+  }
+}
