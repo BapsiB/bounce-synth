@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include "PluginProcessor.hpp"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+namespace bounce::plugin {
+
+class BounceAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                   private juce::Timer,
+                                   private juce::Slider::Listener,
+                                   private juce::Button::Listener {
+public:
+  explicit BounceAudioProcessorEditor(BounceAudioProcessor&);
+  ~BounceAudioProcessorEditor() override;
+
+  void paint(juce::Graphics&) override;
+  void resized() override;
+  void mouseDown(const juce::MouseEvent&) override;
+  void mouseDrag(const juce::MouseEvent&) override;
+  void mouseUp(const juce::MouseEvent&) override;
+
+private:
+  void timerCallback() override;
+  void sliderValueChanged(juce::Slider*) override;
+  void buttonClicked(juce::Button*) override;
+
+  struct Viewport {
+    double x_min = -0.5;
+    double x_max = 12.5;
+    double y_min = -1.0;
+    double y_max = 8.0;
+  };
+
+  struct HandleId {
+    bool is_ball = false;
+    int ball_index = -1;
+    int segment = -1;
+    int control = -1;
+    bool valid() const {
+      return is_ball ? ball_index >= 0 : (segment >= 0 && control >= 0);
+    }
+  };
+
+  void worldToScreen(double wx, double wy, float& sx, float& sy) const;
+  void screenToWorld(float sx, float sy, double& wx, double& wy) const;
+  HandleId hitTestHandle(float mx, float my) const;
+  void applyDrag(HandleId id, double wx, double wy);
+  juce::Rectangle<int> canvasBounds() const;
+
+  BounceAudioProcessor& proc_;
+  LiveSetup edit_setup_;
+  Viewport vp_{};
+  HandleId drag_{};
+  bool playing_local_ = false;
+  double play_anchor_ms_ = 0.0;
+  double play_anchor_t_ = 0.0;
+
+  juce::TextButton play_btn_{"Play"};
+  juce::TextButton pause_btn_{"Pause"};
+  juce::TextButton reset_btn_{"Reset"};
+  juce::Slider gravity_slider_;
+  juce::Label gravity_label_;
+  juce::Label status_label_;
+
+  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
+};
+
+} // namespace bounce::plugin

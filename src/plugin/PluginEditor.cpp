@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "PluginEditor.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace bounce::plugin {
+
+namespace {
+constexpr float kHitPx = 12.0f;
+}
+
+BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
+    : AudioProcessorEditor(&p), proc_(p) {
+  edit_setup_ = proc_.getSetup();
+  sync_shared_controls(edit_setup_);
+  recompute_domain(edit_setup_);
+
+  addAndMakeVisible(play_btn_);
+  addAndMakeVisible(pause_btn_);
+  addAndMakeVisible(reset_btn_);
+  addAndMakeVisible(gravity_slider_);
+  addAndMakeVisible(gravity_label_);
+  addAndMakeVisible(status_label_);
+
+  play_btn_.addListener(this);
+  pause_btn_.addListener(this);
+  reset_btn_.addListener(this);
+
+  gravity_label_.setText("Gravity", juce::dontSendNotification);
+  gravity_slider_.setRange(1.0, 30.0, 0.1);
+  gravity_slider_.setValue(edit_setup_.gravity, juce::dontSendNotification);
+  gravity_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
+  gravity_slider_.addListener(this);
+
+  status_label_.setJustificationType(juce::Justification::centredLeft);
+  status_label_.setText("Edit: drag Bézier handles / balls. Play uses live exact collisions.",
+                        juce::dontSendNotification);
+
+  setSize(900, 620);
+  startTimerHz(60);
+}
+
+BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
+  play_btn_.removeListener(this);
+  pause_btn_.removeListener(this);
+  reset_btn_.removeListener(this);
+  gravity_slider_.removeListener(this);
+  stopTimer();
+}
+
+juce::Rectangle<int> BounceAudioProcessorEditor::canvasBounds() const {
+  return getLocalBounds().withTrimmedTop(56).withTrimmedBottom(28).reduced(8);
+}
+
+void BounceAudioProcessorEditor::worldToScreen(double wx, double wy, float& sx, float& sy) const {
+  const auto r = canvasBounds().toFloat();
+  const double u = (wx - vp_.x_min) / (vp_.x_max - vp_.x_min);
+  const double v = (wy - vp_.y_min) / (vp_.y_max - vp_.y_min);
+  sx = r.getX() + static_cast<float>(u) * r.getWidth();
+  sy = r.getBottom() - static_cast<float>(v) * r.getHeight();
+}
+
+void BounceAudioProcessorEditor::screenToWorld(float sx, float sy, double& wx, double& wy) const {
+  const auto r = canvasBounds().toFloat();
+  const double u = static_cast<double>((sx - r.getX()) / r.getWidth());
+  const double v = static_cast<double>((r.getBottom() - sy) / r.getHeight());
+  wx = vp_.x_min + u * (vp_.x_max - vp_.x_min);
+  wy = vp_.y_min + v * (vp_.y_max - vp_.y_min);
+}
+
+BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
+    float mx, float my) const {
+  HandleId best{};
+  float best_d2 = kHitPx * kHitPx;
+
+  for (std::size_t bi = 0; bi < edit_setup_.balls.size(); ++bi) {
+    float sx = 0.0f, sy = 0.0f;
+    if (proc_.isPlaying()) {
+      const auto pose = proc_.ballPose(static_cast<int>(bi));
+      worldToScreen(pose.pos.x, pose.pos.y, sx, sy);
+    } else {
+      worldToScreen(edit_setup_.balls[bi].init.x0, edit_setup_.balls[bi].init.y0, sx, sy);
+    }
+    const float dx = sx - mx;
+    const float dy = sy - my;
+    const float d2 = dx * dx + dy * dy;
+    if (d2 <= best_d2) {
+      best_d2 = d2;
+      best = {};
+      best.is_ball = true;
+      best.ball_index = static_cast<int>(bi);
+    }
+  }
+
+  if (!proc_.isPlaying()) {
+    for (std::size_t si = 0; si < edit_setup_.curve.segments.size(); ++si) {
+      const auto& seg = edit_setup_.curve.segments[si];
+      for (int c = 0; c < 3; ++c) {
+        float sx = 0.0f, sy = 0.0f;
+        worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
+                      seg.control[static_cast<std::size_t>(c)].y, sx, sy);
+        const float dx = sx - mx;
+        const float dy = sy - my;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= best_d2) {
+          best_d2 = d2;
+          best = {};
+          best.segment = static_cast<int>(si);
+          best.control = c;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+void BounceAudioProcessorEditor::applyDrag(HandleId id, double wx, double wy) {
+  if (!id.valid()) {
+    return;
+  }
+  if (id.is_ball) {
+    auto& b = edit_setup_.balls[static_cast<std::size_t>(id.ball_index)];
+    b.init.x0 = wx;
+    b.init.y0 = wy;
+  } else {
+    auto& seg = edit_setup_.curve.segments[static_cast<std::size_t>(id.segment)];
+    seg.control[static_cast<std::size_t>(id.control)].x = wx;
+    seg.control[static_cast<std::size_t>(id.control)].y = wy;
+    // Keep C0 junctions shared.
+    if (id.control == 2 && id.segment + 1 < static_cast<int>(edit_setup_.curve.segments.size())) {
+      edit_setup_.curve.segments[static_cast<std::size_t>(id.segment + 1)].control[0] =
+          seg.control[2];
+    }
+    if (id.control == 0 && id.segment > 0) {
+      edit_setup_.curve.segments[static_cast<std::size_t>(id.segment - 1)].control[2] =
+          seg.control[0];
+    }
+  }
+  sync_shared_controls(edit_setup_);
+  recompute_domain(edit_setup_);
+  proc_.setSetup(edit_setup_);
+}
+
+void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
+  g.fillAll(juce::Colour(0xff1a1d24));
+
+  const auto canvas = canvasBounds();
+  g.setColour(juce::Colour(0xff101218));
+  g.fillRect(canvas);
+  g.setColour(juce::Colour(0xff2a3140));
+  g.drawRect(canvas, 1);
+
+  // Curve polyline sample.
+  g.setColour(juce::Colour(0xff7ec8ff));
+  juce::Path curve_path;
+  bool started = false;
+  for (const auto& seg : edit_setup_.curve.segments) {
+    for (int i = 0; i <= 48; ++i) {
+      const double s = static_cast<double>(i) / 48.0;
+      const auto p = bounce::core::curve::eval(seg, s);
+      float sx = 0.0f, sy = 0.0f;
+      worldToScreen(p.x, p.y, sx, sy);
+      if (!started) {
+        curve_path.startNewSubPath(sx, sy);
+        started = true;
+      } else {
+        curve_path.lineTo(sx, sy);
+      }
+    }
+  }
+  g.strokePath(curve_path, juce::PathStrokeType(2.0f));
+
+  // Handles (edit mode).
+  if (!proc_.isPlaying()) {
+    g.setColour(juce::Colour(0xffffc14a));
+    for (const auto& seg : edit_setup_.curve.segments) {
+      for (int c = 0; c < 3; ++c) {
+        float sx = 0.0f, sy = 0.0f;
+        worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
+                      seg.control[static_cast<std::size_t>(c)].y, sx, sy);
+        g.fillEllipse(sx - 5.0f, sy - 5.0f, 10.0f, 10.0f);
+      }
+      // Control polygon.
+      float x0, y0, x1, y1, x2, y2;
+      worldToScreen(seg.control[0].x, seg.control[0].y, x0, y0);
+      worldToScreen(seg.control[1].x, seg.control[1].y, x1, y1);
+      worldToScreen(seg.control[2].x, seg.control[2].y, x2, y2);
+      g.setColour(juce::Colour(0x66ffc14a));
+      g.drawLine(x0, y0, x1, y1, 1.0f);
+      g.drawLine(x1, y1, x2, y2, 1.0f);
+      g.setColour(juce::Colour(0xffffc14a));
+    }
+  }
+
+  // Balls.
+  const int nballs = proc_.isPlaying() ? proc_.ballCount() : static_cast<int>(edit_setup_.balls.size());
+  for (int i = 0; i < nballs; ++i) {
+    float sx = 0.0f, sy = 0.0f;
+    if (proc_.isPlaying()) {
+      const auto pose = proc_.ballPose(i);
+      worldToScreen(pose.pos.x, pose.pos.y, sx, sy);
+      g.setColour(pose.settled ? juce::Colour(0xff888888) : juce::Colour(0xff6dff9a));
+    } else {
+      worldToScreen(edit_setup_.balls[static_cast<std::size_t>(i)].init.x0,
+                    edit_setup_.balls[static_cast<std::size_t>(i)].init.y0, sx, sy);
+      g.setColour(juce::Colour(0xff6dff9a));
+    }
+    g.fillEllipse(sx - 8.0f, sy - 8.0f, 16.0f, 16.0f);
+  }
+}
+
+void BounceAudioProcessorEditor::resized() {
+  auto top = getLocalBounds().removeFromTop(52).reduced(8, 6);
+  play_btn_.setBounds(top.removeFromLeft(72));
+  top.removeFromLeft(6);
+  pause_btn_.setBounds(top.removeFromLeft(72));
+  top.removeFromLeft(6);
+  reset_btn_.setBounds(top.removeFromLeft(72));
+  top.removeFromLeft(16);
+  gravity_label_.setBounds(top.removeFromLeft(58));
+  gravity_slider_.setBounds(top.removeFromLeft(220));
+
+  auto bottom = getLocalBounds().removeFromBottom(26).reduced(8, 2);
+  status_label_.setBounds(bottom);
+}
+
+void BounceAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
+  if (proc_.isPlaying()) {
+    return;
+  }
+  drag_ = hitTestHandle(static_cast<float>(e.x), static_cast<float>(e.y));
+}
+
+void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
+  if (!drag_.valid() || proc_.isPlaying()) {
+    return;
+  }
+  double wx = 0.0, wy = 0.0;
+  screenToWorld(static_cast<float>(e.x), static_cast<float>(e.y), wx, wy);
+  applyDrag(drag_, wx, wy);
+  repaint();
+}
+
+void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) { drag_ = {}; }
+
+void BounceAudioProcessorEditor::timerCallback() {
+  if (proc_.isPlaying()) {
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (!playing_local_) {
+      playing_local_ = true;
+      play_anchor_ms_ = now;
+      play_anchor_t_ = 0.0;
+    }
+    const double t = play_anchor_t_ + (now - play_anchor_ms_) / 1000.0;
+    proc_.tickPlayback(t);
+  } else {
+    playing_local_ = false;
+  }
+
+  status_label_.setText(
+      "t=" + juce::String(proc_.playTime(), 3) + "s  collisions=" +
+          juce::String(proc_.collisionCount()) +
+          (proc_.isPlaying() ? "  [PLAY live]" : "  [EDIT]"),
+      juce::dontSendNotification);
+  repaint();
+}
+
+void BounceAudioProcessorEditor::sliderValueChanged(juce::Slider* s) {
+  if (s == &gravity_slider_) {
+    edit_setup_.gravity = gravity_slider_.getValue();
+    for (auto& b : edit_setup_.balls) {
+      b.init.g = edit_setup_.gravity;
+    }
+    proc_.setGravity(edit_setup_.gravity);
+    proc_.setSetup(edit_setup_);
+  }
+}
+
+void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {
+  if (b == &play_btn_) {
+    proc_.setSetup(edit_setup_);
+    proc_.play();
+    playing_local_ = false;
+  } else if (b == &pause_btn_) {
+    proc_.pause();
+    playing_local_ = false;
+  } else if (b == &reset_btn_) {
+    proc_.resetPlay();
+    playing_local_ = false;
+    edit_setup_ = proc_.getSetup();
+  }
+  repaint();
+}
+
+} // namespace bounce::plugin

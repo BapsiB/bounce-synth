@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.27)
-project(bounce VERSION 0.1.0 LANGUAGES CXX)
+# C required by JUCE (I-006); CXX is the product language.
+project(bounce VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -103,4 +104,10 @@ if(SDL2_CONFIG)
   add_subdirectory(tools/bounce-studio)
 else()
   message(STATUS "sdl2-config not found; skipping bounce-view and bounce-studio targets")
+endif()
+
+# I-006 / C-004: JUCE VST3 + Standalone plugin (optional off for headless CI without net).
+option(BOUNCE_BUILD_PLUGIN "Fetch JUCE and build Bounce VST3/Standalone" ON)
+if(BOUNCE_BUILD_PLUGIN)
+  add_subdirectory(src/plugin)
 endif()
