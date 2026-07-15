@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Headless smoke for C-004-T1: live next-event playback + JSON roundtrip (no GUI).
+// Headless smoke for C-004: live next-event playback + JSON + center-X snap proof.
 #include "live_playback.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -26,6 +27,36 @@ int main(int argc, char** argv) {
   for (auto& b : setup.balls) {
     b.init.g = setup.gravity;
   }
+
+  // --- C-004-T2 center-X snap demo (headless; mirrors PluginEditor pixel→world) ---
+  const double x_center = bounce::plugin::curve_center_x(setup);
+  // Match editor viewport defaults (-0.5..12.5) and a typical canvas width (~884 px).
+  constexpr double kViewXMin = -0.5;
+  constexpr double kViewXMax = 12.5;
+  constexpr float kCanvasW = 884.0f;
+  constexpr float kSnapPx = 6.0f;
+  const double thr =
+      bounce::plugin::snap_threshold_world_x(kViewXMin, kViewXMax, kCanvasW, kSnapPx);
+  const double before_near = x_center + 0.5 * thr; // inside threshold → snaps
+  const double after_near = bounce::plugin::maybe_snap_x(before_near, x_center, thr);
+  const double before_far = x_center + 2.0 * thr; // outside → unchanged
+  const double after_far = bounce::plugin::maybe_snap_x(before_far, x_center, thr);
+  std::cout << "snap: domain=[" << setup.domain_min << "," << setup.domain_max << "]"
+            << " x_center=" << x_center << " thr_world=" << thr << " (6px)\n";
+  std::cout << "snap: handle near before_x=" << before_near << " after_x=" << after_near
+            << (after_near == x_center ? " SNAPPED" : " MISS") << '\n';
+  std::cout << "snap: ball far   before_x=" << before_far << " after_x=" << after_far
+            << (after_far == before_far ? " NOSNAP" : " UNEXPECTED") << '\n';
+  if (after_near != x_center || after_far != before_far) {
+    std::cerr << "snap: FAIL evidence check\n";
+    return 3;
+  }
+  // Apply a snapped handle + ball edit so JSON reflects center-X placement.
+  setup.curve.segments[0].control[1].x = after_near;
+  setup.balls[0].init.x0 = after_near;
+  bounce::plugin::sync_shared_controls(setup);
+  bounce::plugin::recompute_domain(setup);
+  std::cout << "snap: applied control[1].x and ball0.x0 -> " << after_near << '\n';
 
   bounce::plugin::LivePlayback pb;
   pb.reset(setup);

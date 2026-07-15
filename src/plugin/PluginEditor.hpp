@@ -48,6 +48,10 @@ private:
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
   juce::Rectangle<int> canvasBounds() const;
+  // Center-X align clip (C-004-T2): domain midpoint + pixel snap threshold.
+  double curveCenterX() const;
+  double snapThresholdWorldX() const;
+  double maybeSnapX(double wx) const;
 
   BounceAudioProcessor& proc_;
   LiveSetup edit_setup_;
@@ -56,6 +60,7 @@ private:
   bool playing_local_ = false;
   double play_anchor_ms_ = 0.0;
   double play_anchor_t_ = 0.0;
+  bool snapped_last_drag_ = false;
 
   juce::TextButton play_btn_{"Play"};
   juce::TextButton pause_btn_{"Pause"};

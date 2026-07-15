@@ -8,6 +8,7 @@ namespace bounce::plugin {
 
 namespace {
 constexpr float kHitPx = 12.0f;
+constexpr float kCenterSnapPx = 6.0f; // screen pixels → world X via viewport
 }
 
 BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
@@ -67,6 +68,20 @@ void BounceAudioProcessorEditor::screenToWorld(float sx, float sy, double& wx, d
   const double v = static_cast<double>((r.getBottom() - sy) / r.getHeight());
   wx = vp_.x_min + u * (vp_.x_max - vp_.x_min);
   wy = vp_.y_min + v * (vp_.y_max - vp_.y_min);
+}
+
+double BounceAudioProcessorEditor::curveCenterX() const {
+  // Domain is extents of Bézier control points (recompute_domain); center = midpoint.
+  return curve_center_x(edit_setup_);
+}
+
+double BounceAudioProcessorEditor::snapThresholdWorldX() const {
+  const auto r = canvasBounds().toFloat();
+  return snap_threshold_world_x(vp_.x_min, vp_.x_max, r.getWidth(), kCenterSnapPx);
+}
+
+double BounceAudioProcessorEditor::maybeSnapX(double wx) const {
+  return maybe_snap_x(wx, curveCenterX(), snapThresholdWorldX());
 }
 
 BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
@@ -150,6 +165,16 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
   g.fillRect(canvas);
   g.setColour(juce::Colour(0xff2a3140));
   g.drawRect(canvas, 1);
+
+  // Center-X align guide (thin vertical clip at domain midpoint).
+  {
+    const double xc = curveCenterX();
+    float sx = 0.0f, sy_unused = 0.0f;
+    worldToScreen(xc, 0.0, sx, sy_unused);
+    g.setColour(juce::Colour(0x66a8b4c8));
+    g.drawLine(sx, static_cast<float>(canvas.getY()), sx,
+               static_cast<float>(canvas.getBottom()), 1.0f);
+  }
 
   // Curve polyline sample.
   g.setColour(juce::Colour(0xff7ec8ff));
@@ -238,6 +263,15 @@ void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
   }
   double wx = 0.0, wy = 0.0;
   screenToWorld(static_cast<float>(e.x), static_cast<float>(e.y), wx, wy);
+  const double wx_before = wx;
+  wx = maybeSnapX(wx);
+  snapped_last_drag_ = std::abs(wx - wx_before) > 0.0;
+  if (snapped_last_drag_) {
+    // L-21 / demo log: before→after X when center clip engages (X only; Y free).
+    DBG("C-004-T2 snap: before_x=" << wx_before << " after_x=" << wx
+                                   << " x_center=" << curveCenterX()
+                                   << " thr_world=" << snapThresholdWorldX());
+  }
   applyDrag(drag_, wx, wy);
   repaint();
 }

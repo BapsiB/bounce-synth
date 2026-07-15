@@ -12,6 +12,7 @@
 #include "bounce/events/collision_event.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -84,5 +85,21 @@ void sync_shared_controls(LiveSetup& setup);
 void recompute_domain(LiveSetup& setup);
 std::string setup_to_json(const LiveSetup& setup);
 bool write_setup_json(const LiveSetup& setup, const std::string& path, std::string& error);
+
+// Center-X align clip helpers (C-004-T2). Domain = Bézier control extents.
+inline double curve_center_x(const LiveSetup& setup) {
+  return 0.5 * (setup.domain_min + setup.domain_max);
+}
+
+// Convert snap threshold from screen pixels to world X via current view width.
+inline double snap_threshold_world_x(double view_x_min, double view_x_max, float canvas_width_px,
+                                     float snap_px = 6.0f) {
+  const float w = canvas_width_px > 1.0f ? canvas_width_px : 1.0f;
+  return static_cast<double>(snap_px) * (view_x_max - view_x_min) / static_cast<double>(w);
+}
+
+inline double maybe_snap_x(double wx, double x_center, double thr_world) {
+  return std::abs(wx - x_center) <= thr_world ? x_center : wx;
+}
 
 } // namespace bounce::plugin
