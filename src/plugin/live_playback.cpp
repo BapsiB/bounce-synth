@@ -71,16 +71,39 @@ LiveSetup make_default_live_setup() {
 
   setup.curve.segments = {a, b};
 
-  LiveBallSpec ball{};
-  ball.ball_id = 0;
-  ball.init.x0 = 4.0;
-  ball.init.y0 = 3.0;
-  ball.init.vx = 1.25;
-  ball.init.vy = 0.0;
-  ball.init.g = setup.gravity;
-  ball.restitution = 1.0;
-  setup.balls.push_back(ball);
+  // Default line: horizontal above the curve, spanning most of the domain.
+  setup.line_p0 = {1.0, 7.0};
+  setup.line_p1 = {11.0, 7.0};
+  setup.line_count = 1;
+  regenerate_line_balls(setup);
   return setup;
+}
+
+void regenerate_line_balls(LiveSetup& setup) {
+  int n = setup.line_count;
+  if (n < kMinLiveBalls) {
+    n = kMinLiveBalls;
+  }
+  if (n > kMaxLiveBalls) {
+    n = kMaxLiveBalls;
+  }
+  setup.line_count = n;
+  setup.balls.clear();
+  setup.balls.reserve(static_cast<std::size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    const double t =
+        (n == 1) ? 0.5 : static_cast<double>(i) / static_cast<double>(n - 1);
+    LiveBallSpec ball{};
+    ball.ball_id = i;
+    ball.init.x0 = (1.0 - t) * setup.line_p0.x + t * setup.line_p1.x;
+    ball.init.y0 = (1.0 - t) * setup.line_p0.y + t * setup.line_p1.y;
+    // Reuse T1 editor defaults: vx=1.25 (vx=0 vertical fall finds no VCA hit in live path).
+    ball.init.vx = 1.25;
+    ball.init.vy = 0.0;
+    ball.init.g = setup.gravity;
+    ball.restitution = 1.0;
+    setup.balls.push_back(ball);
+  }
 }
 
 void sync_shared_controls(LiveSetup& setup) {
@@ -115,6 +138,13 @@ std::string setup_to_json(const LiveSetup& setup) {
   out << "  \"gravity\": " << fmt_num(setup.gravity) << ",\n";
   out << "  \"domain_min\": " << fmt_num(setup.domain_min) << ",\n";
   out << "  \"domain_max\": " << fmt_num(setup.domain_max) << ",\n";
+  out << "  \"line\": {\n";
+  out << "    \"count\": " << setup.line_count << ",\n";
+  out << "    \"p0\": [" << fmt_num(setup.line_p0.x) << ", " << fmt_num(setup.line_p0.y)
+      << "],\n";
+  out << "    \"p1\": [" << fmt_num(setup.line_p1.x) << ", " << fmt_num(setup.line_p1.y)
+      << "]\n";
+  out << "  },\n";
   out << "  \"curve\": {\n";
   out << "    \"family\": \"piecewise-bezier\",\n";
   out << "    \"segments\": [\n";

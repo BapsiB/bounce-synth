@@ -33,13 +33,15 @@ private:
     double y_max = 8.0;
   };
 
+  // Line mode: individual ball drag disabled; only endpoints + Bézier handles.
   struct HandleId {
-    bool is_ball = false;
-    int ball_index = -1;
+    bool is_line_end = false;
+    int line_end = -1; // 0 = P0, 1 = P1
     int segment = -1;
     int control = -1;
     bool valid() const {
-      return is_ball ? ball_index >= 0 : (segment >= 0 && control >= 0);
+      return is_line_end ? (line_end == 0 || line_end == 1)
+                         : (segment >= 0 && control >= 0);
     }
   };
 
@@ -47,6 +49,7 @@ private:
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
+  void applyLineCount(int n);
   juce::Rectangle<int> canvasBounds() const;
   // Center-X align clip (C-004-T2): domain midpoint + pixel snap threshold.
   double curveCenterX() const;
@@ -67,6 +70,8 @@ private:
   juce::TextButton reset_btn_{"Reset"};
   juce::Slider gravity_slider_;
   juce::Label gravity_label_;
+  juce::Slider balls_slider_;
+  juce::Label balls_label_;
   juce::Label status_label_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)

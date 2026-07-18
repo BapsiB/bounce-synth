@@ -19,7 +19,10 @@
 
 namespace bounce::plugin {
 
-constexpr int kMaxLiveBalls = bounce::core::engine::kMaxBalls;
+// Live UI cap (C-004-T3). Independent of core::engine::kMaxBalls (bulk sim = 5).
+// Live path uses per-ball step_ball_next_collision_bezier; never bulk simulate_*.
+constexpr int kMaxLiveBalls = 100;
+constexpr int kMinLiveBalls = 1;
 
 struct LiveBallSpec {
   int ball_id = 0;
@@ -33,6 +36,10 @@ struct LiveSetup {
   double domain_max = 12.0;
   double gravity = 11.0;
   std::vector<LiveBallSpec> balls{};
+  // Ball line editor (C-004-T3): balls regenerate evenly on segment P0→P1.
+  bounce::core::curve::Vec2 line_p0{1.0, 7.0};
+  bounce::core::curve::Vec2 line_p1{11.0, 7.0};
+  int line_count = 1;
 };
 
 struct LiveBallPose {
@@ -83,6 +90,10 @@ private:
 LiveSetup make_default_live_setup();
 void sync_shared_controls(LiveSetup& setup);
 void recompute_domain(LiveSetup& setup);
+// Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
+// Defaults: vx=1.25, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1
+// (T1 editor velocity default; vx=0 does not produce live VCA contacts).
+void regenerate_line_balls(LiveSetup& setup);
 std::string setup_to_json(const LiveSetup& setup);
 bool write_setup_json(const LiveSetup& setup, const std::string& path, std::string& error);
 

@@ -16,12 +16,19 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   edit_setup_ = proc_.getSetup();
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
+  if (edit_setup_.balls.empty() ||
+      static_cast<int>(edit_setup_.balls.size()) != edit_setup_.line_count) {
+    regenerate_line_balls(edit_setup_);
+    proc_.setSetup(edit_setup_);
+  }
 
   addAndMakeVisible(play_btn_);
   addAndMakeVisible(pause_btn_);
   addAndMakeVisible(reset_btn_);
   addAndMakeVisible(gravity_slider_);
   addAndMakeVisible(gravity_label_);
+  addAndMakeVisible(balls_slider_);
+  addAndMakeVisible(balls_label_);
   addAndMakeVisible(status_label_);
 
   play_btn_.addListener(this);
@@ -34,11 +41,20 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   gravity_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
   gravity_slider_.addListener(this);
 
-  status_label_.setJustificationType(juce::Justification::centredLeft);
-  status_label_.setText("Edit: drag Bézier handles / balls. Play uses live exact collisions.",
-                        juce::dontSendNotification);
+  balls_label_.setText("Balls", juce::dontSendNotification);
+  balls_slider_.setRange(static_cast<double>(kMinLiveBalls),
+                         static_cast<double>(kMaxLiveBalls), 1.0);
+  balls_slider_.setValue(edit_setup_.line_count, juce::dontSendNotification);
+  balls_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
+  balls_slider_.setSliderStyle(juce::Slider::LinearHorizontal);
+  balls_slider_.addListener(this);
 
-  setSize(900, 620);
+  status_label_.setJustificationType(juce::Justification::centredLeft);
+  status_label_.setText(
+      "Edit: drag line ends / Bézier. Balls N=1..100 on line (individual ball drag off).",
+      juce::dontSendNotification);
+
+  setSize(960, 620);
   startTimerHz(60);
 }
 
@@ -47,6 +63,7 @@ BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
   pause_btn_.removeListener(this);
   reset_btn_.removeListener(this);
   gravity_slider_.removeListener(this);
+  balls_slider_.removeListener(this);
   stopTimer();
 }
 
@@ -84,31 +101,36 @@ double BounceAudioProcessorEditor::maybeSnapX(double wx) const {
   return maybe_snap_x(wx, curveCenterX(), snapThresholdWorldX());
 }
 
+void BounceAudioProcessorEditor::applyLineCount(int n) {
+  edit_setup_.line_count = n;
+  regenerate_line_balls(edit_setup_);
+  sync_shared_controls(edit_setup_);
+  recompute_domain(edit_setup_);
+  proc_.setSetup(edit_setup_);
+}
+
 BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
     float mx, float my) const {
   HandleId best{};
   float best_d2 = kHitPx * kHitPx;
 
-  for (std::size_t bi = 0; bi < edit_setup_.balls.size(); ++bi) {
-    float sx = 0.0f, sy = 0.0f;
-    if (proc_.isPlaying()) {
-      const auto pose = proc_.ballPose(static_cast<int>(bi));
-      worldToScreen(pose.pos.x, pose.pos.y, sx, sy);
-    } else {
-      worldToScreen(edit_setup_.balls[bi].init.x0, edit_setup_.balls[bi].init.y0, sx, sy);
-    }
-    const float dx = sx - mx;
-    const float dy = sy - my;
-    const float d2 = dx * dx + dy * dy;
-    if (d2 <= best_d2) {
-      best_d2 = d2;
-      best = {};
-      best.is_ball = true;
-      best.ball_index = static_cast<int>(bi);
-    }
-  }
-
   if (!proc_.isPlaying()) {
+    // Line endpoints (priority over Bézier when overlapping).
+    const bounce::core::curve::Vec2 ends[2] = {edit_setup_.line_p0, edit_setup_.line_p1};
+    for (int e = 0; e < 2; ++e) {
+      float sx = 0.0f, sy = 0.0f;
+      worldToScreen(ends[e].x, ends[e].y, sx, sy);
+      const float dx = sx - mx;
+      const float dy = sy - my;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 <= best_d2) {
+        best_d2 = d2;
+        best = {};
+        best.is_line_end = true;
+        best.line_end = e;
+      }
+    }
+
     for (std::size_t si = 0; si < edit_setup_.curve.segments.size(); ++si) {
       const auto& seg = edit_setup_.curve.segments[si];
       for (int c = 0; c < 3; ++c) {
@@ -127,6 +149,7 @@ BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
       }
     }
   }
+  // Individual ball drag disabled in line mode (PACKET 125 interaction choice).
   return best;
 }
 
@@ -134,10 +157,15 @@ void BounceAudioProcessorEditor::applyDrag(HandleId id, double wx, double wy) {
   if (!id.valid()) {
     return;
   }
-  if (id.is_ball) {
-    auto& b = edit_setup_.balls[static_cast<std::size_t>(id.ball_index)];
-    b.init.x0 = wx;
-    b.init.y0 = wy;
+  if (id.is_line_end) {
+    if (id.line_end == 0) {
+      edit_setup_.line_p0.x = wx;
+      edit_setup_.line_p0.y = wy;
+    } else {
+      edit_setup_.line_p1.x = wx;
+      edit_setup_.line_p1.y = wy;
+    }
+    regenerate_line_balls(edit_setup_);
   } else {
     auto& seg = edit_setup_.curve.segments[static_cast<std::size_t>(id.segment)];
     seg.control[static_cast<std::size_t>(id.control)].x = wx;
@@ -198,6 +226,18 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
 
   // Handles (edit mode).
   if (!proc_.isPlaying()) {
+    // Ball line segment + endpoint handles.
+    {
+      float x0, y0, x1, y1;
+      worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
+      worldToScreen(edit_setup_.line_p1.x, edit_setup_.line_p1.y, x1, y1);
+      g.setColour(juce::Colour(0xaae8a0ff));
+      g.drawLine(x0, y0, x1, y1, 1.5f);
+      g.setColour(juce::Colour(0xffe8a0ff));
+      g.fillEllipse(x0 - 6.0f, y0 - 6.0f, 12.0f, 12.0f);
+      g.fillEllipse(x1 - 6.0f, y1 - 6.0f, 12.0f, 12.0f);
+    }
+
     g.setColour(juce::Colour(0xffffc14a));
     for (const auto& seg : edit_setup_.curve.segments) {
       for (int c = 0; c < 3; ++c) {
@@ -244,7 +284,10 @@ void BounceAudioProcessorEditor::resized() {
   reset_btn_.setBounds(top.removeFromLeft(72));
   top.removeFromLeft(16);
   gravity_label_.setBounds(top.removeFromLeft(58));
-  gravity_slider_.setBounds(top.removeFromLeft(220));
+  gravity_slider_.setBounds(top.removeFromLeft(200));
+  top.removeFromLeft(12);
+  balls_label_.setBounds(top.removeFromLeft(42));
+  balls_slider_.setBounds(top.removeFromLeft(200));
 
   auto bottom = getLocalBounds().removeFromBottom(26).reduced(8, 2);
   status_label_.setBounds(bottom);
@@ -268,9 +311,10 @@ void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
   snapped_last_drag_ = std::abs(wx - wx_before) > 0.0;
   if (snapped_last_drag_) {
     // L-21 / demo log: before→after X when center clip engages (X only; Y free).
-    DBG("C-004-T2 snap: before_x=" << wx_before << " after_x=" << wx
+    DBG("C-004-T3 snap: before_x=" << wx_before << " after_x=" << wx
                                    << " x_center=" << curveCenterX()
-                                   << " thr_world=" << snapThresholdWorldX());
+                                   << " thr_world=" << snapThresholdWorldX()
+                                   << (drag_.is_line_end ? " (line_end)" : " (bezier)"));
   }
   applyDrag(drag_, wx, wy);
   repaint();
@@ -294,8 +338,9 @@ void BounceAudioProcessorEditor::timerCallback() {
 
   status_label_.setText(
       "t=" + juce::String(proc_.playTime(), 3) + "s  collisions=" +
-          juce::String(proc_.collisionCount()) +
-          (proc_.isPlaying() ? "  [PLAY live]" : "  [EDIT]"),
+          juce::String(proc_.collisionCount()) + "  N=" +
+          juce::String(edit_setup_.line_count) +
+          (proc_.isPlaying() ? "  [PLAY live]" : "  [EDIT line]"),
       juce::dontSendNotification);
   repaint();
 }
@@ -308,6 +353,9 @@ void BounceAudioProcessorEditor::sliderValueChanged(juce::Slider* s) {
     }
     proc_.setGravity(edit_setup_.gravity);
     proc_.setSetup(edit_setup_);
+  } else if (s == &balls_slider_) {
+    applyLineCount(static_cast<int>(std::lround(balls_slider_.getValue())));
+    repaint();
   }
 }
 
@@ -323,6 +371,8 @@ void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {
     proc_.resetPlay();
     playing_local_ = false;
     edit_setup_ = proc_.getSetup();
+    balls_slider_.setValue(edit_setup_.line_count, juce::dontSendNotification);
+    gravity_slider_.setValue(edit_setup_.gravity, juce::dontSendNotification);
   }
   repaint();
 }
