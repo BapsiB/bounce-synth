@@ -91,8 +91,7 @@ LiveSetup make_default_live_setup();
 void sync_shared_controls(LiveSetup& setup);
 void recompute_domain(LiveSetup& setup);
 // Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
-// Defaults: vx=1.25, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1
-// (T1 editor velocity default; vx=0 does not produce live VCA contacts).
+// Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
 void regenerate_line_balls(LiveSetup& setup);
 std::string setup_to_json(const LiveSetup& setup);
 bool write_setup_json(const LiveSetup& setup, const std::string& path, std::string& error);

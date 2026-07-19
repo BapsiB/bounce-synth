@@ -49,6 +49,108 @@ std::string fmt_num(double v) {
   return buf;
 }
 
+// Locate curve sample at world x (segment + s + y). Needed for vertical drops:
+// frozen step_ball_next_collision_bezier early-outs when vx==0.
+bool locate_bezier_at_x(const bounce::core::curve::CompiledPiecewiseBezier& curve, double x,
+                        int& segment_index, double& s_out, double& y_out) {
+  constexpr double kEps = 1e-9;
+  for (std::size_t si = 0; si < curve.segments.size(); ++si) {
+    const auto& segment = curve.segments[si];
+    double xmin = segment.control[0].x;
+    double xmax = segment.control[0].x;
+    for (const auto& p : segment.control) {
+      xmin = std::min(xmin, p.x);
+      xmax = std::max(xmax, p.x);
+    }
+    if (x < xmin - kEps || x > xmax + kEps) {
+      continue;
+    }
+    double slo = 0.0;
+    double shi = 1.0;
+    for (int i = 0; i < 64; ++i) {
+      const double sm = 0.5 * (slo + shi);
+      const double xm = bounce::core::curve::eval(segment, sm).x;
+      if (xm < x) {
+        slo = sm;
+      } else {
+        shi = sm;
+      }
+    }
+    const double s = 0.5 * (slo + shi);
+    const auto p = bounce::core::curve::eval(segment, s);
+    segment_index = static_cast<int>(si);
+    s_out = s;
+    y_out = p.y;
+    return true;
+  }
+  return false;
+}
+
+// Closed-form vertical drop (vx==0) onto the curve under gravity. The frozen Bézier
+// VCA returns found=false for vx==0; without this path live Play marks balls settled
+// immediately and they vanish at (0,0).
+bounce::core::engine::BallCollisionStep step_vertical_drop_bezier(
+    const bounce::core::curve::CompiledPiecewiseBezier& curve,
+    const bounce::core::engine::BallisticInit& init) {
+  bounce::core::engine::BallCollisionStep out{};
+  if (init.vx != 0.0) {
+    return out;
+  }
+  int seg = -1;
+  double s = 0.0;
+  double y_curve = 0.0;
+  if (!locate_bezier_at_x(curve, init.x0, seg, s, y_curve)) {
+    return out;
+  }
+
+  // y0 + vy t - 0.5 g t^2 = y_curve  →  (g/2) t^2 - vy t + (y_curve - y0) = 0
+  const double a = 0.5 * init.g;
+  const double b = -init.vy;
+  const double c = y_curve - init.y0;
+  double t_hit = -1.0;
+  constexpr double kTMin = 1e-9;
+  if (std::abs(a) < 1e-18) {
+    if (std::abs(b) < 1e-18) {
+      return out;
+    }
+    const double t = -c / b;
+    if (t > kTMin) {
+      t_hit = t;
+    }
+  } else {
+    const double disc = b * b - 4.0 * a * c;
+    if (disc < 0.0) {
+      return out;
+    }
+    const double root = std::sqrt(disc);
+    const double t1 = (-b - root) / (2.0 * a);
+    const double t2 = (-b + root) / (2.0 * a);
+    for (double t : {t1, t2}) {
+      if (t > kTMin && (t_hit < 0.0 || t < t_hit)) {
+        t_hit = t;
+      }
+    }
+  }
+  if (t_hit < 0.0) {
+    return out;
+  }
+
+  const double vy_contact = init.vy - init.g * t_hit;
+  const auto& segment = curve.segments[static_cast<std::size_t>(seg)];
+  const auto n = bounce::core::curve::normal(segment, s);
+  const double impact = std::abs(init.vx * n.nx + vy_contact * n.ny);
+  out.found = true;
+  out.accepted = bounce::core::engine::impact_at_or_above_graze(impact);
+  out.t = t_hit;
+  out.x = init.x0;
+  out.y = y_curve;
+  out.impact_speed = impact;
+  out.segment_index = seg;
+  out.segment_s = s;
+  out.root_path = bounce::core::engine::CollisionRootPath::BezierTimeFallback;
+  return out;
+}
+
 } // namespace
 
 LiveSetup make_default_live_setup() {
@@ -97,8 +199,7 @@ void regenerate_line_balls(LiveSetup& setup) {
     ball.ball_id = i;
     ball.init.x0 = (1.0 - t) * setup.line_p0.x + t * setup.line_p1.x;
     ball.init.y0 = (1.0 - t) * setup.line_p0.y + t * setup.line_p1.y;
-    // Reuse T1 editor defaults: vx=1.25 (vx=0 vertical fall finds no VCA hit in live path).
-    ball.init.vx = 1.25;
+    ball.init.vx = 0.0;
     ball.init.vy = 0.0;
     ball.init.g = setup.gravity;
     ball.restitution = 1.0;
@@ -259,11 +360,20 @@ int LivePlayback::advance_to(double t_abs) {
       if (ball.settled) {
         continue;
       }
-      const double x_bound = ball.init.vx > 0.0 ? setup_.domain_max : setup_.domain_min;
-      // Live: one frozen VCA next-collision query per active ball (no simulate_* bulk).
-      const auto step = bounce::core::engine::step_ball_next_collision_bezier(
-          setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment, ball.depart_s);
+      bounce::core::engine::BallCollisionStep step{};
+      if (ball.init.vx == 0.0) {
+        // Frozen VCA early-outs on vx==0; use closed-form vertical drop instead.
+        step = step_vertical_drop_bezier(setup_.curve, ball.init);
+      } else {
+        const double x_bound = ball.init.vx > 0.0 ? setup_.domain_max : setup_.domain_min;
+        step = bounce::core::engine::step_ball_next_collision_bezier(
+            setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment, ball.depart_s);
+      }
       if (!step.found) {
+        // Do not teleport to (0,0): park at current ballistic pose.
+        auto& rt = balls_[static_cast<std::size_t>(i)];
+        const auto p = bounce::core::engine::position_at_time(ball.init, 0.0);
+        rt.settle_pos = {p.x, p.y};
         ball.settled = true;
         continue;
       }
