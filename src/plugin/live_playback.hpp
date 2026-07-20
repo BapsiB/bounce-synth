@@ -47,6 +47,23 @@ struct LiveBallPose {
   bool settled = false;
 };
 
+// Snapshot for diagnosis (bug001 / DIAG-STUCK-REBOUND). Not a product API.
+struct LiveBallDebug {
+  int ball_id = 0;
+  bounce::core::engine::BallisticInit init{};
+  double restitution = 1.0;
+  double abs_time = 0.0;
+  double x_min = 0.0;
+  bool settled = false;
+  // True once VCA/vertical step returns !found: keep ballistic flight, no more contacts.
+  bool flight_only = false;
+  bounce::core::curve::Vec2 settle_pos{};
+  int depart_segment = -1;
+  double depart_s = 0.0;
+  // Why the live path marked settled / flight_only (empty if still seeking contacts).
+  std::string settle_reason{};
+};
+
 // Owns mutable ActiveBall-equivalent state; advances by discovering the next
 // accepted collision only when wall/audio time reaches it.
 class LivePlayback {
@@ -58,6 +75,7 @@ public:
   // step_ball_next_collision_bezier (max one accepted event of work per loop).
   int advance_to(double t_abs);
   LiveBallPose pose(int ball_index, double t_abs) const;
+  LiveBallDebug debug_ball(int ball_index) const;
   int ball_count() const { return ball_count_; }
   int event_count() const { return event_count_; }
   double sim_time() const { return sim_time_; }
@@ -66,11 +84,18 @@ public:
     return event_count_ > 0 ? &last_event_ : nullptr;
   }
   bool peek_next_event_time(double& t_out) const;
+  // Diagnosis: accepted collisions since last clear_diag_events() (ordered).
+  void clear_diag_events() { diag_events_.clear(); }
+  const std::vector<bounce::core::events::CollisionEvent>& diag_events() const {
+    return diag_events_;
+  }
 
 private:
   struct BallRuntime {
     bounce::core::engine::ActiveBall active{};
     bounce::core::curve::Vec2 settle_pos{};
+    std::string settle_reason{};
+    bool flight_only = false;
   };
 
   LiveSetup setup_{};
@@ -80,6 +105,7 @@ private:
   int event_count_ = 0;
   bool ready_ = false;
   bounce::core::events::CollisionEvent last_event_{};
+  std::vector<bounce::core::events::CollisionEvent> diag_events_{};
   // Cached earliest pending contact beyond last advance horizon (UI hint only).
   bool next_valid_ = false;
   int next_ball_index_ = -1;
@@ -95,6 +121,8 @@ void recompute_domain(LiveSetup& setup);
 void regenerate_line_balls(LiveSetup& setup);
 std::string setup_to_json(const LiveSetup& setup);
 bool write_setup_json(const LiveSetup& setup, const std::string& path, std::string& error);
+// Minimal bounce-plugin-setup-v1 loader (fixture/smoke). Returns false + error on parse fail.
+bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& error);
 
 // Center-X align clip helpers (C-004-T2). Domain = Bézier control extents.
 inline double curve_center_x(const LiveSetup& setup) {

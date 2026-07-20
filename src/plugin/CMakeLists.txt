@@ -82,3 +82,12 @@ add_executable(bounce-plugin-smoke
 target_include_directories(bounce-plugin-smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bounce-plugin-smoke PRIVATE bounce-core)
 bounce_apply_fp_determinism(bounce-plugin-smoke)
+
+# DIAG-STUCK-REBOUND: load bug001 fixture and dump per-ball timelines.
+add_executable(bounce-plugin-bug001-diag
+  bug001_diag_main.cpp
+  live_playback.cpp
+)
+target_include_directories(bounce-plugin-bug001-diag PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(bounce-plugin-bug001-diag PRIVATE bounce-core)
+bounce_apply_fp_determinism(bounce-plugin-bug001-diag)

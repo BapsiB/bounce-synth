@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <string>
 
 namespace bounce::plugin {
 namespace {
@@ -298,6 +300,379 @@ bool write_setup_json(const LiveSetup& setup, const std::string& path, std::stri
   return true;
 }
 
+namespace {
+
+// Tiny helpers for bounce-plugin-setup-v1 (no third-party JSON).
+bool skip_ws(const std::string& s, std::size_t& i) {
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) {
+    ++i;
+  }
+  return i < s.size();
+}
+
+bool match_lit(const std::string& s, std::size_t& i, const char* lit) {
+  if (!skip_ws(s, i)) {
+    return false;
+  }
+  const std::size_t n = std::char_traits<char>::length(lit);
+  if (i + n > s.size() || s.compare(i, n, lit) != 0) {
+    return false;
+  }
+  i += n;
+  return true;
+}
+
+bool parse_string(const std::string& s, std::size_t& i, std::string& out) {
+  if (!skip_ws(s, i) || s[i] != '"') {
+    return false;
+  }
+  ++i;
+  out.clear();
+  while (i < s.size() && s[i] != '"') {
+    out.push_back(s[i++]);
+  }
+  if (i >= s.size()) {
+    return false;
+  }
+  ++i;
+  return true;
+}
+
+bool parse_number(const std::string& s, std::size_t& i, double& out) {
+  if (!skip_ws(s, i)) {
+    return false;
+  }
+  char* end = nullptr;
+  out = std::strtod(s.c_str() + i, &end);
+  if (end == s.c_str() + i) {
+    return false;
+  }
+  i = static_cast<std::size_t>(end - s.c_str());
+  return true;
+}
+
+bool parse_int(const std::string& s, std::size_t& i, int& out) {
+  double v = 0.0;
+  if (!parse_number(s, i, v)) {
+    return false;
+  }
+  out = static_cast<int>(v);
+  return true;
+}
+
+bool parse_vec2(const std::string& s, std::size_t& i, bounce::core::curve::Vec2& out) {
+  if (!match_lit(s, i, "[")) {
+    return false;
+  }
+  if (!parse_number(s, i, out.x)) {
+    return false;
+  }
+  if (!match_lit(s, i, ",")) {
+    return false;
+  }
+  if (!parse_number(s, i, out.y)) {
+    return false;
+  }
+  return match_lit(s, i, "]");
+}
+
+} // namespace
+
+bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& error) {
+  std::ifstream f(path);
+  if (!f) {
+    error = "failed to open " + path;
+    return false;
+  }
+  std::ostringstream ss;
+  ss << f.rdbuf();
+  const std::string text = ss.str();
+  std::size_t i = 0;
+  LiveSetup out{};
+  if (!match_lit(text, i, "{")) {
+    error = "expected object";
+    return false;
+  }
+  bool first = true;
+  while (skip_ws(text, i) && text[i] != '}') {
+    if (!first) {
+      if (!match_lit(text, i, ",")) {
+        error = "expected comma between fields";
+        return false;
+      }
+    }
+    first = false;
+    std::string key;
+    if (!parse_string(text, i, key) || !match_lit(text, i, ":")) {
+      error = "bad field key";
+      return false;
+    }
+    if (key == "schema") {
+      std::string schema;
+      if (!parse_string(text, i, schema)) {
+        error = "bad schema";
+        return false;
+      }
+      if (schema != "bounce-plugin-setup-v1") {
+        error = "unsupported schema: " + schema;
+        return false;
+      }
+    } else if (key == "gravity") {
+      if (!parse_number(text, i, out.gravity)) {
+        error = "bad gravity";
+        return false;
+      }
+    } else if (key == "domain_min") {
+      if (!parse_number(text, i, out.domain_min)) {
+        error = "bad domain_min";
+        return false;
+      }
+    } else if (key == "domain_max") {
+      if (!parse_number(text, i, out.domain_max)) {
+        error = "bad domain_max";
+        return false;
+      }
+    } else if (key == "line") {
+      if (!match_lit(text, i, "{")) {
+        error = "bad line object";
+        return false;
+      }
+      bool lf = true;
+      while (skip_ws(text, i) && text[i] != '}') {
+        if (!lf && !match_lit(text, i, ",")) {
+          error = "bad line comma";
+          return false;
+        }
+        lf = false;
+        std::string lk;
+        if (!parse_string(text, i, lk) || !match_lit(text, i, ":")) {
+          error = "bad line key";
+          return false;
+        }
+        if (lk == "count") {
+          if (!parse_int(text, i, out.line_count)) {
+            error = "bad line.count";
+            return false;
+          }
+        } else if (lk == "p0") {
+          if (!parse_vec2(text, i, out.line_p0)) {
+            error = "bad line.p0";
+            return false;
+          }
+        } else if (lk == "p1") {
+          if (!parse_vec2(text, i, out.line_p1)) {
+            error = "bad line.p1";
+            return false;
+          }
+        } else {
+          error = "unknown line key: " + lk;
+          return false;
+        }
+      }
+      if (!match_lit(text, i, "}")) {
+        error = "unterminated line";
+        return false;
+      }
+    } else if (key == "curve") {
+      if (!match_lit(text, i, "{")) {
+        error = "bad curve object";
+        return false;
+      }
+      bool cf = true;
+      while (skip_ws(text, i) && text[i] != '}') {
+        if (!cf && !match_lit(text, i, ",")) {
+          error = "bad curve comma";
+          return false;
+        }
+        cf = false;
+        std::string ck;
+        if (!parse_string(text, i, ck) || !match_lit(text, i, ":")) {
+          error = "bad curve key";
+          return false;
+        }
+        if (ck == "family") {
+          std::string fam;
+          if (!parse_string(text, i, fam) || fam != "piecewise-bezier") {
+            error = "unsupported curve family";
+            return false;
+          }
+        } else if (ck == "segments") {
+          if (!match_lit(text, i, "[")) {
+            error = "bad segments";
+            return false;
+          }
+          bool sf = true;
+          while (skip_ws(text, i) && text[i] != ']') {
+            if (!sf && !match_lit(text, i, ",")) {
+              error = "bad segment comma";
+              return false;
+            }
+            sf = false;
+            if (!match_lit(text, i, "{")) {
+              error = "bad segment object";
+              return false;
+            }
+            bounce::core::curve::CompiledBezierSegment seg{};
+            seg.kind = bounce::core::curve::BezierKind::Quadratic;
+            bool sef = true;
+            while (skip_ws(text, i) && text[i] != '}') {
+              if (!sef && !match_lit(text, i, ",")) {
+                error = "bad segment field comma";
+                return false;
+              }
+              sef = false;
+              std::string sk;
+              if (!parse_string(text, i, sk) || !match_lit(text, i, ":")) {
+                error = "bad segment key";
+                return false;
+              }
+              if (sk == "kind") {
+                std::string kind;
+                if (!parse_string(text, i, kind) || kind != "quadratic") {
+                  error = "only quadratic segments supported";
+                  return false;
+                }
+              } else if (sk == "controls") {
+                if (!match_lit(text, i, "[")) {
+                  error = "bad controls";
+                  return false;
+                }
+                for (int c = 0; c < 3; ++c) {
+                  if (c && !match_lit(text, i, ",")) {
+                    error = "bad control comma";
+                    return false;
+                  }
+                  if (!parse_vec2(text, i, seg.control[static_cast<std::size_t>(c)])) {
+                    error = "bad control point";
+                    return false;
+                  }
+                }
+                if (!match_lit(text, i, "]")) {
+                  error = "unterminated controls";
+                  return false;
+                }
+              } else {
+                error = "unknown segment key: " + sk;
+                return false;
+              }
+            }
+            if (!match_lit(text, i, "}")) {
+              error = "unterminated segment";
+              return false;
+            }
+            out.curve.segments.push_back(seg);
+          }
+          if (!match_lit(text, i, "]")) {
+            error = "unterminated segments";
+            return false;
+          }
+        } else {
+          error = "unknown curve key: " + ck;
+          return false;
+        }
+      }
+      if (!match_lit(text, i, "}")) {
+        error = "unterminated curve";
+        return false;
+      }
+    } else if (key == "balls") {
+      if (!match_lit(text, i, "[")) {
+        error = "bad balls array";
+        return false;
+      }
+      bool bf = true;
+      while (skip_ws(text, i) && text[i] != ']') {
+        if (!bf && !match_lit(text, i, ",")) {
+          error = "bad ball comma";
+          return false;
+        }
+        bf = false;
+        if (!match_lit(text, i, "{")) {
+          error = "bad ball object";
+          return false;
+        }
+        LiveBallSpec ball{};
+        bool bef = true;
+        while (skip_ws(text, i) && text[i] != '}') {
+          if (!bef && !match_lit(text, i, ",")) {
+            error = "bad ball field comma";
+            return false;
+          }
+          bef = false;
+          std::string bk;
+          if (!parse_string(text, i, bk) || !match_lit(text, i, ":")) {
+            error = "bad ball key";
+            return false;
+          }
+          if (bk == "ball_id") {
+            if (!parse_int(text, i, ball.ball_id)) {
+              error = "bad ball_id";
+              return false;
+            }
+          } else if (bk == "x") {
+            if (!parse_number(text, i, ball.init.x0)) {
+              error = "bad ball.x";
+              return false;
+            }
+          } else if (bk == "y") {
+            if (!parse_number(text, i, ball.init.y0)) {
+              error = "bad ball.y";
+              return false;
+            }
+          } else if (bk == "vx") {
+            if (!parse_number(text, i, ball.init.vx)) {
+              error = "bad ball.vx";
+              return false;
+            }
+          } else if (bk == "vy") {
+            if (!parse_number(text, i, ball.init.vy)) {
+              error = "bad ball.vy";
+              return false;
+            }
+          } else if (bk == "restitution") {
+            if (!parse_number(text, i, ball.restitution)) {
+              error = "bad restitution";
+              return false;
+            }
+          } else {
+            error = "unknown ball key: " + bk;
+            return false;
+          }
+        }
+        if (!match_lit(text, i, "}")) {
+          error = "unterminated ball";
+          return false;
+        }
+        ball.init.g = out.gravity;
+        out.balls.push_back(ball);
+      }
+      if (!match_lit(text, i, "]")) {
+        error = "unterminated balls";
+        return false;
+      }
+    } else {
+      error = "unknown top-level key: " + key;
+      return false;
+    }
+  }
+  if (!match_lit(text, i, "}")) {
+    error = "unterminated root";
+    return false;
+  }
+  if (out.curve.segments.empty() || out.balls.empty()) {
+    error = "setup missing curve segments or balls";
+    return false;
+  }
+  if (out.line_count <= 0) {
+    out.line_count = static_cast<int>(out.balls.size());
+  }
+  for (auto& b : out.balls) {
+    b.init.g = out.gravity;
+  }
+  setup = std::move(out);
+  return true;
+}
+
 void LivePlayback::reset(const LiveSetup& setup) {
   setup_ = setup;
   sync_shared_controls(setup_);
@@ -320,12 +695,15 @@ void LivePlayback::reset(const LiveSetup& setup) {
     rt.active.depart_segment = -1;
     rt.active.depart_s = 0.0;
     rt.settle_pos = {};
+    rt.settle_reason.clear();
+    rt.flight_only = false;
   }
   sim_time_ = 0.0;
   event_count_ = 0;
   ready_ = ball_count_ > 0 && !setup_.curve.segments.empty();
   next_valid_ = false;
   last_event_ = {};
+  diag_events_.clear();
 }
 
 void LivePlayback::seek(double t_abs) {
@@ -356,8 +734,9 @@ int LivePlayback::advance_to(double t_abs) {
     bool have_candidate = false;
 
     for (int i = 0; i < ball_count_; ++i) {
-      auto& ball = balls_[static_cast<std::size_t>(i)].active;
-      if (ball.settled) {
+      auto& rt = balls_[static_cast<std::size_t>(i)];
+      auto& ball = rt.active;
+      if (ball.settled || rt.flight_only) {
         continue;
       }
       bounce::core::engine::BallCollisionStep step{};
@@ -370,11 +749,16 @@ int LivePlayback::advance_to(double t_abs) {
             setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment, ball.depart_s);
       }
       if (!step.found) {
-        // Do not teleport to (0,0): park at current ballistic pose.
-        auto& rt = balls_[static_cast<std::size_t>(i)];
-        const auto p = bounce::core::engine::position_at_time(ball.init, 0.0);
-        rt.settle_pos = {p.x, p.y};
-        ball.settled = true;
+        // No further contact inside the curve domain (often: elastic exit). Do NOT park at
+        // the last contact — that freezes the ball on the curve (bug001 "stick"). Keep
+        // ballistic flight via pose(); skip future collision queries.
+        char reason[192];
+        std::snprintf(reason, sizeof(reason),
+                      "flight_only_no_contact vx=%.17g vy=%.17g x0=%.17g y0=%.17g path=%s",
+                      ball.init.vx, ball.init.vy, ball.init.x0, ball.init.y0,
+                      ball.init.vx == 0.0 ? "vertical_drop" : "vca_bezier");
+        rt.settle_reason = reason;
+        rt.flight_only = true;
         continue;
       }
       const double t_cand = ball.abs_time + step.t;
@@ -434,6 +818,10 @@ int LivePlayback::advance_to(double t_abs) {
                                                         reflected.normal_speed_out)) {
       ball.settled = true;
       rt.settle_pos = {chosen_step.x, chosen_step.y};
+      char reason[128];
+      std::snprintf(reason, sizeof(reason), "physical_settle e=%.17g n_out=%.17g",
+                    ball.restitution, reflected.normal_speed_out);
+      rt.settle_reason = reason;
     } else {
       ball.init.x0 = chosen_step.x;
       ball.init.y0 = chosen_step.y;
@@ -446,6 +834,7 @@ int LivePlayback::advance_to(double t_abs) {
     }
 
     last_event_ = event;
+    diag_events_.push_back(event);
     ++event_count_;
     ++applied;
     next_valid_ = false;
@@ -477,6 +866,26 @@ LiveBallPose LivePlayback::pose(int ball_index, double t_abs) const {
   const double dt = t_abs - rt.active.abs_time;
   const auto p = bounce::core::engine::position_at_time(rt.active.init, dt);
   out.pos = {p.x, p.y};
+  return out;
+}
+
+LiveBallDebug LivePlayback::debug_ball(int ball_index) const {
+  LiveBallDebug out{};
+  if (ball_index < 0 || ball_index >= ball_count_) {
+    return out;
+  }
+  const auto& rt = balls_[static_cast<std::size_t>(ball_index)];
+  out.ball_id = rt.active.ball_id;
+  out.init = rt.active.init;
+  out.restitution = rt.active.restitution;
+  out.abs_time = rt.active.abs_time;
+  out.x_min = rt.active.x_min;
+  out.settled = rt.active.settled;
+  out.flight_only = rt.flight_only;
+  out.settle_pos = rt.settle_pos;
+  out.depart_segment = rt.active.depart_segment;
+  out.depart_s = rt.active.depart_s;
+  out.settle_reason = rt.settle_reason;
   return out;
 }
 
