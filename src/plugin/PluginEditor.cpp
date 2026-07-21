@@ -88,13 +88,18 @@ void BounceAudioProcessorEditor::screenToWorld(float sx, float sy, double& wx, d
 }
 
 double BounceAudioProcessorEditor::curveCenterX() const {
-  // Domain is extents of Bézier control points (recompute_domain); center = midpoint.
+  // Decision 26 / C-004-T4: fixed world x=0 (not domain midpoint).
   return curve_center_x(edit_setup_);
 }
 
 double BounceAudioProcessorEditor::snapThresholdWorldX() const {
   const auto r = canvasBounds().toFloat();
   return snap_threshold_world_x(vp_.x_min, vp_.x_max, r.getWidth(), kCenterSnapPx);
+}
+
+double BounceAudioProcessorEditor::snapThresholdWorldY() const {
+  const auto r = canvasBounds().toFloat();
+  return snap_threshold_world_y(vp_.y_min, vp_.y_max, r.getHeight(), kCenterSnapPx);
 }
 
 double BounceAudioProcessorEditor::maybeSnapX(double wx) const {
@@ -194,7 +199,7 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
   g.setColour(juce::Colour(0xff2a3140));
   g.drawRect(canvas, 1);
 
-  // Center-X align guide (thin vertical clip at domain midpoint).
+  // Center-X align guide (thin vertical clip at fixed world x=0).
   {
     const double xc = curveCenterX();
     float sx = 0.0f, sy_unused = 0.0f;
@@ -202,6 +207,23 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
     g.setColour(juce::Colour(0x66a8b4c8));
     g.drawLine(sx, static_cast<float>(canvas.getY()), sx,
                static_cast<float>(canvas.getBottom()), 1.0f);
+  }
+
+  // Optional peer-snap feedback guides (C-004-T4).
+  if (peer_snap_active_) {
+    g.setColour(juce::Colour(0x4488ffaa));
+    if (peer_snap_show_y_) {
+      float sx0 = 0.0f, sy = 0.0f, sx1 = 0.0f, sy_unused = 0.0f;
+      worldToScreen(vp_.x_min, peer_snap_guide_y_, sx0, sy);
+      worldToScreen(vp_.x_max, peer_snap_guide_y_, sx1, sy_unused);
+      g.drawLine(sx0, sy, sx1, sy, 1.0f);
+    }
+    if (peer_snap_show_x_) {
+      float sx = 0.0f, sy0 = 0.0f, sy1 = 0.0f, sx_unused = 0.0f;
+      worldToScreen(peer_snap_guide_x_, vp_.y_min, sx, sy0);
+      worldToScreen(peer_snap_guide_x_, vp_.y_max, sx_unused, sy1);
+      g.drawLine(sx, sy0, sx, sy1, 1.0f);
+    }
   }
 
   // Curve polyline sample.
@@ -307,20 +329,55 @@ void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
   double wx = 0.0, wy = 0.0;
   screenToWorld(static_cast<float>(e.x), static_cast<float>(e.y), wx, wy);
   const double wx_before = wx;
-  wx = maybeSnapX(wx);
-  snapped_last_drag_ = std::abs(wx - wx_before) > 0.0;
-  if (snapped_last_drag_) {
-    // L-21 / demo log: before→after X when center clip engages (X only; Y free).
-    DBG("C-004-T3 snap: before_x=" << wx_before << " after_x=" << wx
-                                   << " x_center=" << curveCenterX()
-                                   << " thr_world=" << snapThresholdWorldX()
-                                   << (drag_.is_line_end ? " (line_end)" : " (bezier)"));
+  const double wy_before = wy;
+  peer_snap_active_ = false;
+  peer_snap_show_y_ = false;
+  peer_snap_show_x_ = false;
+
+  if (drag_.is_line_end) {
+    // Line ends: keep T2/T3 center-X snap, retargeted to x_center=0.
+    wx = maybeSnapX(wx);
+    snapped_last_drag_ = std::abs(wx - wx_before) > 0.0;
+    if (snapped_last_drag_) {
+      DBG("C-004-T4 snap: before_x=" << wx_before << " after_x=" << wx
+                                     << " x_center=" << curveCenterX()
+                                     << " thr_world=" << snapThresholdWorldX()
+                                     << " (line_end)");
+    }
+  } else {
+    // Bézier control: peer same-Y / same-X / mirror −X / center-X (6 px).
+    const auto peers = collect_bezier_peers(edit_setup_, drag_.segment, drag_.control);
+    const auto snap =
+        apply_curve_peer_snaps(wx, wy, peers, snapThresholdWorldX(), snapThresholdWorldY());
+    wx = snap.x;
+    wy = snap.y;
+    snapped_last_drag_ = (std::abs(wx - wx_before) > 0.0) || (std::abs(wy - wy_before) > 0.0);
+    peer_snap_active_ = snap.snapped_x || snap.snapped_y;
+    peer_snap_show_y_ = snap.snapped_y;
+    peer_snap_show_x_ = snap.snapped_x && !snap.snapped_center; // center already has main guide
+    peer_snap_guide_y_ = snap.guide_y;
+    peer_snap_guide_x_ = snap.guide_x;
+    if (snapped_last_drag_) {
+      DBG("C-004-T4 peer: before=(" << wx_before << "," << wy_before << ") after=(" << wx << ","
+                                    << wy << ") x_center=" << curveCenterX()
+                                    << " thr_x=" << snapThresholdWorldX()
+                                    << " thr_y=" << snapThresholdWorldY()
+                                    << (snap.snapped_same_x ? " same_x" : "")
+                                    << (snap.snapped_mirror ? " mirror" : "")
+                                    << (snap.snapped_center ? " center" : "")
+                                    << (snap.snapped_y ? " same_y" : ""));
+    }
   }
   applyDrag(drag_, wx, wy);
   repaint();
 }
 
-void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) { drag_ = {}; }
+void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
+  drag_ = {};
+  peer_snap_active_ = false;
+  peer_snap_show_y_ = false;
+  peer_snap_show_x_ = false;
+}
 
 void BounceAudioProcessorEditor::timerCallback() {
   if (proc_.isPlaying()) {

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bounce::plugin {
@@ -32,13 +33,13 @@ struct LiveBallSpec {
 
 struct LiveSetup {
   bounce::core::curve::CompiledPiecewiseBezier curve{};
-  double domain_min = 0.0;
-  double domain_max = 12.0;
+  double domain_min = -6.0;
+  double domain_max = 6.0;
   double gravity = 11.0;
   std::vector<LiveBallSpec> balls{};
   // Ball line editor (C-004-T3): balls regenerate evenly on segment P0→P1.
-  bounce::core::curve::Vec2 line_p0{1.0, 7.0};
-  bounce::core::curve::Vec2 line_p1{11.0, 7.0};
+  bounce::core::curve::Vec2 line_p0{-5.0, 7.0};
+  bounce::core::curve::Vec2 line_p1{5.0, 7.0};
   int line_count = 1;
 };
 
@@ -124,10 +125,12 @@ bool write_setup_json(const LiveSetup& setup, const std::string& path, std::stri
 // Minimal bounce-plugin-setup-v1 loader (fixture/smoke). Returns false + error on parse fail.
 bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& error);
 
-// Center-X align clip helpers (C-004-T2). Domain = Bézier control extents.
-inline double curve_center_x(const LiveSetup& setup) {
-  return 0.5 * (setup.domain_min + setup.domain_max);
-}
+// Fixed world-center X for vertical guide + mirror/center snaps (decision 26 / C-004-T4).
+// Independent of domain extents from recompute_domain.
+constexpr double kFixedCenterX = 0.0;
+
+inline double curve_center_x(const LiveSetup& /*setup*/) { return kFixedCenterX; }
+inline double guide_x() { return kFixedCenterX; }
 
 // Convert snap threshold from screen pixels to world X via current view width.
 inline double snap_threshold_world_x(double view_x_min, double view_x_max, float canvas_width_px,
@@ -136,8 +139,120 @@ inline double snap_threshold_world_x(double view_x_min, double view_x_max, float
   return static_cast<double>(snap_px) * (view_x_max - view_x_min) / static_cast<double>(w);
 }
 
+inline double snap_threshold_world_y(double view_y_min, double view_y_max, float canvas_height_px,
+                                     float snap_px = 6.0f) {
+  const float h = canvas_height_px > 1.0f ? canvas_height_px : 1.0f;
+  return static_cast<double>(snap_px) * (view_y_max - view_y_min) / static_cast<double>(h);
+}
+
 inline double maybe_snap_x(double wx, double x_center, double thr_world) {
   return std::abs(wx - x_center) <= thr_world ? x_center : wx;
+}
+
+// Unique Bézier control positions excluding the dragged handle and its C0 junction twin
+// (segment i control 2 ≡ segment i+1 control 0).
+inline std::vector<bounce::core::curve::Vec2> collect_bezier_peers(const LiveSetup& setup,
+                                                                  int drag_seg, int drag_ctrl) {
+  std::vector<bounce::core::curve::Vec2> peers;
+  const auto& segs = setup.curve.segments;
+  const int nseg = static_cast<int>(segs.size());
+
+  auto canonical = [](int si, int c) -> std::pair<int, int> {
+    if (c == 0 && si > 0) {
+      return {si - 1, 2};
+    }
+    return {si, c};
+  };
+  const auto drag_canon = canonical(drag_seg, drag_ctrl);
+
+  for (int si = 0; si < nseg; ++si) {
+    for (int c = 0; c < 3; ++c) {
+      if (c == 0 && si > 0) {
+        continue; // duplicate junction slot
+      }
+      if (canonical(si, c) == drag_canon) {
+        continue;
+      }
+      peers.push_back(segs[static_cast<std::size_t>(si)].control[static_cast<std::size_t>(c)]);
+    }
+  }
+  return peers;
+}
+
+struct PeerSnapResult {
+  double x = 0.0;
+  double y = 0.0;
+  bool snapped_x = false;
+  bool snapped_y = false;
+  bool snapped_same_x = false;
+  bool snapped_mirror = false;
+  bool snapped_center = false;
+  double guide_y = 0.0; // peer Y when snapped_y
+  double guide_x = 0.0; // snapped X candidate when snapped_x
+};
+
+// Same-Y / same-X / mirror −X / center-X peer snaps (C-004-T4). X and Y independent.
+inline PeerSnapResult apply_curve_peer_snaps(double wx, double wy,
+                                            const std::vector<bounce::core::curve::Vec2>& peers,
+                                            double thr_x, double thr_y) {
+  PeerSnapResult out{};
+  out.x = wx;
+  out.y = wy;
+
+  // Same Y: closest peer within thr_y wins.
+  bool y_found = false;
+  double best_dy = 0.0;
+  double best_y = wy;
+  for (const auto& p : peers) {
+    const double dy = std::abs(wy - p.y);
+    if (dy <= thr_y && (!y_found || dy < best_dy)) {
+      y_found = true;
+      best_dy = dy;
+      best_y = p.y;
+    }
+  }
+  if (y_found) {
+    out.y = best_y;
+    out.snapped_y = true;
+    out.guide_y = best_y;
+  }
+
+  // X candidates: peer.x, −peer.x, and center 0; pick smallest |wx − candidate|.
+  struct Cand {
+    double x;
+    int kind; // 0=same, 1=mirror, 2=center
+  };
+  std::vector<Cand> cands;
+  for (const auto& p : peers) {
+    if (std::abs(wx - p.x) <= thr_x) {
+      cands.push_back(Cand{p.x, 0});
+    }
+    const double mx = -p.x;
+    if (std::abs(wx - mx) <= thr_x) {
+      cands.push_back(Cand{mx, 1});
+    }
+  }
+  if (std::abs(wx - kFixedCenterX) <= thr_x) {
+    cands.push_back(Cand{kFixedCenterX, 2});
+  }
+  if (!cands.empty()) {
+    Cand best = cands.front();
+    double best_dx = std::abs(wx - best.x);
+    for (std::size_t i = 1; i < cands.size(); ++i) {
+      const double dx = std::abs(wx - cands[i].x);
+      if (dx < best_dx) {
+        best_dx = dx;
+        best = cands[i];
+      }
+    }
+    out.x = best.x;
+    out.snapped_x = true;
+    out.guide_x = best.x;
+    out.snapped_same_x = (best.kind == 0);
+    out.snapped_mirror = (best.kind == 1);
+    out.snapped_center = (best.kind == 2);
+  }
+  return out;
 }
 
 } // namespace bounce::plugin

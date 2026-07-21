@@ -157,27 +157,28 @@ bounce::core::engine::BallCollisionStep step_vertical_drop_bezier(
 
 LiveSetup make_default_live_setup() {
   LiveSetup setup{};
-  setup.domain_min = 0.0;
-  setup.domain_max = 12.0;
+  setup.domain_min = -6.0;
+  setup.domain_max = 6.0;
   setup.gravity = 11.0;
 
+  // Symmetric about x=0 (decision 26 / C-004-T4).
   bounce::core::curve::CompiledBezierSegment a{};
   a.kind = bounce::core::curve::BezierKind::Quadratic;
-  a.control[0] = {0.0, 6.0};
-  a.control[1] = {3.0, 0.5};
-  a.control[2] = {6.0, 0.5};
+  a.control[0] = {-6.0, 6.0};
+  a.control[1] = {-3.0, 0.5};
+  a.control[2] = {0.0, 0.5};
 
   bounce::core::curve::CompiledBezierSegment b{};
   b.kind = bounce::core::curve::BezierKind::Quadratic;
-  b.control[0] = {6.0, 0.5};
-  b.control[1] = {9.0, 0.5};
-  b.control[2] = {12.0, 6.0};
+  b.control[0] = {0.0, 0.5};
+  b.control[1] = {3.0, 0.5};
+  b.control[2] = {6.0, 6.0};
 
   setup.curve.segments = {a, b};
 
-  // Default line: horizontal above the curve, spanning most of the domain.
-  setup.line_p0 = {1.0, 7.0};
-  setup.line_p1 = {11.0, 7.0};
+  // Default line: horizontal above the curve, symmetric about x=0.
+  setup.line_p0 = {-5.0, 7.0};
+  setup.line_p1 = {5.0, 7.0};
   setup.line_count = 1;
   regenerate_line_balls(setup);
   return setup;

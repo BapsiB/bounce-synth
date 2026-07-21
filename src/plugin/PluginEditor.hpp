@@ -27,8 +27,8 @@ private:
   void buttonClicked(juce::Button*) override;
 
   struct Viewport {
-    double x_min = -0.5;
-    double x_max = 12.5;
+    double x_min = -6.5;
+    double x_max = 6.5;
     double y_min = -1.0;
     double y_max = 8.0;
   };
@@ -51,9 +51,10 @@ private:
   void applyDrag(HandleId id, double wx, double wy);
   void applyLineCount(int n);
   juce::Rectangle<int> canvasBounds() const;
-  // Center-X align clip (C-004-T2): domain midpoint + pixel snap threshold.
+  // Fixed x=0 center (decision 26) + 6-px snap thresholds.
   double curveCenterX() const;
   double snapThresholdWorldX() const;
+  double snapThresholdWorldY() const;
   double maybeSnapX(double wx) const;
 
   BounceAudioProcessor& proc_;
@@ -64,6 +65,12 @@ private:
   double play_anchor_ms_ = 0.0;
   double play_anchor_t_ = 0.0;
   bool snapped_last_drag_ = false;
+  // Optional light feedback while a curve peer snap is active (C-004-T4).
+  bool peer_snap_active_ = false;
+  bool peer_snap_show_y_ = false;
+  bool peer_snap_show_x_ = false;
+  double peer_snap_guide_y_ = 0.0;
+  double peer_snap_guide_x_ = 0.0;
 
   juce::TextButton play_btn_{"Play"};
   juce::TextButton pause_btn_{"Pause"};

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Headless smoke for C-004: live next-event playback + JSON + line editor (T3).
+// Headless smoke for C-004: live next-event playback + JSON + T4 peer snaps.
 #include "live_playback.hpp"
 
 #include <chrono>
@@ -49,6 +49,22 @@ bool assert_even_spacing(const bounce::plugin::LiveSetup& setup) {
   return true;
 }
 
+void print_default_controls(const bounce::plugin::LiveSetup& setup) {
+  std::cout << "default_controls:\n";
+  for (std::size_t si = 0; si < setup.curve.segments.size(); ++si) {
+    const auto& seg = setup.curve.segments[si];
+    std::cout << "  segment" << si << ":";
+    for (int c = 0; c < 3; ++c) {
+      std::cout << " (" << seg.control[static_cast<std::size_t>(c)].x << ", "
+                << seg.control[static_cast<std::size_t>(c)].y << ")";
+    }
+    std::cout << '\n';
+  }
+  std::cout << "  line: (" << setup.line_p0.x << ", " << setup.line_p0.y << ") -> ("
+            << setup.line_p1.x << ", " << setup.line_p1.y << ")\n";
+  std::cout << "  viewport_x: -6.5 .. 6.5\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -60,39 +76,143 @@ int main(int argc, char** argv) {
     }
   }
 
+  // Fresh default (symmetric about x=0) — do not mutate before control dump.
   auto setup = bounce::plugin::make_default_live_setup();
-  // Scripted curve edit (same idea as studio --demo).
-  setup.curve.segments[0].control[1] = {3.0, 2.0};
+  bounce::plugin::recompute_domain(setup);
+  print_default_controls(setup);
+
+  // --- C-004-T4: fixed center + guide does not drift ---
+  const double x_center = bounce::plugin::curve_center_x(setup);
+  std::cout << "center: x_center=" << x_center << '\n';
+  if (x_center != 0.0) {
+    std::cerr << "center: FAIL expected 0\n";
+    return 10;
+  }
+
+  const double guide_before = bounce::plugin::guide_x();
+  std::cout << "guide: before_domain_change guide_x=" << guide_before << '\n';
+  if (guide_before != 0.0) {
+    std::cerr << "guide: FAIL before expected 0\n";
+    return 11;
+  }
+
+  // Domain-changing control move (leftmost default control drifts left).
+  setup.curve.segments[0].control[0] = {-8.0, 6.0};
+  bounce::plugin::sync_shared_controls(setup);
+  bounce::plugin::recompute_domain(setup);
+  const double guide_after = bounce::plugin::guide_x();
+  std::cout << "guide: after_domain_change guide_x=" << guide_after
+            << " domain=[" << setup.domain_min << "," << setup.domain_max << "]\n";
+  if (guide_after != 0.0) {
+    std::cerr << "guide: FAIL after expected 0 (must not drift with domain)\n";
+    return 12;
+  }
+
+  // Restore default curve for remaining demos.
+  setup = bounce::plugin::make_default_live_setup();
+  bounce::plugin::recompute_domain(setup);
+
+  // Viewport matching editor (C-004-T4).
+  constexpr double kViewXMin = -6.5;
+  constexpr double kViewXMax = 6.5;
+  constexpr double kViewYMin = -1.0;
+  constexpr double kViewYMax = 8.0;
+  constexpr float kCanvasW = 884.0f;
+  constexpr float kCanvasH = 528.0f;
+  constexpr float kSnapPx = 6.0f;
+  const double thr_x =
+      bounce::plugin::snap_threshold_world_x(kViewXMin, kViewXMax, kCanvasW, kSnapPx);
+  const double thr_y =
+      bounce::plugin::snap_threshold_world_y(kViewYMin, kViewYMax, kCanvasH, kSnapPx);
+  std::cout << "snap: thr_x=" << thr_x << " thr_y=" << thr_y << " (6px)\n";
+
+  // Peer set while dragging segment0 control1 (−3, 0.5): peers include (−6,6),(0,0.5),(3,0.5),(6,6)
+  const auto peers = bounce::plugin::collect_bezier_peers(setup, 0, 1);
+  std::cout << "peers: count=" << peers.size() << " (drag seg0 ctrl1)\n";
+
+  // Same-Y: approach peer y=0.5 from slightly above.
+  {
+    const double before_y = 0.5 + 0.5 * thr_y;
+    const double before_x = -3.0;
+    const auto r =
+        bounce::plugin::apply_curve_peer_snaps(before_x, before_y, peers, thr_x, thr_y);
+    std::cout << "peer_y: before_y=" << before_y << " after_y=" << r.y
+              << (r.snapped_y && r.y == 0.5 ? " SNAPPED" : " MISS") << '\n';
+    if (!(r.snapped_y && r.y == 0.5)) {
+      std::cerr << "peer_y: FAIL same-Y snap\n";
+      return 13;
+    }
+  }
+
+  // Same-X: approach peer x=0 from the left.
+  {
+    const double before_x = 0.0 - 0.5 * thr_x;
+    const double before_y = 2.0;
+    const auto r =
+        bounce::plugin::apply_curve_peer_snaps(before_x, before_y, peers, thr_x, thr_y);
+    std::cout << "peer_x: before_x=" << before_x << " after_x=" << r.x
+              << (r.snapped_same_x && r.x == 0.0 ? " SNAPPED" : " MISS") << '\n';
+    if (!(r.snapped_same_x && r.x == 0.0)) {
+      std::cerr << "peer_x: FAIL same-X snap\n";
+      return 14;
+    }
+  }
+
+  // Mirror −X: approach −(peer.x) for peer at x=3 → candidate −3.
+  {
+    const double peer_x = 3.0;
+    const double target = -peer_x;
+    const double before_x = target + 0.5 * thr_x;
+    const double before_y = 2.0;
+    const auto r =
+        bounce::plugin::apply_curve_peer_snaps(before_x, before_y, peers, thr_x, thr_y);
+    std::cout << "mirror_x: before_x=" << before_x << " after_x=" << r.x
+              << (r.snapped_mirror && r.x == target ? " SNAPPED" : " MISS") << '\n';
+    if (!(r.snapped_mirror && r.x == target)) {
+      std::cerr << "mirror_x: FAIL mirror snap expected " << target << " got " << r.x << '\n';
+      return 15;
+    }
+  }
+
+  // Near-miss same-X: outside threshold of peer x=0.
+  {
+    const double before_x = 0.0 + 2.0 * thr_x;
+    const double before_y = 2.0;
+    const auto r =
+        bounce::plugin::apply_curve_peer_snaps(before_x, before_y, peers, thr_x, thr_y);
+    std::cout << "peer_x: before_x=" << before_x << " after_x=" << r.x
+              << (!r.snapped_x ? " NOSNAP" : " UNEXPECTED") << '\n';
+    if (r.snapped_x || r.x != before_x) {
+      std::cerr << "peer_x: FAIL near-miss should NOSNAP\n";
+      return 16;
+    }
+  }
+
+  // Line-end center snap still works at x_center=0.
+  {
+    const double before_near = x_center + 0.5 * thr_x;
+    const double after_near = bounce::plugin::maybe_snap_x(before_near, x_center, thr_x);
+    const double before_far = x_center + 2.0 * thr_x;
+    const double after_far = bounce::plugin::maybe_snap_x(before_far, x_center, thr_x);
+    std::cout << "snap: line_end near before_x=" << before_near << " after_x=" << after_near
+              << (after_near == x_center ? " SNAPPED" : " MISS") << '\n';
+    std::cout << "snap: line_end far  before_x=" << before_far << " after_x=" << after_far
+              << (after_far == before_far ? " NOSNAP" : " UNEXPECTED") << '\n';
+    if (after_near != x_center || after_far != before_far) {
+      std::cerr << "snap: FAIL line_end evidence check\n";
+      return 3;
+    }
+  }
+
+  // Scripted curve edit (same idea as studio --demo), then line demos.
+  setup.curve.segments[0].control[1] = {-3.0, 2.0};
   setup.gravity = 12.0;
   bounce::plugin::sync_shared_controls(setup);
   bounce::plugin::recompute_domain(setup);
 
-  // --- C-004-T2 center-X snap still applies to line endpoints ---
-  const double x_center = bounce::plugin::curve_center_x(setup);
-  constexpr double kViewXMin = -0.5;
-  constexpr double kViewXMax = 12.5;
-  constexpr float kCanvasW = 884.0f;
-  constexpr float kSnapPx = 6.0f;
-  const double thr =
-      bounce::plugin::snap_threshold_world_x(kViewXMin, kViewXMax, kCanvasW, kSnapPx);
-  const double before_near = x_center + 0.5 * thr;
-  const double after_near = bounce::plugin::maybe_snap_x(before_near, x_center, thr);
-  const double before_far = x_center + 2.0 * thr;
-  const double after_far = bounce::plugin::maybe_snap_x(before_far, x_center, thr);
-  std::cout << "snap: domain=[" << setup.domain_min << "," << setup.domain_max << "]"
-            << " x_center=" << x_center << " thr_world=" << thr << " (6px)\n";
-  std::cout << "snap: line_end near before_x=" << before_near << " after_x=" << after_near
-            << (after_near == x_center ? " SNAPPED" : " MISS") << '\n';
-  std::cout << "snap: line_end far  before_x=" << before_far << " after_x=" << after_far
-            << (after_far == before_far ? " NOSNAP" : " UNEXPECTED") << '\n';
-  if (after_near != x_center || after_far != before_far) {
-    std::cerr << "snap: FAIL evidence check\n";
-    return 3;
-  }
-
-  // --- C-004-T3: N=10 even placement ---
-  setup.line_p0 = {1.0, 7.0};
-  setup.line_p1 = {11.0, 7.0};
+  // --- C-004-T3: N=10 even placement (recentred line) ---
+  setup.line_p0 = {-5.0, 7.0};
+  setup.line_p1 = {5.0, 7.0};
   setup.line_count = 10;
   bounce::plugin::regenerate_line_balls(setup);
   std::cout << "line: N=10 demo\n";
