@@ -5,9 +5,8 @@
 namespace bounce::plugin {
 
 BounceAudioProcessor::BounceAudioProcessor()
-    : AudioProcessor(BusesProperties()
-                         .withInput("Input", juce::AudioChannelSet::stereo(), true)
-                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)) {
+    // MIDI effect: no audio I/O required (silence if a host still presents buffers).
+    : AudioProcessor(BusesProperties()) {
   setup_ = make_default_live_setup();
   sync_shared_controls(setup_);
   recompute_domain(setup_);
@@ -16,12 +15,17 @@ BounceAudioProcessor::BounceAudioProcessor()
 
 void BounceAudioProcessor::prepareToPlay(double sampleRate, int) {
   sample_rate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
-  click_samples_left_ = 0;
 }
 
 bool BounceAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+  // MIDI FX: accept empty / disabled buses; if audio is present, allow mono/stereo out.
+  if (layouts.getMainInputChannelSet() == juce::AudioChannelSet::disabled() &&
+      layouts.getMainOutputChannelSet() == juce::AudioChannelSet::disabled()) {
+    return true;
+  }
   if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono() &&
-      layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) {
+      layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo() &&
+      layouts.getMainOutputChannelSet() != juce::AudioChannelSet::disabled()) {
     return false;
   }
   if (layouts.getMainInputChannelSet() != juce::AudioChannelSet::disabled() &&
@@ -31,28 +35,49 @@ bool BounceAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) co
   return true;
 }
 
-void BounceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
+void BounceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
+                                        juce::MidiBuffer& midi) {
   juce::ScopedNoDenormals noDenormals;
   buffer.clear();
+  midi.clear();
 
-  const int clicks = pending_clicks_.exchange(0);
-  if (clicks > 0) {
-    click_samples_left_ = std::max(click_samples_left_, static_cast<int>(0.008 * sample_rate_));
-  }
-
-  if (click_samples_left_ <= 0) {
+  if (!playing_.load()) {
     return;
   }
 
   const int n = buffer.getNumSamples();
-  const float denom = static_cast<float>(0.008 * sample_rate_ + 1.0);
-  for (int i = 0; i < n && click_samples_left_ > 0; ++i, --click_samples_left_) {
-    const float env = static_cast<float>(click_samples_left_) / denom;
-    const float sample = 0.35f * env * ((click_samples_left_ & 1) ? 1.0f : -1.0f);
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch) {
-      buffer.addSample(ch, i, sample);
+  if (n <= 0 || sample_rate_ <= 0.0) {
+    return;
+  }
+
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!playing_.load()) {
+    return;
+  }
+
+  const double block_start = play_time_.load();
+  const double block_dur = static_cast<double>(n) / sample_rate_;
+  const double block_end = block_start + block_dur;
+
+  playback_.clear_diag_events();
+  playback_.advance_to(block_end);
+  const auto& collisions = playback_.diag_events();
+
+  emit_midi_for_block(block_start, n, sample_rate_, collisions, pending_offs_, active_notes_,
+                      emit_scratch_);
+
+  for (const auto& e : emit_scratch_) {
+    if (e.kind == MidiEmitKind::NoteOn) {
+      midi.addEvent(juce::MidiMessage::noteOn(e.channel + 1, e.pitch,
+                                              static_cast<juce::uint8>(e.velocity)),
+                    e.sample_offset);
+    } else {
+      midi.addEvent(juce::MidiMessage::noteOff(e.channel + 1, e.pitch), e.sample_offset);
     }
   }
+
+  play_time_.store(block_end);
+  collision_count_.store(playback_.event_count());
 }
 
 juce::AudioProcessorEditor* BounceAudioProcessor::createEditor() {
@@ -85,6 +110,7 @@ void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
     playback_.reset(setup_);
     play_time_.store(0.0);
     collision_count_.store(0);
+    reset_midi_note_state(pending_offs_, active_notes_);
   }
 }
 
@@ -93,6 +119,7 @@ void BounceAudioProcessor::play() {
   playback_.reset(setup_);
   play_time_.store(0.0);
   collision_count_.store(0);
+  reset_midi_note_state(pending_offs_, active_notes_);
   playing_.store(true);
 }
 
@@ -104,23 +131,11 @@ void BounceAudioProcessor::resetPlay() {
   playback_.reset(setup_);
   play_time_.store(0.0);
   collision_count_.store(0);
-  pending_clicks_.store(0);
+  reset_midi_note_state(pending_offs_, active_notes_);
 }
 
-void BounceAudioProcessor::tickPlayback(double t_abs) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (!playing_.load()) {
-    return;
-  }
-  const int before = playback_.event_count();
-  // Live next-event stepping only — advance_to never bulk-simulates a tape.
-  playback_.advance_to(t_abs);
-  const int after = playback_.event_count();
-  play_time_.store(t_abs);
-  collision_count_.store(after);
-  if (after > before) {
-    pending_clicks_.fetch_add(after - before);
-  }
+void BounceAudioProcessor::syncEditorDisplay() {
+  // Poses / counters are updated by processBlock; editor only repaints.
 }
 
 LiveBallPose BounceAudioProcessor::ballPose(int index) const {

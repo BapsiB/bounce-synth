@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "collision_midi.hpp"
 #include "live_playback.hpp"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
 #include <mutex>
+#include <vector>
 
 namespace bounce::plugin {
 
@@ -25,9 +27,9 @@ public:
 
   const juce::String getName() const override { return "Bounce"; }
   bool acceptsMidi() const override { return false; }
-  bool producesMidi() const override { return false; }
-  bool isMidiEffect() const override { return false; }
-  double getTailLengthSeconds() const override { return 0.0; }
+  bool producesMidi() const override { return true; }
+  bool isMidiEffect() const override { return true; }
+  double getTailLengthSeconds() const override { return kNoteGateSeconds; }
 
   int getNumPrograms() override { return 1; }
   int getCurrentProgram() override { return 0; }
@@ -52,8 +54,8 @@ public:
   double gravity() const;
   void setGravity(double g);
 
-  // Advance live playback to wall/audio time (message or audio thread with lock).
-  void tickPlayback(double t_abs);
+  // UI paint sync only — does NOT advance physics (processBlock owns advance/MIDI).
+  void syncEditorDisplay();
 
 private:
   mutable std::mutex mutex_;
@@ -62,9 +64,11 @@ private:
   std::atomic<bool> playing_{false};
   std::atomic<double> play_time_{0.0};
   std::atomic<int> collision_count_{0};
-  std::atomic<int> pending_clicks_{0};
   double sample_rate_ = 44100.0;
-  int click_samples_left_ = 0;
+
+  std::vector<PendingNoteOff> pending_offs_;
+  std::vector<ActiveBallNote> active_notes_;
+  std::vector<MidiEmit> emit_scratch_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessor)
 };

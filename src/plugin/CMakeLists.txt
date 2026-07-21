@@ -19,18 +19,20 @@ FetchContent_MakeAvailable(juce)
 juce_add_plugin(BouncePlugin
   COMPANY_NAME "Bounce Research"
   BUNDLE_ID "org.bounce.plugin"
-  IS_SYNTH TRUE
+  IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE
-  NEEDS_MIDI_OUTPUT FALSE
-  IS_MIDI_EFFECT FALSE
+  NEEDS_MIDI_OUTPUT TRUE
+  IS_MIDI_EFFECT TRUE
   EDITOR_WANTS_KEYBOARD_FOCUS TRUE
   # Keep artefacts under build/; do not install into ~/Library (sandbox/CI friendly).
   COPY_PLUGIN_AFTER_BUILD FALSE
   PLUGIN_MANUFACTURER_CODE Bnce
   PLUGIN_CODE Bnc1
-  FORMATS VST3 Standalone
+  FORMATS VST3 AU Standalone
   PRODUCT_NAME "Bounce"
-  VST3_CATEGORIES "Instrument|Synth"
+  # VST3 categories are a CMake list (joined with |). AU main type → 'aumi'.
+  VST3_CATEGORIES Fx MIDI
+  AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
 )
 
 juce_generate_juce_header(BouncePlugin)
@@ -43,6 +45,7 @@ target_sources(BouncePlugin
     PluginEditor.hpp
     live_playback.cpp
     live_playback.hpp
+    collision_midi.hpp
 )
 
 target_include_directories(BouncePlugin

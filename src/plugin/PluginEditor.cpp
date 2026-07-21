@@ -375,14 +375,8 @@ void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
 
 void BounceAudioProcessorEditor::timerCallback() {
   if (proc_.isPlaying()) {
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    if (!playing_local_) {
-      playing_local_ = true;
-      play_anchor_ms_ = now;
-      play_anchor_t_ = 0.0;
-    }
-    const double t = play_anchor_t_ + (now - play_anchor_ms_) / 1000.0;
-    proc_.tickPlayback(t);
+    playing_local_ = true;
+    proc_.syncEditorDisplay();
   } else {
     playing_local_ = false;
   }
@@ -391,7 +385,7 @@ void BounceAudioProcessorEditor::timerCallback() {
       "t=" + juce::String(proc_.playTime(), 3) + "s  collisions=" +
           juce::String(proc_.collisionCount()) + "  N=" +
           juce::String(edit_setup_.line_count) +
-          (proc_.isPlaying() ? "  [PLAY live]" : "  [EDIT line]"),
+          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]"),
       juce::dontSendNotification);
   repaint();
 }
