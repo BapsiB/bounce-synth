@@ -334,39 +334,33 @@ void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
 
+  // Peer snaps (C-004-T4 Bézier; C-004-T5 line ends): same Y / same X / mirror −X / center.
+  std::vector<bounce::core::curve::Vec2> peers;
   if (drag_.is_line_end) {
-    // Line ends: keep T2/T3 center-X snap, retargeted to x_center=0.
-    wx = maybeSnapX(wx);
-    snapped_last_drag_ = std::abs(wx - wx_before) > 0.0;
-    if (snapped_last_drag_) {
-      DBG("C-004-T4 snap: before_x=" << wx_before << " after_x=" << wx
-                                     << " x_center=" << curveCenterX()
-                                     << " thr_world=" << snapThresholdWorldX()
-                                     << " (line_end)");
-    }
+    peers.push_back(drag_.line_end == 0 ? edit_setup_.line_p1 : edit_setup_.line_p0);
   } else {
-    // Bézier control: peer same-Y / same-X / mirror −X / center-X (6 px).
-    const auto peers = collect_bezier_peers(edit_setup_, drag_.segment, drag_.control);
-    const auto snap =
-        apply_curve_peer_snaps(wx, wy, peers, snapThresholdWorldX(), snapThresholdWorldY());
-    wx = snap.x;
-    wy = snap.y;
-    snapped_last_drag_ = (std::abs(wx - wx_before) > 0.0) || (std::abs(wy - wy_before) > 0.0);
-    peer_snap_active_ = snap.snapped_x || snap.snapped_y;
-    peer_snap_show_y_ = snap.snapped_y;
-    peer_snap_show_x_ = snap.snapped_x && !snap.snapped_center; // center already has main guide
-    peer_snap_guide_y_ = snap.guide_y;
-    peer_snap_guide_x_ = snap.guide_x;
-    if (snapped_last_drag_) {
-      DBG("C-004-T4 peer: before=(" << wx_before << "," << wy_before << ") after=(" << wx << ","
-                                    << wy << ") x_center=" << curveCenterX()
-                                    << " thr_x=" << snapThresholdWorldX()
-                                    << " thr_y=" << snapThresholdWorldY()
-                                    << (snap.snapped_same_x ? " same_x" : "")
-                                    << (snap.snapped_mirror ? " mirror" : "")
-                                    << (snap.snapped_center ? " center" : "")
-                                    << (snap.snapped_y ? " same_y" : ""));
-    }
+    peers = collect_bezier_peers(edit_setup_, drag_.segment, drag_.control);
+  }
+  const auto snap =
+      apply_curve_peer_snaps(wx, wy, peers, snapThresholdWorldX(), snapThresholdWorldY());
+  wx = snap.x;
+  wy = snap.y;
+  snapped_last_drag_ = (std::abs(wx - wx_before) > 0.0) || (std::abs(wy - wy_before) > 0.0);
+  peer_snap_active_ = snap.snapped_x || snap.snapped_y;
+  peer_snap_show_y_ = snap.snapped_y;
+  peer_snap_show_x_ = snap.snapped_x && !snap.snapped_center; // center already has main guide
+  peer_snap_guide_y_ = snap.guide_y;
+  peer_snap_guide_x_ = snap.guide_x;
+  if (snapped_last_drag_) {
+    DBG("C-004-T5 peer: before=(" << wx_before << "," << wy_before << ") after=(" << wx << ","
+                                  << wy << ") x_center=" << curveCenterX()
+                                  << " thr_x=" << snapThresholdWorldX()
+                                  << " thr_y=" << snapThresholdWorldY()
+                                  << (drag_.is_line_end ? " line_end" : " bezier")
+                                  << (snap.snapped_same_x ? " same_x" : "")
+                                  << (snap.snapped_mirror ? " mirror" : "")
+                                  << (snap.snapped_center ? " center" : "")
+                                  << (snap.snapped_y ? " same_y" : ""));
   }
   applyDrag(drag_, wx, wy);
   repaint();

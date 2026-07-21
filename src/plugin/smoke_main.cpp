@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Headless smoke for C-004: live next-event playback + JSON + T4 peer snaps.
+// Headless smoke for C-004: live next-event playback + JSON + T4/T5 peer snaps.
 #include "live_playback.hpp"
 
 #include <chrono>
@@ -187,20 +187,84 @@ int main(int argc, char** argv) {
       return 16;
     }
   }
+  std::cout << "bezier_peers: OK\n";
 
-  // Line-end center snap still works at x_center=0.
+  // --- C-004-T5: line-end peer snaps (peer = other endpoint) ---
+  // Dragging line_p0 toward peer line_p1 = (5, 7); also mirror −5 and center 0.
   {
-    const double before_near = x_center + 0.5 * thr_x;
-    const double after_near = bounce::plugin::maybe_snap_x(before_near, x_center, thr_x);
-    const double before_far = x_center + 2.0 * thr_x;
-    const double after_far = bounce::plugin::maybe_snap_x(before_far, x_center, thr_x);
-    std::cout << "snap: line_end near before_x=" << before_near << " after_x=" << after_near
-              << (after_near == x_center ? " SNAPPED" : " MISS") << '\n';
-    std::cout << "snap: line_end far  before_x=" << before_far << " after_x=" << after_far
-              << (after_far == before_far ? " NOSNAP" : " UNEXPECTED") << '\n';
-    if (after_near != x_center || after_far != before_far) {
-      std::cerr << "snap: FAIL line_end evidence check\n";
-      return 3;
+    const bounce::core::curve::Vec2 other = setup.line_p1; // (5, 7) on default
+    const std::vector<bounce::core::curve::Vec2> line_peers{other};
+
+    // Same Y as other end.
+    {
+      const double before_y = other.y + 0.5 * thr_y;
+      const double before_x = -5.0;
+      const auto r =
+          bounce::plugin::apply_curve_peer_snaps(before_x, before_y, line_peers, thr_x, thr_y);
+      std::cout << "line_peer_y: before_y=" << before_y << " after_y=" << r.y
+                << (r.snapped_y && r.y == other.y ? " SNAPPED" : " MISS") << '\n';
+      if (!(r.snapped_y && r.y == other.y)) {
+        std::cerr << "line_peer_y: FAIL same-Y snap\n";
+        return 17;
+      }
+    }
+
+    // Same X as other end.
+    {
+      const double before_x = other.x - 0.5 * thr_x;
+      const double before_y = 4.0;
+      const auto r =
+          bounce::plugin::apply_curve_peer_snaps(before_x, before_y, line_peers, thr_x, thr_y);
+      std::cout << "line_peer_x: before_x=" << before_x << " after_x=" << r.x
+                << (r.snapped_same_x && r.x == other.x ? " SNAPPED" : " MISS") << '\n';
+      if (!(r.snapped_same_x && r.x == other.x)) {
+        std::cerr << "line_peer_x: FAIL same-X snap\n";
+        return 18;
+      }
+    }
+
+    // Mirror −X of other end: −other.x = −5.
+    {
+      const double target = -other.x;
+      const double before_x = target + 0.5 * thr_x;
+      const double before_y = 4.0;
+      const auto r =
+          bounce::plugin::apply_curve_peer_snaps(before_x, before_y, line_peers, thr_x, thr_y);
+      std::cout << "line_mirror_x: before_x=" << before_x << " after_x=" << r.x
+                << (r.snapped_mirror && r.x == target ? " SNAPPED" : " MISS") << '\n';
+      if (!(r.snapped_mirror && r.x == target)) {
+        std::cerr << "line_mirror_x: FAIL mirror snap expected " << target << " got " << r.x
+                  << '\n';
+        return 19;
+      }
+    }
+
+    // Center X at 0.
+    {
+      const double before_x = 0.0 + 0.5 * thr_x;
+      const double before_y = 4.0;
+      const auto r =
+          bounce::plugin::apply_curve_peer_snaps(before_x, before_y, line_peers, thr_x, thr_y);
+      std::cout << "line_center_x: before_x=" << before_x << " after_x=" << r.x
+                << (r.snapped_center && r.x == 0.0 ? " SNAPPED" : " MISS") << '\n';
+      if (!(r.snapped_center && r.x == 0.0)) {
+        std::cerr << "line_center_x: FAIL center snap\n";
+        return 20;
+      }
+    }
+
+    // Near-miss same-X: outside threshold of other.x=5.
+    {
+      const double before_x = other.x + 2.0 * thr_x;
+      const double before_y = 4.0;
+      const auto r =
+          bounce::plugin::apply_curve_peer_snaps(before_x, before_y, line_peers, thr_x, thr_y);
+      std::cout << "line_peer_x: before_x=" << before_x << " after_x=" << r.x
+                << (!r.snapped_x ? " NOSNAP" : " UNEXPECTED") << '\n';
+      if (r.snapped_x || r.x != before_x) {
+        std::cerr << "line_peer_x: FAIL near-miss should NOSNAP\n";
+        return 21;
+      }
     }
   }
 
