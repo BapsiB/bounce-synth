@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// B1.1: the audio/message hand-over (RtEngine) and its buffers.
+#include "fp_env.hpp"
+#include "plugin_test_util.hpp"
+#include "rt_buffers.hpp"
+#include "rt_engine.hpp"
+
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <chrono>
+#include <limits>
+#include <thread>
+#include <vector>
+
+using bounce::plugin::DisplaySnapshot;
+using bounce::plugin::MidiEmit;
+using bounce::plugin::MidiEmitBuffer;
+using bounce::plugin::RtEngine;
+using bounce::plugin::RtProgram;
+using bounce::plugin::test::same_bits;
+
+namespace {
+
+std::vector<MidiEmit> run_engine(RtEngine& engine, int blocks, int n, double sr) {
+  static MidiEmitBuffer out;
+  std::vector<MidiEmit> all;
+  for (int b = 0; b < blocks; ++b) {
+    engine.process(n, sr, out);
+    all.insert(all.end(), out.begin(), out.end());
+  }
+  return all;
+}
+
+bool same_emits(const std::vector<MidiEmit>& a, const std::vector<MidiEmit>& b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    const auto& x = a[i];
+    const auto& y = b[i];
+    if (x.kind != y.kind || x.pitch != y.pitch || x.velocity != y.velocity ||
+        x.channel != y.channel || x.sample_offset != y.sample_offset || x.ball_id != y.ball_id ||
+        !same_bits(x.t, y.t)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") {
+  const auto setup = bounce::plugin::test::make_bowl(100, 9.0);
+  const double sr = 48000.0;
+  const int n = 64;
+  const int blocks = static_cast<int>(20.0 * sr / n);
+
+  // Direct: the pre-B1.1 processBlock body, minus the lock.
+  static bounce::plugin::LivePlayback pb;
+  pb.reset(setup);
+  static bounce::plugin::MidiNoteState state;
+  state.reset();
+  static MidiEmitBuffer out;
+  std::vector<MidiEmit> direct;
+  double t = 0.0;
+  for (int b = 0; b < blocks; ++b) {
+    const double end = t + static_cast<double>(n) / sr;
+    pb.clear_diag_events();
+    pb.advance_to(end);
+    bounce::plugin::emit_midi_for_block(t, n, sr, pb.diag_events(), state, out);
+    direct.insert(direct.end(), out.begin(), out.end());
+    t = end;
+  }
+
+  RtEngine engine(setup);
+  engine.load(setup, true);
+  const auto via_engine = run_engine(engine, blocks, n, sr);
+  MESSAGE("20 s, 100 balls: emits=" << direct.size());
+  CHECK(direct.size() > 1000);
+  CHECK(same_emits(direct, via_engine));
+}
+
+TEST_CASE("B1.1 RtEngine replays bit-identically") {
+  const auto setup = bounce::plugin::test::make_bowl(50, 9.0);
+  RtEngine a(setup);
+  RtEngine b(setup);
+  a.load(setup, true);
+  b.load(setup, true);
+  const auto ea = run_engine(a, 20000, 48, 44100.0);
+  const auto eb = run_engine(b, 20000, 48, 44100.0);
+  CHECK(ea.size() > 100);
+  CHECK(same_emits(ea, eb));
+}
+
+TEST_CASE("B1.1 RtEngine transport: stopped, play, pause, coalesced commands") {
+  const auto setup = bounce::plugin::test::make_bowl(10, 9.0);
+  RtEngine engine(setup);
+  MidiEmitBuffer out;
+  DisplaySnapshot d;
+
+  // Idle until told to run.
+  for (int i = 0; i < 1000; ++i) {
+    engine.process(512, 48000.0, out);
+    CHECK(out.size() == 0);
+  }
+  REQUIRE(engine.read_display(d));
+  CHECK(!d.running);
+  CHECK(d.play_time == 0.0);
+  CHECK(d.ball_count == 10);
+
+  // Play: time advances, notes come.
+  const auto s_play = engine.load(setup, true);
+  int notes = 0;
+  for (int i = 0; i < 1000; ++i) {
+    engine.process(512, 48000.0, out);
+    notes += out.size();
+  }
+  REQUIRE(engine.read_display(d));
+  CHECK(d.running);
+  CHECK(d.serial == s_play);
+  CHECK(d.play_time > 10.0);
+  CHECK(notes > 0);
+
+  // Pause: time stands still.
+  const double t_paused = d.play_time;
+  engine.pause();
+  for (int i = 0; i < 100; ++i) {
+    engine.process(512, 48000.0, out);
+    CHECK(out.size() == 0);
+  }
+  REQUIRE(engine.read_display(d));
+  CHECK(!d.running);
+  CHECK(d.play_time == t_paused);
+
+  // Several commands before the audio side looks: only the newest counts, and a pause
+  // over an unread load leaves that load's program in place, stopped at t = 0.
+  auto other = bounce::plugin::test::make_bowl(3, 9.0);
+  engine.load(setup, true);
+  engine.load(other, true);
+  const auto s_last = engine.pause();
+  engine.process(512, 48000.0, out);
+  REQUIRE(engine.read_display(d));
+  CHECK(d.serial == s_last);
+  CHECK(!d.running);
+  CHECK(d.play_time == 0.0);
+  CHECK(d.ball_count == 3);
+}
+
+TEST_CASE("B1.1 RtEngine frees what the audio side retires") {
+  const int before = RtProgram::instances();
+  {
+    const auto setup = bounce::plugin::test::make_bowl(5, 9.0);
+    RtEngine engine(setup);
+    MidiEmitBuffer out;
+    for (int i = 0; i < 200; ++i) {
+      engine.load(setup, i % 2 == 0);
+      engine.process(256, 48000.0, out);
+      if (i % 3 == 0) {
+        engine.pause();
+      }
+    }
+    engine.process(256, 48000.0, out);
+    engine.collect_garbage();
+    CHECK(RtProgram::instances() == before + 1); // only the live program
+  }
+  CHECK(RtProgram::instances() == before);
+}
+
+TEST_CASE("B1.1 RtEngine hand-over from another thread") {
+  const int before = RtProgram::instances();
+  {
+    const auto setup = bounce::plugin::test::make_bowl(30, 9.0);
+    RtEngine engine(setup);
+    std::atomic<bool> stop{false};
+    std::atomic<int> published{0};
+    std::thread control([&] {
+      auto variant = setup;
+      DisplaySnapshot d;
+      int i = 0;
+      while (!stop.load()) {
+        variant.line_count = 1 + (i * 13) % 30;
+        bounce::plugin::regenerate_line_balls(variant);
+        if (i % 3 == 1) {
+          engine.pause();
+        } else {
+          engine.load(variant, i % 3 == 0);
+        }
+        engine.read_display(d);
+        published.fetch_add(1);
+        ++i;
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+      }
+    });
+    MidiEmitBuffer out;
+    long blocks = 0;
+    const auto t_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    while (std::chrono::steady_clock::now() < t_end) {
+      engine.process(32, 48000.0, out);
+      ++blocks;
+    }
+    stop.store(true);
+    control.join();
+    engine.process(32, 48000.0, out); // take the last command
+    engine.collect_garbage();
+    MESSAGE("hand-over: published=" << published.load() << " blocks=" << blocks);
+    CHECK(published.load() > 50);
+    CHECK(RtProgram::instances() == before + 1);
+  }
+  CHECK(RtProgram::instances() == before);
+}
+
+TEST_CASE("B1.1 triple buffer hands over the newest snapshot") {
+  bounce::plugin::TripleBuffer<int> tb;
+  CHECK(!tb.fetch());
+  tb.back() = 1;
+  tb.publish();
+  tb.back() = 2;
+  tb.publish();
+  REQUIRE(tb.fetch());
+  CHECK(tb.front() == 2);
+  CHECK(!tb.fetch());
+  CHECK(tb.front() == 2);
+  tb.back() = 3;
+  tb.publish();
+  REQUIRE(tb.fetch());
+  CHECK(tb.front() == 3);
+}
+
+TEST_CASE("B1.1 SPSC ring keeps order and reports full") {
+  bounce::plugin::SpscRing<int, 4> ring;
+  for (int i = 0; i < 4; ++i) {
+    CHECK(ring.push(i));
+  }
+  CHECK(ring.full());
+  CHECK(!ring.push(9));
+  int v = -1;
+  for (int i = 0; i < 4; ++i) {
+    REQUIRE(ring.pop(v));
+    CHECK(v == i);
+  }
+  CHECK(!ring.pop(v));
+  CHECK(!ring.full());
+}
+
+TEST_CASE("B1.1 the physics keeps subnormals even when the host flushes them") {
+  volatile double tiny = std::numeric_limits<double>::denorm_min();
+  volatile double one = 1.0;
+  bounce::plugin::set_flush_to_zero_for_tests(true);
+  const double flushed = tiny * one;
+  double kept = 0.0;
+  {
+    const bounce::plugin::ScopedIeeeSubnormals ieee;
+    kept = tiny * one;
+  }
+  const double flushed_again = tiny * one; // the host's mode is back
+  bounce::plugin::set_flush_to_zero_for_tests(false);
+  CHECK(flushed == 0.0);
+  CHECK(kept == std::numeric_limits<double>::denorm_min());
+  CHECK(flushed_again == 0.0);
+
+  // RtEngine gives the same MIDI on a flushing thread as on an IEEE one.
+  const auto setup = bounce::plugin::test::make_bowl(40, 9.0);
+  RtEngine a(setup);
+  RtEngine b(setup);
+  a.load(setup, true);
+  b.load(setup, true);
+  const auto ea = run_engine(a, 20000, 64, 48000.0);
+  bounce::plugin::set_flush_to_zero_for_tests(true);
+  const auto eb = run_engine(b, 20000, 64, 48000.0);
+  bounce::plugin::set_flush_to_zero_for_tests(false);
+  CHECK(ea.size() > 100);
+  CHECK(same_emits(ea, eb));
+}

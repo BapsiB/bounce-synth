@@ -62,11 +62,15 @@ int main(int argc, char** argv) {
   log << "# balls=" << pb.ball_count() << " gravity=" << setup.gravity
       << " segments=" << setup.curve.segments.size() << "\n";
 
-  pb.clear_diag_events();
+  // The playback's event buffer is fixed-size (B1.1): collect after each advance.
+  std::vector<bounce::core::events::CollisionEvent> all_events;
   const double dt = 1.0 / 120.0;
   for (double t = dt; t <= t_end + 1e-15; t += dt) {
     const double t_clamp = t > t_end ? t_end : t;
+    pb.clear_diag_events();
     pb.advance_to(t_clamp);
+    const auto evs = pb.diag_events();
+    all_events.insert(all_events.end(), evs.begin(), evs.end());
   }
 
   std::vector<BallStats> stats(static_cast<std::size_t>(pb.ball_count()));
@@ -75,7 +79,7 @@ int main(int argc, char** argv) {
   }
 
   log << "# event_log: seq t ball_id impact vx\n";
-  for (const auto& ev : pb.diag_events()) {
+  for (const auto& ev : all_events) {
     log << "EVENT seq=" << ev.seq << " t=" << ev.t << " ball_id=" << ev.ball_id
         << " impact=" << ev.impact_speed << " vx=" << ev.vx << "\n";
     for (auto& st : stats) {

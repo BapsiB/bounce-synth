@@ -46,6 +46,12 @@ target_sources(BouncePlugin
     live_playback.cpp
     live_playback.hpp
     collision_midi.hpp
+    fp_env.hpp
+    rt_buffers.hpp
+    rt_collision.cpp
+    rt_collision.hpp
+    rt_engine.cpp
+    rt_engine.hpp
 )
 
 target_include_directories(BouncePlugin
@@ -77,20 +83,79 @@ target_link_libraries(BouncePlugin
 
 bounce_apply_fp_determinism(BouncePlugin)
 
-# Headless smoke (L-21 without display): live playback + JSON write.
+# JUCE-free live core shared by the smoke, the diag tool and the plugin tests:
+# playback, the real-time collision search (D37), the MIDI map and the RT hand-over.
+add_library(bounce-plugin-live STATIC
+  live_playback.cpp
+  rt_collision.cpp
+  rt_engine.cpp
+)
+target_include_directories(bounce-plugin-live PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(bounce-plugin-live PUBLIC bounce-core)
+bounce_apply_fp_determinism(bounce-plugin-live)
+
+# Real-time trap (B1.1): a dylib that interposes malloc/free/locks/I-O and counts the
+# calls made by one armed thread. macOS only (dyld __interpose); a stub elsewhere.
+add_library(bounce-rt-trap SHARED rt_trap/rt_trap.c)
+target_include_directories(bounce-rt-trap PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/rt_trap)
+
+# Headless smoke (L-21 without display): live playback + JSON write + RT trap run.
 add_executable(bounce-plugin-smoke
   smoke_main.cpp
-  live_playback.cpp
 )
-target_include_directories(bounce-plugin-smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(bounce-plugin-smoke PRIVATE bounce-core)
+target_link_libraries(bounce-plugin-smoke PRIVATE bounce-plugin-live bounce-rt-trap)
 bounce_apply_fp_determinism(bounce-plugin-smoke)
 
 # DIAG-STUCK-REBOUND: load bug001 fixture and dump per-ball timelines.
 add_executable(bounce-plugin-bug001-diag
   bug001_diag_main.cpp
-  live_playback.cpp
 )
-target_include_directories(bounce-plugin-bug001-diag PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(bounce-plugin-bug001-diag PRIVATE bounce-core)
+target_link_libraries(bounce-plugin-bug001-diag PRIVATE bounce-plugin-live)
 bounce_apply_fp_determinism(bounce-plugin-bug001-diag)
+
+# Plugin-side unit and differential tests (doctest): the RT collision search against the
+# frozen engine, cached playback, the MIDI emitter against C-003-T1's, the RT hand-over.
+add_executable(bounce-plugin-tests
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_main.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_rt_collision.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_live_playback_rt.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_midi_emit.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_rt_engine.cpp
+)
+target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live doctest::doctest)
+target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)
+target_compile_definitions(bounce-plugin-tests PRIVATE BOUNCE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+bounce_apply_fp_determinism(bounce-plugin-tests)
+add_test(NAME bounce-plugin-tests COMMAND bounce-plugin-tests)
+
+# B1.1: the real processor's processBlock under the RT trap, driven as JUCE's VST3/AU
+# wrappers drive it. A console app with its own copy of the JUCE modules (macOS: the
+# trap needs dyld interposing).
+if(APPLE)
+  juce_add_console_app(bounce-plugin-rt-check PRODUCT_NAME "bounce-plugin-rt-check")
+  target_sources(bounce-plugin-rt-check
+    PRIVATE
+      rt_check_main.cpp
+      PluginProcessor.cpp
+      PluginEditor.cpp
+  )
+  target_include_directories(bounce-plugin-rt-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_definitions(bounce-plugin-rt-check
+    PRIVATE
+      JUCE_WEB_BROWSER=0
+      JUCE_USE_CURL=0
+      JUCE_STRICT_REFCOUNTEDPOINTER=1
+  )
+  target_link_libraries(bounce-plugin-rt-check
+    PRIVATE
+      bounce-plugin-live
+      bounce-rt-trap
+      juce::juce_audio_utils
+      juce::juce_audio_processors
+      juce::juce_gui_basics
+      juce::juce_gui_extra
+      juce::juce_recommended_config_flags
+  )
+  bounce_apply_fp_determinism(bounce-plugin-rt-check)
+  add_test(NAME bounce-plugin-rt-check COMMAND bounce-plugin-rt-check)
+endif()

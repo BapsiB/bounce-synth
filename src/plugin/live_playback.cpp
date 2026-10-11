@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "live_playback.hpp"
 
+#include "rt_collision.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -681,6 +683,10 @@ void LivePlayback::reset(const LiveSetup& setup) {
   for (auto& b : setup_.balls) {
     b.init.g = setup_.gravity;
   }
+  restart();
+}
+
+void LivePlayback::restart() {
   ball_count_ = std::min(static_cast<int>(setup_.balls.size()), kMaxLiveBalls);
   for (int i = 0; i < ball_count_; ++i) {
     auto& rt = balls_[static_cast<std::size_t>(i)];
@@ -696,15 +702,30 @@ void LivePlayback::reset(const LiveSetup& setup) {
     rt.active.depart_segment = -1;
     rt.active.depart_s = 0.0;
     rt.settle_pos = {};
-    rt.settle_reason.clear();
     rt.flight_only = false;
+    rt.step_valid = false;
+    rt.step = {};
+    rt.stop_kind = StopKind::None;
+    rt.stop_vals = {};
   }
   sim_time_ = 0.0;
   event_count_ = 0;
   ready_ = ball_count_ > 0 && !setup_.curve.segments.empty();
   next_valid_ = false;
   last_event_ = {};
-  diag_events_.clear();
+  clear_diag_events();
+}
+
+void LivePlayback::prime() {
+  if (!ready_) {
+    return;
+  }
+  for (int i = 0; i < ball_count_; ++i) {
+    const auto& rt = balls_[static_cast<std::size_t>(i)];
+    if (!rt.active.settled && !rt.flight_only && !rt.step_valid) {
+      solve_step(i);
+    }
+  }
 }
 
 void LivePlayback::seek(double t_abs) {
@@ -712,9 +733,39 @@ void LivePlayback::seek(double t_abs) {
     return;
   }
   if (t_abs < sim_time_ - 1e-15) {
-    reset(setup_);
+    restart();
   }
   advance_to(t_abs);
+}
+
+// Next contact for ball i from its current state. A ball's state changes only when it
+// is the chosen ball in advance_to(), so the result stays valid until then.
+void LivePlayback::solve_step(int ball_index) {
+  auto& rt = balls_[static_cast<std::size_t>(ball_index)];
+  auto& ball = rt.active;
+  bounce::core::engine::BallCollisionStep step{};
+  if (ball.init.vx == 0.0) {
+    // Frozen VCA early-outs on vx==0; use closed-form vertical drop instead.
+    step = step_vertical_drop_bezier(setup_.curve, ball.init);
+  } else {
+    const double x_bound = ball.init.vx > 0.0 ? setup_.domain_max : setup_.domain_min;
+    const CollisionSearchFn search =
+        search_ != nullptr ? search_ : &bounce::plugin::rt::step_ball_next_collision_bezier;
+    step = search(setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment,
+                  ball.depart_s);
+  }
+  if (!step.found) {
+    // No further contact inside the curve domain (often: elastic exit). Do NOT park at
+    // the last contact — that freezes the ball on the curve (bug001 "stick"). Keep
+    // ballistic flight via pose(); skip future collision queries.
+    rt.stop_kind = StopKind::FlightOnly;
+    rt.stop_vals = {ball.init.vx, ball.init.vy, ball.init.x0, ball.init.y0};
+    rt.flight_only = true;
+    rt.step_valid = false;
+    return;
+  }
+  rt.step = step;
+  rt.step_valid = true;
 }
 
 int LivePlayback::advance_to(double t_abs) {
@@ -722,12 +773,11 @@ int LivePlayback::advance_to(double t_abs) {
     return 0;
   }
   if (t_abs < sim_time_ - 1e-15) {
-    reset(setup_);
+    restart();
   }
 
   int applied = 0;
   // Bound work per UI/audio tick: live next-event, never a bulk precompute tape.
-  constexpr int kMaxStepsPerAdvance = 256;
   for (int step_i = 0; step_i < kMaxStepsPerAdvance; ++step_i) {
     int chosen = -1;
     bounce::core::engine::BallCollisionStep chosen_step{};
@@ -740,28 +790,13 @@ int LivePlayback::advance_to(double t_abs) {
       if (ball.settled || rt.flight_only) {
         continue;
       }
-      bounce::core::engine::BallCollisionStep step{};
-      if (ball.init.vx == 0.0) {
-        // Frozen VCA early-outs on vx==0; use closed-form vertical drop instead.
-        step = step_vertical_drop_bezier(setup_.curve, ball.init);
-      } else {
-        const double x_bound = ball.init.vx > 0.0 ? setup_.domain_max : setup_.domain_min;
-        step = bounce::core::engine::step_ball_next_collision_bezier(
-            setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment, ball.depart_s);
+      if (!rt.step_valid || !cache_steps_) {
+        solve_step(i);
+        if (rt.flight_only) {
+          continue;
+        }
       }
-      if (!step.found) {
-        // No further contact inside the curve domain (often: elastic exit). Do NOT park at
-        // the last contact — that freezes the ball on the curve (bug001 "stick"). Keep
-        // ballistic flight via pose(); skip future collision queries.
-        char reason[192];
-        std::snprintf(reason, sizeof(reason),
-                      "flight_only_no_contact vx=%.17g vy=%.17g x0=%.17g y0=%.17g path=%s",
-                      ball.init.vx, ball.init.vy, ball.init.x0, ball.init.y0,
-                      ball.init.vx == 0.0 ? "vertical_drop" : "vca_bezier");
-        rt.settle_reason = reason;
-        rt.flight_only = true;
-        continue;
-      }
+      const auto& step = rt.step;
       const double t_cand = ball.abs_time + step.t;
       if (!have_candidate ||
           time_less_bezier(t_cand, ball.ball_id, step.segment_index, chosen_t_abs,
@@ -788,6 +823,7 @@ int LivePlayback::advance_to(double t_abs) {
 
     auto& rt = balls_[static_cast<std::size_t>(chosen)];
     auto& ball = rt.active;
+    rt.step_valid = false; // the chosen ball's state changes below
     const auto& segment =
         setup_.curve.segments[static_cast<std::size_t>(chosen_step.segment_index)];
     const double vy_contact = ball.init.vy - ball.init.g * chosen_step.t;
@@ -819,10 +855,8 @@ int LivePlayback::advance_to(double t_abs) {
                                                         reflected.normal_speed_out)) {
       ball.settled = true;
       rt.settle_pos = {chosen_step.x, chosen_step.y};
-      char reason[128];
-      std::snprintf(reason, sizeof(reason), "physical_settle e=%.17g n_out=%.17g",
-                    ball.restitution, reflected.normal_speed_out);
-      rt.settle_reason = reason;
+      rt.stop_kind = StopKind::PhysicalSettle;
+      rt.stop_vals = {ball.restitution, reflected.normal_speed_out, 0.0, 0.0};
     } else {
       ball.init.x0 = chosen_step.x;
       ball.init.y0 = chosen_step.y;
@@ -835,7 +869,11 @@ int LivePlayback::advance_to(double t_abs) {
     }
 
     last_event_ = event;
-    diag_events_.push_back(event);
+    if (diag_count_ < kMaxStepsPerAdvance) {
+      diag_events_[static_cast<std::size_t>(diag_count_++)] = event;
+    } else {
+      ++diag_dropped_;
+    }
     ++event_count_;
     ++applied;
     next_valid_ = false;
@@ -886,7 +924,20 @@ LiveBallDebug LivePlayback::debug_ball(int ball_index) const {
   out.settle_pos = rt.settle_pos;
   out.depart_segment = rt.active.depart_segment;
   out.depart_s = rt.active.depart_s;
-  out.settle_reason = rt.settle_reason;
+  // Same text the C-004 live path wrote when the ball stopped (bug001 diag format).
+  if (rt.stop_kind == StopKind::FlightOnly) {
+    char reason[192];
+    std::snprintf(reason, sizeof(reason),
+                  "flight_only_no_contact vx=%.17g vy=%.17g x0=%.17g y0=%.17g path=%s",
+                  rt.stop_vals[0], rt.stop_vals[1], rt.stop_vals[2], rt.stop_vals[3],
+                  rt.stop_vals[0] == 0.0 ? "vertical_drop" : "vca_bezier");
+    out.settle_reason = reason;
+  } else if (rt.stop_kind == StopKind::PhysicalSettle) {
+    char reason[128];
+    std::snprintf(reason, sizeof(reason), "physical_settle e=%.17g n_out=%.17g",
+                  rt.stop_vals[0], rt.stop_vals[1]);
+    out.settle_reason = reason;
+  }
   return out;
 }
 

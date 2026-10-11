@@ -280,12 +280,15 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
     }
   }
 
-  // Balls.
-  const int nballs = proc_.isPlaying() ? proc_.ballCount() : static_cast<int>(edit_setup_.balls.size());
+  // Balls: poses come from the audio thread's latest snapshot (B1.1). Until it shows
+  // the program Play just started, draw the start positions.
+  const auto& shown = proc_.display();
+  const bool live = proc_.isPlaying() && proc_.displayIsCurrent();
+  const int nballs = live ? shown.ball_count : static_cast<int>(edit_setup_.balls.size());
   for (int i = 0; i < nballs; ++i) {
     float sx = 0.0f, sy = 0.0f;
-    if (proc_.isPlaying()) {
-      const auto pose = proc_.ballPose(i);
+    if (live) {
+      const auto& pose = shown.poses[static_cast<std::size_t>(i)];
       worldToScreen(pose.pos.x, pose.pos.y, sx, sy);
       g.setColour(pose.settled ? juce::Colour(0xff888888) : juce::Colour(0xff6dff9a));
     } else {
@@ -374,16 +377,12 @@ void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
 }
 
 void BounceAudioProcessorEditor::timerCallback() {
-  if (proc_.isPlaying()) {
-    playing_local_ = true;
-    proc_.syncEditorDisplay();
-  } else {
-    playing_local_ = false;
-  }
+  playing_local_ = proc_.isPlaying();
+  const auto& shown = proc_.pullDisplay();
 
   status_label_.setText(
-      "t=" + juce::String(proc_.playTime(), 3) + "s  collisions=" +
-          juce::String(proc_.collisionCount()) + "  N=" +
+      "t=" + juce::String(shown.play_time, 3) + "s  collisions=" +
+          juce::String(shown.collision_count) + "  N=" +
           juce::String(edit_setup_.line_count) +
           (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]"),
       juce::dontSendNotification);

@@ -2,13 +2,21 @@
 // Headless smoke for C-003-T1: live MIDI emit + T4/T5 peer snaps + format artefacts.
 #include "collision_midi.hpp"
 #include "live_playback.hpp"
+#include "rt_engine.hpp"
+#include "rt_trap.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -71,6 +79,254 @@ void print_default_controls(const bounce::plugin::LiveSetup& setup) {
   std::cout << "  line: (" << setup.line_p0.x << ", " << setup.line_p0.y << ") -> ("
             << setup.line_p1.x << ", " << setup.line_p1.y << ")\n";
   std::cout << "  viewport_x: -6.5 .. 6.5\n";
+}
+
+// ---------------------------------------------------------------------------------
+// B1.1: the audio path under the real-time trap.
+
+void print_trap_hits(const char* what) {
+  std::cout << "rt_trap: " << what << " alloc=" << bounce_rt_trap_alloc_hits()
+            << " lock=" << bounce_rt_trap_lock_hits() << " io=" << bounce_rt_trap_io_hits();
+  for (int i = 0; i < 16; ++i) {
+    if (const char* name = bounce_rt_trap_caught(i)) {
+      std::cout << (i == 0 ? " caught=" : ",") << name;
+    }
+  }
+  std::cout << '\n';
+}
+
+long trap_total() {
+  return bounce_rt_trap_alloc_hits() + bounce_rt_trap_lock_hits() + bounce_rt_trap_io_hits();
+}
+
+// 100 balls on the default line over a bowl whose rim (y = 9) is above the drop line
+// (y = 7): elastic bounces keep every ball inside for the whole run.
+bounce::plugin::LiveSetup make_trap_setup() {
+  auto setup = bounce::plugin::make_default_live_setup();
+  setup.curve.segments[0].control[0] = {-6.0, 9.0};
+  setup.curve.segments[1].control[2] = {6.0, 9.0};
+  setup.line_count = 100;
+  bounce::plugin::regenerate_line_balls(setup);
+  bounce::plugin::sync_shared_controls(setup);
+  bounce::plugin::recompute_domain(setup);
+  return setup;
+}
+
+struct TrapRunResult {
+  std::uint64_t hash = 1469598103934665603ull; // FNV-1a over every emit
+  long blocks = 0;
+  long note_on = 0;
+  long note_off = 0;
+  int balls_heard_last_10s = 0;
+  double worst_block_us = 0.0;
+  double mean_block_us = 0.0;
+  long trap_hits = 0;
+  int note_overflow = 0;
+};
+
+void fnv(std::uint64_t& h, const void* data, std::size_t n) {
+  const auto* p = static_cast<const unsigned char*>(data);
+  for (std::size_t i = 0; i < n; ++i) {
+    h ^= p[i];
+    h *= 1099511628211ull;
+  }
+}
+
+// One continuous run: `seconds` of audio in `block`-sample blocks at `sr`, the trap armed
+// on this thread for the whole loop (the loop body itself must stay allocation-free).
+TrapRunResult run_trapped(const bounce::plugin::LiveSetup& setup, double seconds, int block,
+                          double sr, bool timed) {
+  TrapRunResult r{};
+  bounce::plugin::RtEngine engine(setup);
+  engine.load(setup, true);
+  static bounce::plugin::MidiEmitBuffer emits; // 40 KB: keep it off the stack
+  std::vector<double> last_note_t(bounce::plugin::kMaxLiveBalls, -1.0);
+  const long n_blocks = static_cast<long>(std::llround(seconds * sr / block));
+  double total_us = 0.0;
+
+  bounce_rt_trap_reset();
+  bounce_rt_trap_arm();
+  for (long b = 0; b < n_blocks; ++b) {
+    std::chrono::steady_clock::time_point t0;
+    if (timed) {
+      t0 = std::chrono::steady_clock::now();
+    }
+    engine.process(block, sr, emits);
+    if (timed) {
+      const double us =
+          std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+      total_us += us;
+      if (us > r.worst_block_us) {
+        r.worst_block_us = us;
+      }
+    }
+    for (const auto& e : emits) {
+      fnv(r.hash, &b, sizeof(b));
+      fnv(r.hash, &e.kind, sizeof(e.kind));
+      fnv(r.hash, &e.pitch, sizeof(e.pitch));
+      fnv(r.hash, &e.velocity, sizeof(e.velocity));
+      fnv(r.hash, &e.channel, sizeof(e.channel));
+      fnv(r.hash, &e.sample_offset, sizeof(e.sample_offset));
+      fnv(r.hash, &e.ball_id, sizeof(e.ball_id));
+      fnv(r.hash, &e.t, sizeof(e.t));
+      if (e.kind == bounce::plugin::MidiEmitKind::NoteOn) {
+        ++r.note_on;
+        if (e.ball_id >= 0 && e.ball_id < bounce::plugin::kMaxLiveBalls) {
+          last_note_t[static_cast<std::size_t>(e.ball_id)] = e.t;
+        }
+      } else {
+        ++r.note_off;
+      }
+    }
+  }
+  bounce_rt_trap_disarm();
+  r.trap_hits = trap_total();
+  r.blocks = n_blocks;
+  r.mean_block_us = n_blocks > 0 ? total_us / static_cast<double>(n_blocks) : 0.0;
+  for (double t : last_note_t) {
+    if (t >= seconds - 10.0) {
+      ++r.balls_heard_last_10s;
+    }
+  }
+  return r;
+}
+
+// Hand-over under load: a control thread keeps publishing loads and pauses while this
+// (armed) thread processes blocks. Returns the trap hits on the audio side.
+long run_handover_stress(const bounce::plugin::LiveSetup& setup, int& last_serial_seen,
+                         int& published, int& programs_left) {
+  last_serial_seen = 0;
+  published = 0;
+  long hits = 0;
+  {
+    bounce::plugin::RtEngine engine(setup);
+    static bounce::plugin::MidiEmitBuffer emits;
+    static bounce::plugin::DisplaySnapshot shown;
+    std::atomic<bool> stop{false};
+    std::atomic<int> published_count{0};
+    std::thread control([&] {
+      auto variant = setup;
+      int i = 0;
+      while (!stop.load()) {
+        variant.gravity = 8.0 + static_cast<double>(i % 7);
+        variant.line_count = 1 + (i * 37) % 100;
+        bounce::plugin::regenerate_line_balls(variant);
+        switch (i % 4) {
+        case 0: engine.load(variant, true); break;
+        case 1: engine.pause(); break;
+        case 2: engine.load(variant, false); break;
+        default: engine.load(variant, true); break;
+        }
+        engine.read_display(shown);
+        published_count.fetch_add(1);
+        ++i;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+      }
+    });
+
+    const auto t_end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    bounce_rt_trap_reset();
+    bounce_rt_trap_arm();
+    while (std::chrono::steady_clock::now() < t_end) {
+      for (int k = 0; k < 64; ++k) {
+        engine.process(32, 48000.0, emits);
+      }
+    }
+    bounce_rt_trap_disarm();
+    hits = trap_total();
+    stop.store(true);
+    control.join();
+    published = published_count.load();
+    // One more block takes the last command; the display then shows its serial.
+    engine.process(32, 48000.0, emits);
+    last_serial_seen = engine.read_display(shown) ? static_cast<int>(shown.serial) : 0;
+    engine.collect_garbage();
+  }
+  programs_left = bounce::plugin::RtProgram::instances();
+  return hits;
+}
+
+// Returns 0 when clean, else a smoke exit code (40–45).
+int rt_trap_smoke() {
+  if (!bounce_rt_trap_available()) {
+    std::cout << "rt_trap: unavailable on this platform (macOS only); skipped\n";
+    return 0;
+  }
+
+  // Positive control: the trap must see a real allocation and a real lock.
+  {
+    void* (*volatile do_malloc)(std::size_t) = &std::malloc;
+    void (*volatile do_free)(void*) = &std::free;
+    std::mutex m;
+    bounce_rt_trap_reset();
+    bounce_rt_trap_arm();
+    void* p = do_malloc(64);
+    do_free(p);
+    m.lock();
+    m.unlock();
+    bounce_rt_trap_disarm();
+    print_trap_hits("control (expect alloc>=2 lock>=1)");
+    if (bounce_rt_trap_alloc_hits() < 2 || bounce_rt_trap_lock_hits() < 1) {
+      std::cerr << "rt_trap: FAIL trap did not fire on a deliberate malloc/free/lock\n";
+      return 40;
+    }
+  }
+
+  // Main run: 100 balls x 10 min at 32-sample blocks, 48 kHz, trap armed throughout.
+  constexpr double kSeconds = 600.0;
+  constexpr int kBlock = 32;
+  constexpr double kSr = 48000.0;
+  const auto setup = make_trap_setup();
+  std::cout << "rt_trap: run balls=" << setup.balls.size() << " seconds=" << kSeconds
+            << " block=" << kBlock << " sr=" << kSr << " (bowl rim y=9 above line y=7)\n";
+  const auto wall0 = std::chrono::steady_clock::now();
+  const auto a = run_trapped(setup, kSeconds, kBlock, kSr, true);
+  const double wall_s =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
+  print_trap_hits("run A");
+  std::cout << "rt_trap: run A blocks=" << a.blocks << " note_on=" << a.note_on
+            << " note_off=" << a.note_off << " balls_heard_last_10s=" << a.balls_heard_last_10s
+            << " hash=" << std::hex << a.hash << std::dec << " wall_s=" << wall_s << '\n';
+  std::cout << "rt_trap: run A block_us mean=" << a.mean_block_us << " worst=" << a.worst_block_us
+            << " (budget at 32/48k = " << (1e6 * kBlock / kSr) << ")\n";
+  if (a.trap_hits != 0) {
+    std::cerr << "rt_trap: FAIL audio path allocated/locked/did I/O " << a.trap_hits << " times\n";
+    return 41;
+  }
+
+  // Same setup, same blocks: bit-identical MIDI (determinism promise).
+  const auto b = run_trapped(setup, kSeconds, kBlock, kSr, false);
+  print_trap_hits("run B");
+  std::cout << "rt_trap: run B note_on=" << b.note_on << " hash=" << std::hex << b.hash
+            << std::dec << (b.hash == a.hash ? " SAME" : " DIFFERENT") << '\n';
+  if (b.trap_hits != 0) {
+    std::cerr << "rt_trap: FAIL run B trap hits " << b.trap_hits << '\n';
+    return 42;
+  }
+  if (b.hash != a.hash || b.note_on != a.note_on || b.note_off != a.note_off) {
+    std::cerr << "rt_trap: FAIL two identical runs gave different MIDI\n";
+    return 43;
+  }
+
+  // Hand-over: commands published from another thread while the audio side runs.
+  int last_serial_seen = 0;
+  int published = 0;
+  int programs_left = 0;
+  const long hits = run_handover_stress(setup, last_serial_seen, published, programs_left);
+  print_trap_hits("handover");
+  std::cout << "rt_trap: handover published=" << published
+            << " last_serial_seen=" << last_serial_seen
+            << " programs_left=" << programs_left << '\n';
+  if (hits != 0) {
+    std::cerr << "rt_trap: FAIL hand-over path trap hits " << hits << '\n';
+    return 44;
+  }
+  if (programs_left != 0 || published < 10 || last_serial_seen != published) {
+    std::cerr << "rt_trap: FAIL programs leaked, too few commands, or the last one not taken\n";
+    return 45;
+  }
+  std::cout << "rt_trap: OK\n";
+  return 0;
 }
 
 } // namespace
@@ -361,9 +617,8 @@ int main(int argc, char** argv) {
     constexpr int kBlock = 512;
     const double block_dur = static_cast<double>(kBlock) / kSr;
     double block_start = 0.0;
-    std::vector<bounce::plugin::PendingNoteOff> pending;
-    std::vector<bounce::plugin::ActiveBallNote> active;
-    std::vector<bounce::plugin::MidiEmit> emits;
+    bounce::plugin::MidiNoteState note_state;
+    bounce::plugin::MidiEmitBuffer emits;
     int note_ons = 0;
     int note_offs = 0;
     int vel_lt_127 = 0;
@@ -392,7 +647,7 @@ int main(int argc, char** argv) {
           ++vel_eq_127;
         }
       }
-      bounce::plugin::emit_midi_for_block(block_start, kBlock, kSr, collisions, pending, active,
+      bounce::plugin::emit_midi_for_block(block_start, kBlock, kSr, collisions, note_state,
                                          emits);
       for (const auto& e : emits) {
         if (e.kind == bounce::plugin::MidiEmitKind::NoteOn) {
@@ -448,6 +703,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::cout << "smoke: wrote " << out_path << '\n';
+
+  if (const int rc = rt_trap_smoke(); rc != 0) {
+    return rc;
+  }
   std::cout << "smoke: DONE events=" << pb.event_count() << " t=" << t
             << " N=" << setup.line_count << '\n';
   return pb.event_count() > 0 ? 0 : 2;

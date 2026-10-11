@@ -4,16 +4,27 @@
 
 namespace bounce::plugin {
 
+namespace {
+// Normalise a setup the way the live path expects it (shared junctions, domain, g).
+void normalise(LiveSetup& setup) {
+  sync_shared_controls(setup);
+  recompute_domain(setup);
+  for (auto& b : setup.balls) {
+    b.init.g = setup.gravity;
+  }
+}
+} // namespace
+
 BounceAudioProcessor::BounceAudioProcessor()
     // MIDI effect: no audio I/O required (silence if a host still presents buffers).
     : AudioProcessor(BusesProperties()) {
   setup_ = make_default_live_setup();
-  sync_shared_controls(setup_);
-  recompute_domain(setup_);
-  playback_.reset(setup_);
+  normalise(setup_);
+  rt_ = std::make_unique<RtEngine>(setup_);
 }
 
 void BounceAudioProcessor::prepareToPlay(double sampleRate, int) {
+  // Not called while processBlock runs (JUCE contract), so a plain double is safe.
   sample_rate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
 }
 
@@ -37,47 +48,31 @@ bool BounceAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) co
 
 void BounceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                         juce::MidiBuffer& midi) {
-  juce::ScopedNoDenormals noDenormals;
+  // Real-time: no allocation, lock or I/O below (B1.1; checked by the smoke's trap and
+  // bounce-plugin-rt-check). MidiBuffer::addEvent writes into the host's buffer, which
+  // JUCE's VST3 and AU wrappers reserve (2048 bytes) before playback; at most
+  // kMaxHostMidiEventsPerBlock events are added, so it never has to grow.
+  // No ScopedNoDenormals: Bounce makes no audio, and the physics must keep subnormals
+  // (RtEngine::process sets that itself, whatever the host's thread has).
   buffer.clear();
   midi.clear();
 
-  if (!playing_.load()) {
-    return;
+  rt_->process(buffer.getNumSamples(), sample_rate_, emit_buffer_);
+
+  const int dropped =
+      for_each_emit_within(emit_buffer_, kMaxHostMidiEventsPerBlock, [&](const MidiEmit& e) {
+        if (e.kind == MidiEmitKind::NoteOn) {
+          midi.addEvent(juce::MidiMessage::noteOn(e.channel + 1, e.pitch,
+                                                  static_cast<juce::uint8>(e.velocity)),
+                        e.sample_offset);
+        } else {
+          midi.addEvent(juce::MidiMessage::noteOff(e.channel + 1, e.pitch), e.sample_offset);
+        }
+      });
+  if (dropped > 0) {
+    midi_events_dropped_.fetch_add(static_cast<std::uint64_t>(dropped),
+                                   std::memory_order_relaxed);
   }
-
-  const int n = buffer.getNumSamples();
-  if (n <= 0 || sample_rate_ <= 0.0) {
-    return;
-  }
-
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (!playing_.load()) {
-    return;
-  }
-
-  const double block_start = play_time_.load();
-  const double block_dur = static_cast<double>(n) / sample_rate_;
-  const double block_end = block_start + block_dur;
-
-  playback_.clear_diag_events();
-  playback_.advance_to(block_end);
-  const auto& collisions = playback_.diag_events();
-
-  emit_midi_for_block(block_start, n, sample_rate_, collisions, pending_offs_, active_notes_,
-                      emit_scratch_);
-
-  for (const auto& e : emit_scratch_) {
-    if (e.kind == MidiEmitKind::NoteOn) {
-      midi.addEvent(juce::MidiMessage::noteOn(e.channel + 1, e.pitch,
-                                              static_cast<juce::uint8>(e.velocity)),
-                    e.sample_offset);
-    } else {
-      midi.addEvent(juce::MidiMessage::noteOff(e.channel + 1, e.pitch), e.sample_offset);
-    }
-  }
-
-  play_time_.store(block_end);
-  collision_count_.store(playback_.event_count());
 }
 
 juce::AudioProcessorEditor* BounceAudioProcessor::createEditor() {
@@ -90,77 +85,60 @@ void BounceAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 }
 
 void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
-  juce::ignoreUnused(data, sizeInBytes);
+  juce::ignoreUnused(data, sizeInBytes); // B1.2
 }
 
 LiveSetup BounceAudioProcessor::getSetup() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
   return setup_;
 }
 
 void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
   setup_ = setup;
-  sync_shared_controls(setup_);
-  recompute_domain(setup_);
-  for (auto& b : setup_.balls) {
-    b.init.g = setup_.gravity;
-  }
-  if (!playing_.load()) {
-    playback_.reset(setup_);
-    play_time_.store(0.0);
-    collision_count_.store(0);
-    reset_midi_note_state(pending_offs_, active_notes_);
+  normalise(setup_);
+  if (!transport_running_.load()) {
+    // Stopped: the audio side shows the new setup at t = 0 (MIDI note state cleared).
+    rt_->load(setup_, false);
   }
 }
 
 void BounceAudioProcessor::play() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  playback_.reset(setup_);
-  play_time_.store(0.0);
-  collision_count_.store(0);
-  reset_midi_note_state(pending_offs_, active_notes_);
-  playing_.store(true);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  rt_->load(setup_, true);
+  transport_running_.store(true);
 }
 
-void BounceAudioProcessor::pause() { playing_.store(false); }
+void BounceAudioProcessor::pause() {
+  rt_->pause();
+  transport_running_.store(false);
+}
 
 void BounceAudioProcessor::resetPlay() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  playing_.store(false);
-  playback_.reset(setup_);
-  play_time_.store(0.0);
-  collision_count_.store(0);
-  reset_midi_note_state(pending_offs_, active_notes_);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  transport_running_.store(false);
+  rt_->load(setup_, false);
 }
 
-void BounceAudioProcessor::syncEditorDisplay() {
-  // Poses / counters are updated by processBlock; editor only repaints.
-}
-
-LiveBallPose BounceAudioProcessor::ballPose(int index) const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return playback_.pose(index, play_time_.load());
-}
-
-int BounceAudioProcessor::ballCount() const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return playback_.ball_count();
+const DisplaySnapshot& BounceAudioProcessor::pullDisplay() {
+  rt_->read_display(display_);
+  rt_->collect_garbage();
+  return display_;
 }
 
 double BounceAudioProcessor::gravity() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
   return setup_.gravity;
 }
 
 void BounceAudioProcessor::setGravity(double g) {
-  std::lock_guard<std::mutex> lock(mutex_);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
   setup_.gravity = g;
   for (auto& b : setup_.balls) {
     b.init.g = g;
   }
-  if (!playing_.load()) {
-    playback_.reset(setup_);
+  if (!transport_running_.load()) {
+    rt_->load(setup_, false);
   }
 }
 

@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,18 +66,37 @@ struct LiveBallDebug {
   std::string settle_reason{};
 };
 
+// Most collision-search steps one advance_to() call takes, hence also the most
+// collisions it can report (each step applies at most one).
+constexpr int kMaxStepsPerAdvance = 256;
+
+// Signature shared by the frozen engine's search and its real-time copy (D37).
+using CollisionSearchFn = bounce::core::engine::BallCollisionStep (*)(
+    const bounce::core::curve::CompiledPiecewiseBezier&, const bounce::core::engine::BallisticInit&,
+    double x_min, double x_max, int depart_segment, double depart_s);
+
 // Owns mutable ActiveBall-equivalent state; advances by discovering the next
 // accepted collision only when wall/audio time reaches it.
+//
+// Real-time contract (B1.1): reset() copies the setup and may allocate, so it runs off
+// the audio thread. After it, restart(), prime(), advance_to(), seek(), pose() and the
+// event accessors never allocate, lock or throw.
 class LivePlayback {
 public:
+  // Copies the setup (allocates). Off the audio thread.
   void reset(const LiveSetup& setup);
+  // Back to t = 0 with the setup already held. Allocation-free.
+  void restart();
+  // Solves every ball's first contact now (the work advance_to would otherwise do on
+  // its first call). Same results either way; lets the caller keep it off the audio thread.
+  void prime();
   void seek(double t_abs);
   // Advance simulation clock to t_abs; returns number of NEW accepted collisions
-  // applied during this call (0..small). Each collision is solved live via
-  // step_ball_next_collision_bezier (max one accepted event of work per loop).
+  // applied during this call (0..kMaxStepsPerAdvance). Each ball's next contact is
+  // solved once, when its state changes, and kept until it is reached.
   int advance_to(double t_abs);
   LiveBallPose pose(int ball_index, double t_abs) const;
-  LiveBallDebug debug_ball(int ball_index) const;
+  LiveBallDebug debug_ball(int ball_index) const; // formats strings: not for the audio thread
   int ball_count() const { return ball_count_; }
   int event_count() const { return event_count_; }
   double sim_time() const { return sim_time_; }
@@ -85,28 +105,54 @@ public:
     return event_count_ > 0 ? &last_event_ : nullptr;
   }
   bool peek_next_event_time(double& t_out) const;
-  // Diagnosis: accepted collisions since last clear_diag_events() (ordered).
-  void clear_diag_events() { diag_events_.clear(); }
-  const std::vector<bounce::core::events::CollisionEvent>& diag_events() const {
-    return diag_events_;
+  // Accepted collisions since last clear_diag_events() (ordered). Fixed capacity
+  // kMaxStepsPerAdvance: clear before each advance_to() to see every event.
+  void clear_diag_events() {
+    diag_count_ = 0;
+    diag_dropped_ = 0;
   }
+  std::span<const bounce::core::events::CollisionEvent> diag_events() const {
+    return {diag_events_.data(), static_cast<std::size_t>(diag_count_)};
+  }
+  // Events not recorded since the last clear because the buffer was full.
+  int diag_dropped() const { return diag_dropped_; }
+  // Which collision search to use (default: the real-time copy). Tests swap in the
+  // frozen engine to check that both give the same events bit for bit.
+  void set_collision_search(CollisionSearchFn fn) { search_ = fn; }
+  // false: re-solve every ball's next contact on every step, as the C-004 live path
+  // did before B1.1. Tests use it as the reference for the cache; never in the plugin.
+  void set_cache_steps(bool on) { cache_steps_ = on; }
 
 private:
+  enum class StopKind : unsigned char { None, FlightOnly, PhysicalSettle };
+
   struct BallRuntime {
     bounce::core::engine::ActiveBall active{};
     bounce::core::curve::Vec2 settle_pos{};
-    std::string settle_reason{};
     bool flight_only = false;
+    // Cached next contact for the ball's current state (valid until the state changes).
+    bool step_valid = false;
+    bounce::core::engine::BallCollisionStep step{};
+    // Why the ball stopped seeking contacts, kept as numbers so the audio thread never
+    // formats text; debug_ball() turns them into the reason string.
+    StopKind stop_kind = StopKind::None;
+    std::array<double, 4> stop_vals{};
   };
 
+  void solve_step(int ball_index);
+
   LiveSetup setup_{};
+  CollisionSearchFn search_ = nullptr;
+  bool cache_steps_ = true;
   std::array<BallRuntime, kMaxLiveBalls> balls_{};
   int ball_count_ = 0;
   double sim_time_ = 0.0;
   int event_count_ = 0;
   bool ready_ = false;
   bounce::core::events::CollisionEvent last_event_{};
-  std::vector<bounce::core::events::CollisionEvent> diag_events_{};
+  std::array<bounce::core::events::CollisionEvent, kMaxStepsPerAdvance> diag_events_{};
+  int diag_count_ = 0;
+  int diag_dropped_ = 0;
   // Cached earliest pending contact beyond last advance horizon (UI hint only).
   bool next_valid_ = false;
   int next_ball_index_ = -1;

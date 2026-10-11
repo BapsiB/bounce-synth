@@ -3,15 +3,20 @@
 
 #include "collision_midi.hpp"
 #include "live_playback.hpp"
+#include "rt_engine.hpp"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
-#include <vector>
 
 namespace bounce::plugin {
 
+// Threading (B1.1): processBlock only calls RtEngine::process(), which never allocates,
+// locks or blocks. Everything else here runs on the message thread (or the host's state
+// thread) and talks to the audio thread through RtEngine's lock-free hand-over.
 class BounceAudioProcessor : public juce::AudioProcessor {
 public:
   BounceAudioProcessor();
@@ -42,33 +47,38 @@ public:
 
   // --- Editor API (message thread) ---
   LiveSetup getSetup() const;
+  // Applies at once while stopped; while running, kept for the next Play.
   void setSetup(const LiveSetup& setup);
   void play();
   void pause();
   void resetPlay();
-  bool isPlaying() const { return playing_.load(); }
-  double playTime() const { return play_time_.load(); }
-  int collisionCount() const { return collision_count_.load(); }
-  LiveBallPose ballPose(int index) const;
-  int ballCount() const;
+  // Transport as last requested from the editor (the audio thread follows within a block).
+  bool isPlaying() const { return transport_running_.load(); }
   double gravity() const;
   void setGravity(double g);
 
-  // UI paint sync only — does NOT advance physics (processBlock owns advance/MIDI).
-  void syncEditorDisplay();
+  // Latest picture from the audio thread (poses, time, collision count); also frees
+  // programs the audio thread has retired. Call from the editor's timer.
+  const DisplaySnapshot& pullDisplay();
+  const DisplaySnapshot& display() const { return display_; }
+  // True when the display shows the program the latest command asked for.
+  bool displayIsCurrent() const { return display_.serial == rt_->last_serial(); }
+  // MIDI events left out because a block had more than the host's buffer holds.
+  std::uint64_t midiEventsDropped() const { return midi_events_dropped_.load(); }
 
 private:
-  mutable std::mutex mutex_;
+  // Message-side copy of the setup (editor and host state). The audio thread never
+  // reads it, so this mutex is never taken in processBlock.
+  mutable std::mutex setup_mutex_;
   LiveSetup setup_;
-  LivePlayback playback_;
-  std::atomic<bool> playing_{false};
-  std::atomic<double> play_time_{0.0};
-  std::atomic<int> collision_count_{0};
+  std::atomic<bool> transport_running_{false};
+  std::atomic<std::uint64_t> midi_events_dropped_{0};
+  static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
   double sample_rate_ = 44100.0;
 
-  std::vector<PendingNoteOff> pending_offs_;
-  std::vector<ActiveBallNote> active_notes_;
-  std::vector<MidiEmit> emit_scratch_;
+  std::unique_ptr<RtEngine> rt_;
+  MidiEmitBuffer emit_buffer_; // audio thread only
+  DisplaySnapshot display_;    // message thread only
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessor)
 };
