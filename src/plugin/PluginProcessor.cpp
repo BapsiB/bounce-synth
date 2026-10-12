@@ -85,7 +85,29 @@ void BounceAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 }
 
 void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
-  juce::ignoreUnused(data, sizeInBytes); // B1.2
+  // B1.2: a restored setup replaces the current one and waits, stopped, at t = 0 (as a
+  // freshly opened project does); the same setup and Play give the same MIDI as before
+  // it was saved. Text that is not a Bounce setup leaves the current setup as it is.
+  LiveSetup restored;
+  SetupLoadReport report;
+  const bool ok = parse_state_blob(data, sizeInBytes, restored, report);
+  {
+    std::lock_guard<std::mutex> lock(setup_mutex_);
+    last_restore_ = report;
+    if (!ok) {
+      return;
+    }
+    setup_ = std::move(restored);
+    normalise(setup_);
+    transport_running_.store(false);
+    rt_->load(setup_, false);
+  }
+  setup_serial_.fetch_add(1);
+}
+
+SetupLoadReport BounceAudioProcessor::lastRestoreReport() const {
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  return last_restore_;
 }
 
 LiveSetup BounceAudioProcessor::getSetup() const {

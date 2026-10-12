@@ -13,6 +13,7 @@ constexpr float kCenterSnapPx = 6.0f; // screen pixels → world X via viewport
 
 BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     : AudioProcessorEditor(&p), proc_(p) {
+  seen_setup_serial_ = proc_.setupSerial(); // before the copy: a restore in between reloads
   edit_setup_ = proc_.getSetup();
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
@@ -377,6 +378,15 @@ void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
 }
 
 void BounceAudioProcessorEditor::timerCallback() {
+  // The host restored a state (B1.2): show and edit the restored setup.
+  if (const auto serial = proc_.setupSerial(); serial != seen_setup_serial_) {
+    seen_setup_serial_ = serial;
+    edit_setup_ = proc_.getSetup();
+    drag_ = {};
+    peer_snap_active_ = false;
+    gravity_slider_.setValue(edit_setup_.gravity, juce::dontSendNotification);
+    balls_slider_.setValue(edit_setup_.line_count, juce::dontSendNotification);
+  }
   playing_local_ = proc_.isPlaying();
   const auto& shown = proc_.pullDisplay();
 

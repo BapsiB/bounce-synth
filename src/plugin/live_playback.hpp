@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -166,9 +167,33 @@ void recompute_domain(LiveSetup& setup);
 // Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
 void regenerate_line_balls(LiveSetup& setup);
+// The saved setup (B1.2): the plugin's host state and the fixtures' format.
+// "schema": "bounce-plugin-setup", "version": kSetupSchemaVersion. Version history:
+//   1  "schema": "bounce-plugin-setup-v1", no version field (C-003-T1, C-004 fixtures)
+//   2  B1.2: the version field; numbers locale-independent (%.17g, read back bit for bit)
+// Reading: every field is optional and a missing or unusable one keeps the default
+// setup's value (noted in the report); unknown fields are skipped, so a state written by
+// a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
+// (malformed JSON, no or unknown schema) is refused.
+inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
+inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
+inline constexpr int kSetupSchemaVersion = 2;
+
+struct SetupLoadReport {
+  int version = 0;                // version the text was written with
+  std::string error;              // set when the text was refused
+  std::vector<std::string> notes; // fields that fell back to defaults, and why
+};
+
 std::string setup_to_json(const LiveSetup& setup);
 bool write_setup_json(const LiveSetup& setup, const std::string& path, std::string& error);
-// Minimal bounce-plugin-setup-v1 loader (fixture/smoke). Returns false + error on parse fail.
+// Parses a setup; on success the result is normalised (shared junctions, domain, g).
+// On failure `setup` is left untouched.
+bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& report);
+// The same, for a host's state blob (getStateInformation's bytes).
+bool parse_state_blob(const void* data, int size_in_bytes, LiveSetup& setup,
+                      SetupLoadReport& report);
+// Reads a setup file (fixtures, smoke). Returns false + error when refused.
 bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& error);
 
 // Fixed world-center X for vertical guide + mirror/center snaps (decision 26 / C-004-T4).

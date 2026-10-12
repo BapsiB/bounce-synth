@@ -121,6 +121,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_live_playback_rt.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_midi_emit.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_rt_engine.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_setup_state.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

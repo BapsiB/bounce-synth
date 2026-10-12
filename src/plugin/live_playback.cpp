@@ -11,6 +11,13 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 
 namespace bounce::plugin {
 namespace {
@@ -47,10 +54,32 @@ bounce::core::engine::ReflectedVelocity reflect_bezier(
   return out;
 }
 
+// Numbers in the setup text are locale-independent (a host may run with a decimal comma):
+// %.17g in the C locale out, a correctly rounded strtod in the C locale in, so a double
+// survives the round trip bit for bit (B1.2).
+#if defined(__APPLE__)
+locale_t c_locale() {
+  static const locale_t loc = newlocale(LC_ALL_MASK, "C", nullptr);
+  return loc;
+}
+#endif
+
 std::string fmt_num(double v) {
   char buf[64];
+#if defined(__APPLE__)
+  snprintf_l(buf, sizeof(buf), c_locale(), "%.17g", v);
+#else
   std::snprintf(buf, sizeof(buf), "%.17g", v);
+#endif
   return buf;
+}
+
+double c_strtod(const char* text) {
+#if defined(__APPLE__)
+  return strtod_l(text, nullptr, c_locale());
+#else
+  return std::strtod(text, nullptr);
+#endif
 }
 
 // Locate curve sample at world x (segment + s + y). Needed for vertical drops:
@@ -240,7 +269,8 @@ void recompute_domain(LiveSetup& setup) {
 std::string setup_to_json(const LiveSetup& setup) {
   std::ostringstream out;
   out << "{\n";
-  out << "  \"schema\": \"bounce-plugin-setup-v1\",\n";
+  out << "  \"schema\": \"" << kSetupSchema << "\",\n";
+  out << "  \"version\": " << kSetupSchemaVersion << ",\n";
   out << "  \"gravity\": " << fmt_num(setup.gravity) << ",\n";
   out << "  \"domain_min\": " << fmt_num(setup.domain_min) << ",\n";
   out << "  \"domain_max\": " << fmt_num(setup.domain_max) << ",\n";
@@ -305,376 +335,476 @@ bool write_setup_json(const LiveSetup& setup, const std::string& path, std::stri
 
 namespace {
 
-// Tiny helpers for bounce-plugin-setup-v1 (no third-party JSON).
-bool skip_ws(const std::string& s, std::size_t& i) {
-  while (i < s.size() && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) {
-    ++i;
-  }
-  return i < s.size();
-}
+// A small JSON reader for the setup (no third-party JSON). Parses the whole text into a
+// tree first, so unknown fields of any shape can be skipped (B1.2: a state written by a
+// later Bounce loads what this one knows).
+struct JsonValue {
+  enum class Kind { Null, Bool, Number, String, Array, Object };
+  Kind kind = Kind::Null;
+  bool boolean = false;
+  double number = 0.0;
+  std::string text;
+  std::vector<JsonValue> items;
+  std::vector<std::pair<std::string, JsonValue>> fields;
 
-bool match_lit(const std::string& s, std::size_t& i, const char* lit) {
-  if (!skip_ws(s, i)) {
+  const JsonValue* get(std::string_view key) const {
+    if (kind != Kind::Object) {
+      return nullptr;
+    }
+    for (const auto& f : fields) {
+      if (f.first == key) {
+        return &f.second;
+      }
+    }
+    return nullptr;
+  }
+};
+
+class JsonReader {
+public:
+  explicit JsonReader(std::string_view text) : s_(text) {}
+
+  bool parse(JsonValue& out, std::string& error) {
+    if (!value(out, 0)) {
+      error = error_.empty() ? "malformed JSON" : error_;
+      error += " at byte " + std::to_string(i_);
+      return false;
+    }
+    ws();
+    if (i_ != s_.size()) {
+      error = "trailing data after JSON at byte " + std::to_string(i_);
+      return false;
+    }
+    return true;
+  }
+
+private:
+  static constexpr int kMaxDepth = 32;
+
+  void ws() {
+    while (i_ < s_.size() && (s_[i_] == ' ' || s_[i_] == '\n' || s_[i_] == '\r' || s_[i_] == '\t')) {
+      ++i_;
+    }
+  }
+
+  bool fail(const char* what) {
+    if (error_.empty()) {
+      error_ = what;
+    }
     return false;
   }
-  const std::size_t n = std::char_traits<char>::length(lit);
-  if (i + n > s.size() || s.compare(i, n, lit) != 0) {
+
+  bool lit(std::string_view word) {
+    if (s_.substr(i_, word.size()) != word) {
+      return fail("unknown literal");
+    }
+    i_ += word.size();
+    return true;
+  }
+
+  bool value(JsonValue& v, int depth) {
+    if (depth > kMaxDepth) {
+      return fail("JSON nested too deep");
+    }
+    ws();
+    if (i_ >= s_.size()) {
+      return fail("unexpected end of JSON");
+    }
+    const char c = s_[i_];
+    if (c == '{') {
+      return object(v, depth);
+    }
+    if (c == '[') {
+      return array(v, depth);
+    }
+    if (c == '"') {
+      v.kind = JsonValue::Kind::String;
+      return string(v.text);
+    }
+    if (c == 't') {
+      v.kind = JsonValue::Kind::Bool;
+      v.boolean = true;
+      return lit("true");
+    }
+    if (c == 'f') {
+      v.kind = JsonValue::Kind::Bool;
+      v.boolean = false;
+      return lit("false");
+    }
+    if (c == 'n') {
+      v.kind = JsonValue::Kind::Null;
+      return lit("null");
+    }
+    v.kind = JsonValue::Kind::Number;
+    return number(v.number);
+  }
+
+  bool object(JsonValue& v, int depth) {
+    v.kind = JsonValue::Kind::Object;
+    ++i_; // {
+    ws();
+    if (i_ < s_.size() && s_[i_] == '}') {
+      ++i_;
+      return true;
+    }
+    while (true) {
+      ws();
+      std::string key;
+      if (i_ >= s_.size() || s_[i_] != '"' || !string(key)) {
+        return fail("expected a field name");
+      }
+      ws();
+      if (i_ >= s_.size() || s_[i_] != ':') {
+        return fail("expected ':'");
+      }
+      ++i_;
+      JsonValue child;
+      if (!value(child, depth + 1)) {
+        return false;
+      }
+      v.fields.emplace_back(std::move(key), std::move(child));
+      ws();
+      if (i_ < s_.size() && s_[i_] == ',') {
+        ++i_;
+        continue;
+      }
+      if (i_ < s_.size() && s_[i_] == '}') {
+        ++i_;
+        return true;
+      }
+      return fail("expected ',' or '}'");
+    }
+  }
+
+  bool array(JsonValue& v, int depth) {
+    v.kind = JsonValue::Kind::Array;
+    ++i_; // [
+    ws();
+    if (i_ < s_.size() && s_[i_] == ']') {
+      ++i_;
+      return true;
+    }
+    while (true) {
+      JsonValue child;
+      if (!value(child, depth + 1)) {
+        return false;
+      }
+      v.items.push_back(std::move(child));
+      ws();
+      if (i_ < s_.size() && s_[i_] == ',') {
+        ++i_;
+        continue;
+      }
+      if (i_ < s_.size() && s_[i_] == ']') {
+        ++i_;
+        return true;
+      }
+      return fail("expected ',' or ']'");
+    }
+  }
+
+  bool string(std::string& out) {
+    ++i_; // opening quote
+    out.clear();
+    while (i_ < s_.size() && s_[i_] != '"') {
+      char c = s_[i_++];
+      if (c == '\\') {
+        if (i_ >= s_.size()) {
+          return fail("unterminated string");
+        }
+        const char e = s_[i_++];
+        switch (e) {
+        case 'n': c = '\n'; break;
+        case 't': c = '\t'; break;
+        case 'r': c = '\r'; break;
+        case 'b': c = '\b'; break;
+        case 'f': c = '\f'; break;
+        case 'u':
+          // Setup keys and values are ASCII; a \u escape is kept as '?'.
+          if (i_ + 4 > s_.size()) {
+            return fail("bad \\u escape");
+          }
+          i_ += 4;
+          c = '?';
+          break;
+        default: c = e; break; // \" \\ \/
+        }
+      }
+      out.push_back(c);
+    }
+    if (i_ >= s_.size()) {
+      return fail("unterminated string");
+    }
+    ++i_; // closing quote
+    return true;
+  }
+
+  // JSON number grammar only (no "nan", "inf", hex, leading '+'), then a correctly
+  // rounded, locale-independent conversion: %.17g text reads back to the same bits.
+  bool number(double& out) {
+    const std::size_t start = i_;
+    if (i_ < s_.size() && s_[i_] == '-') {
+      ++i_;
+    }
+    const auto digits = [&] {
+      const std::size_t d0 = i_;
+      while (i_ < s_.size() && s_[i_] >= '0' && s_[i_] <= '9') {
+        ++i_;
+      }
+      return i_ > d0;
+    };
+    if (!digits()) {
+      return fail("expected a value");
+    }
+    if (i_ < s_.size() && s_[i_] == '.') {
+      ++i_;
+      if (!digits()) {
+        return fail("bad number");
+      }
+    }
+    if (i_ < s_.size() && (s_[i_] == 'e' || s_[i_] == 'E')) {
+      ++i_;
+      if (i_ < s_.size() && (s_[i_] == '+' || s_[i_] == '-')) {
+        ++i_;
+      }
+      if (!digits()) {
+        return fail("bad number");
+      }
+    }
+    const std::string token(s_.substr(start, i_ - start));
+    out = c_strtod(token.c_str());
+    return true;
+  }
+
+  std::string_view s_;
+  std::size_t i_ = 0;
+  std::string error_;
+};
+
+bool finite_number(const JsonValue* v, double& out) {
+  if (v == nullptr || v->kind != JsonValue::Kind::Number || !std::isfinite(v->number)) {
     return false;
   }
-  i += n;
+  out = v->number;
   return true;
 }
 
-bool parse_string(const std::string& s, std::size_t& i, std::string& out) {
-  if (!skip_ws(s, i) || s[i] != '"') {
+bool finite_vec2(const JsonValue* v, bounce::core::curve::Vec2& out) {
+  if (v == nullptr || v->kind != JsonValue::Kind::Array || v->items.size() != 2) {
     return false;
   }
-  ++i;
-  out.clear();
-  while (i < s.size() && s[i] != '"') {
-    out.push_back(s[i++]);
-  }
-  if (i >= s.size()) {
+  bounce::core::curve::Vec2 p{};
+  if (!finite_number(&v->items[0], p.x) || !finite_number(&v->items[1], p.y)) {
     return false;
   }
-  ++i;
+  out = p;
   return true;
 }
 
-bool parse_number(const std::string& s, std::size_t& i, double& out) {
-  if (!skip_ws(s, i)) {
+// An integer field: finite and whole, within [lo, hi] after clamping.
+bool int_number(const JsonValue* v, int lo, int hi, int& out) {
+  double d = 0.0;
+  if (!finite_number(v, d) || d != std::floor(d)) {
     return false;
   }
-  char* end = nullptr;
-  out = std::strtod(s.c_str() + i, &end);
-  if (end == s.c_str() + i) {
-    return false;
-  }
-  i = static_cast<std::size_t>(end - s.c_str());
+  out = static_cast<int>(std::clamp(d, static_cast<double>(lo), static_cast<double>(hi)));
   return true;
-}
-
-bool parse_int(const std::string& s, std::size_t& i, int& out) {
-  double v = 0.0;
-  if (!parse_number(s, i, v)) {
-    return false;
-  }
-  out = static_cast<int>(v);
-  return true;
-}
-
-bool parse_vec2(const std::string& s, std::size_t& i, bounce::core::curve::Vec2& out) {
-  if (!match_lit(s, i, "[")) {
-    return false;
-  }
-  if (!parse_number(s, i, out.x)) {
-    return false;
-  }
-  if (!match_lit(s, i, ",")) {
-    return false;
-  }
-  if (!parse_number(s, i, out.y)) {
-    return false;
-  }
-  return match_lit(s, i, "]");
 }
 
 } // namespace
 
+bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& report) {
+  report = {};
+  JsonValue root;
+  if (!JsonReader(text).parse(root, report.error)) {
+    return false;
+  }
+  if (root.kind != JsonValue::Kind::Object) {
+    report.error = "setup is not a JSON object";
+    return false;
+  }
+
+  // Version: "bounce-plugin-setup-v1" (C-003/C-004, no version field) or
+  // "bounce-plugin-setup" with "version": n (B1.2 on).
+  const JsonValue* schema = root.get("schema");
+  if (schema == nullptr || schema->kind != JsonValue::Kind::String) {
+    report.error = "no \"schema\": not a Bounce setup";
+    return false;
+  }
+  if (schema->text == kSetupSchemaV1) {
+    report.version = 1;
+  } else if (schema->text == kSetupSchema) {
+    double v = 0.0;
+    if (!finite_number(root.get("version"), v) || v != std::floor(v) || v < 1.0 ||
+        v > static_cast<double>(std::numeric_limits<int>::max())) {
+      report.error = "bad or missing \"version\"";
+      return false;
+    }
+    report.version = static_cast<int>(v);
+    if (report.version > kSetupSchemaVersion) {
+      report.notes.push_back("written by a later Bounce (version " +
+                             std::to_string(report.version) + "): fields it added are ignored");
+    }
+  } else {
+    report.error = "unsupported schema: " + schema->text;
+    return false;
+  }
+
+  // Every field is optional: a missing or unusable one keeps the default setup's value.
+  LiveSetup out = make_default_live_setup();
+  const auto note = [&](std::string what) { report.notes.push_back(std::move(what)); };
+
+  if (const JsonValue* g = root.get("gravity")) {
+    double v = 0.0;
+    if (finite_number(g, v) && v > 0.0) {
+      out.gravity = v;
+    } else {
+      note("gravity unusable: default kept");
+    }
+  }
+
+  if (const JsonValue* line = root.get("line")) {
+    if (const JsonValue* c = line->get("count")) {
+      if (!int_number(c, kMinLiveBalls, kMaxLiveBalls, out.line_count)) {
+        note("line.count unusable: default kept");
+      }
+    }
+    if (const JsonValue* p = line->get("p0"); p != nullptr && !finite_vec2(p, out.line_p0)) {
+      note("line.p0 unusable: default kept");
+    }
+    if (const JsonValue* p = line->get("p1"); p != nullptr && !finite_vec2(p, out.line_p1)) {
+      note("line.p1 unusable: default kept");
+    }
+  }
+
+  if (const JsonValue* curve = root.get("curve")) {
+    const JsonValue* family = curve->get("family");
+    const JsonValue* segs = curve->get("segments");
+    bool ok = family != nullptr && family->kind == JsonValue::Kind::String &&
+              family->text == "piecewise-bezier" && segs != nullptr &&
+              segs->kind == JsonValue::Kind::Array && !segs->items.empty();
+    std::vector<bounce::core::curve::CompiledBezierSegment> loaded;
+    if (ok) {
+      for (const auto& sv : segs->items) {
+        const JsonValue* kind = sv.get("kind");
+        const JsonValue* controls = sv.get("controls");
+        // The live editor shapes quadratic segments only (shared junctions, control 2).
+        if (kind == nullptr || kind->kind != JsonValue::Kind::String || kind->text != "quadratic" ||
+            controls == nullptr || controls->kind != JsonValue::Kind::Array ||
+            controls->items.size() != 3) {
+          ok = false;
+          break;
+        }
+        bounce::core::curve::CompiledBezierSegment seg{};
+        seg.kind = bounce::core::curve::BezierKind::Quadratic;
+        for (std::size_t c = 0; c < 3 && ok; ++c) {
+          ok = finite_vec2(&controls->items[c], seg.control[c]);
+        }
+        if (!ok) {
+          break;
+        }
+        loaded.push_back(seg);
+      }
+    }
+    if (ok) {
+      out.curve.segments = std::move(loaded);
+    } else {
+      note("curve unusable (needs quadratic piecewise-bezier segments): default line kept");
+    }
+  }
+
+  bool balls_loaded = false;
+  if (const JsonValue* balls = root.get("balls")) {
+    bool ok = balls->kind == JsonValue::Kind::Array && !balls->items.empty();
+    std::vector<LiveBallSpec> loaded;
+    if (ok) {
+      for (std::size_t i = 0; i < balls->items.size(); ++i) {
+        const JsonValue& bv = balls->items[i];
+        LiveBallSpec ball{};
+        ball.ball_id = static_cast<int>(i);
+        if (!finite_number(bv.get("x"), ball.init.x0) ||
+            !finite_number(bv.get("y"), ball.init.y0)) {
+          ok = false;
+          break;
+        }
+        if (const JsonValue* id = bv.get("ball_id")) {
+          int_number(id, 0, std::numeric_limits<int>::max(), ball.ball_id);
+        }
+        if (const JsonValue* v = bv.get("vx"); v != nullptr && !finite_number(v, ball.init.vx)) {
+          ok = false;
+          break;
+        }
+        if (const JsonValue* v = bv.get("vy"); v != nullptr && !finite_number(v, ball.init.vy)) {
+          ok = false;
+          break;
+        }
+        if (const JsonValue* v = bv.get("restitution")) {
+          double r = 1.0;
+          if (!finite_number(v, r)) {
+            ok = false;
+            break;
+          }
+          ball.restitution = std::clamp(r, 0.0, 1.0);
+        }
+        loaded.push_back(ball);
+      }
+    }
+    if (ok && static_cast<int>(loaded.size()) > kMaxLiveBalls) {
+      note("more than " + std::to_string(kMaxLiveBalls) + " balls: the first " +
+           std::to_string(kMaxLiveBalls) + " kept");
+      loaded.resize(static_cast<std::size_t>(kMaxLiveBalls));
+    }
+    if (ok) {
+      out.balls = std::move(loaded);
+      balls_loaded = true;
+    } else {
+      note("balls unusable: placed on the ball line instead");
+    }
+  }
+
+  if (balls_loaded) {
+    // The editor keeps the balls as saved only when the count matches the line's.
+    out.line_count = static_cast<int>(out.balls.size());
+  } else {
+    regenerate_line_balls(out);
+  }
+  for (auto& b : out.balls) {
+    b.init.g = out.gravity;
+  }
+  sync_shared_controls(out);
+  recompute_domain(out); // domain_min / domain_max in the text are informative only
+  setup = std::move(out);
+  return true;
+}
+
+bool parse_state_blob(const void* data, int size_in_bytes, LiveSetup& setup,
+                      SetupLoadReport& report) {
+  if (data == nullptr || size_in_bytes <= 0) {
+    report = {};
+    report.error = "empty state";
+    return false;
+  }
+  return parse_setup_json(
+      std::string_view(static_cast<const char*>(data), static_cast<std::size_t>(size_in_bytes)),
+      setup, report);
+}
+
 bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& error) {
-  std::ifstream f(path);
+  std::ifstream f(path, std::ios::binary);
   if (!f) {
     error = "failed to open " + path;
     return false;
   }
   std::ostringstream ss;
   ss << f.rdbuf();
-  const std::string text = ss.str();
-  std::size_t i = 0;
-  LiveSetup out{};
-  if (!match_lit(text, i, "{")) {
-    error = "expected object";
+  SetupLoadReport report;
+  if (!parse_setup_json(ss.str(), setup, report)) {
+    error = report.error;
     return false;
   }
-  bool first = true;
-  while (skip_ws(text, i) && text[i] != '}') {
-    if (!first) {
-      if (!match_lit(text, i, ",")) {
-        error = "expected comma between fields";
-        return false;
-      }
-    }
-    first = false;
-    std::string key;
-    if (!parse_string(text, i, key) || !match_lit(text, i, ":")) {
-      error = "bad field key";
-      return false;
-    }
-    if (key == "schema") {
-      std::string schema;
-      if (!parse_string(text, i, schema)) {
-        error = "bad schema";
-        return false;
-      }
-      if (schema != "bounce-plugin-setup-v1") {
-        error = "unsupported schema: " + schema;
-        return false;
-      }
-    } else if (key == "gravity") {
-      if (!parse_number(text, i, out.gravity)) {
-        error = "bad gravity";
-        return false;
-      }
-    } else if (key == "domain_min") {
-      if (!parse_number(text, i, out.domain_min)) {
-        error = "bad domain_min";
-        return false;
-      }
-    } else if (key == "domain_max") {
-      if (!parse_number(text, i, out.domain_max)) {
-        error = "bad domain_max";
-        return false;
-      }
-    } else if (key == "line") {
-      if (!match_lit(text, i, "{")) {
-        error = "bad line object";
-        return false;
-      }
-      bool lf = true;
-      while (skip_ws(text, i) && text[i] != '}') {
-        if (!lf && !match_lit(text, i, ",")) {
-          error = "bad line comma";
-          return false;
-        }
-        lf = false;
-        std::string lk;
-        if (!parse_string(text, i, lk) || !match_lit(text, i, ":")) {
-          error = "bad line key";
-          return false;
-        }
-        if (lk == "count") {
-          if (!parse_int(text, i, out.line_count)) {
-            error = "bad line.count";
-            return false;
-          }
-        } else if (lk == "p0") {
-          if (!parse_vec2(text, i, out.line_p0)) {
-            error = "bad line.p0";
-            return false;
-          }
-        } else if (lk == "p1") {
-          if (!parse_vec2(text, i, out.line_p1)) {
-            error = "bad line.p1";
-            return false;
-          }
-        } else {
-          error = "unknown line key: " + lk;
-          return false;
-        }
-      }
-      if (!match_lit(text, i, "}")) {
-        error = "unterminated line";
-        return false;
-      }
-    } else if (key == "curve") {
-      if (!match_lit(text, i, "{")) {
-        error = "bad curve object";
-        return false;
-      }
-      bool cf = true;
-      while (skip_ws(text, i) && text[i] != '}') {
-        if (!cf && !match_lit(text, i, ",")) {
-          error = "bad curve comma";
-          return false;
-        }
-        cf = false;
-        std::string ck;
-        if (!parse_string(text, i, ck) || !match_lit(text, i, ":")) {
-          error = "bad curve key";
-          return false;
-        }
-        if (ck == "family") {
-          std::string fam;
-          if (!parse_string(text, i, fam) || fam != "piecewise-bezier") {
-            error = "unsupported curve family";
-            return false;
-          }
-        } else if (ck == "segments") {
-          if (!match_lit(text, i, "[")) {
-            error = "bad segments";
-            return false;
-          }
-          bool sf = true;
-          while (skip_ws(text, i) && text[i] != ']') {
-            if (!sf && !match_lit(text, i, ",")) {
-              error = "bad segment comma";
-              return false;
-            }
-            sf = false;
-            if (!match_lit(text, i, "{")) {
-              error = "bad segment object";
-              return false;
-            }
-            bounce::core::curve::CompiledBezierSegment seg{};
-            seg.kind = bounce::core::curve::BezierKind::Quadratic;
-            bool sef = true;
-            while (skip_ws(text, i) && text[i] != '}') {
-              if (!sef && !match_lit(text, i, ",")) {
-                error = "bad segment field comma";
-                return false;
-              }
-              sef = false;
-              std::string sk;
-              if (!parse_string(text, i, sk) || !match_lit(text, i, ":")) {
-                error = "bad segment key";
-                return false;
-              }
-              if (sk == "kind") {
-                std::string kind;
-                if (!parse_string(text, i, kind) || kind != "quadratic") {
-                  error = "only quadratic segments supported";
-                  return false;
-                }
-              } else if (sk == "controls") {
-                if (!match_lit(text, i, "[")) {
-                  error = "bad controls";
-                  return false;
-                }
-                for (int c = 0; c < 3; ++c) {
-                  if (c && !match_lit(text, i, ",")) {
-                    error = "bad control comma";
-                    return false;
-                  }
-                  if (!parse_vec2(text, i, seg.control[static_cast<std::size_t>(c)])) {
-                    error = "bad control point";
-                    return false;
-                  }
-                }
-                if (!match_lit(text, i, "]")) {
-                  error = "unterminated controls";
-                  return false;
-                }
-              } else {
-                error = "unknown segment key: " + sk;
-                return false;
-              }
-            }
-            if (!match_lit(text, i, "}")) {
-              error = "unterminated segment";
-              return false;
-            }
-            out.curve.segments.push_back(seg);
-          }
-          if (!match_lit(text, i, "]")) {
-            error = "unterminated segments";
-            return false;
-          }
-        } else {
-          error = "unknown curve key: " + ck;
-          return false;
-        }
-      }
-      if (!match_lit(text, i, "}")) {
-        error = "unterminated curve";
-        return false;
-      }
-    } else if (key == "balls") {
-      if (!match_lit(text, i, "[")) {
-        error = "bad balls array";
-        return false;
-      }
-      bool bf = true;
-      while (skip_ws(text, i) && text[i] != ']') {
-        if (!bf && !match_lit(text, i, ",")) {
-          error = "bad ball comma";
-          return false;
-        }
-        bf = false;
-        if (!match_lit(text, i, "{")) {
-          error = "bad ball object";
-          return false;
-        }
-        LiveBallSpec ball{};
-        bool bef = true;
-        while (skip_ws(text, i) && text[i] != '}') {
-          if (!bef && !match_lit(text, i, ",")) {
-            error = "bad ball field comma";
-            return false;
-          }
-          bef = false;
-          std::string bk;
-          if (!parse_string(text, i, bk) || !match_lit(text, i, ":")) {
-            error = "bad ball key";
-            return false;
-          }
-          if (bk == "ball_id") {
-            if (!parse_int(text, i, ball.ball_id)) {
-              error = "bad ball_id";
-              return false;
-            }
-          } else if (bk == "x") {
-            if (!parse_number(text, i, ball.init.x0)) {
-              error = "bad ball.x";
-              return false;
-            }
-          } else if (bk == "y") {
-            if (!parse_number(text, i, ball.init.y0)) {
-              error = "bad ball.y";
-              return false;
-            }
-          } else if (bk == "vx") {
-            if (!parse_number(text, i, ball.init.vx)) {
-              error = "bad ball.vx";
-              return false;
-            }
-          } else if (bk == "vy") {
-            if (!parse_number(text, i, ball.init.vy)) {
-              error = "bad ball.vy";
-              return false;
-            }
-          } else if (bk == "restitution") {
-            if (!parse_number(text, i, ball.restitution)) {
-              error = "bad restitution";
-              return false;
-            }
-          } else {
-            error = "unknown ball key: " + bk;
-            return false;
-          }
-        }
-        if (!match_lit(text, i, "}")) {
-          error = "unterminated ball";
-          return false;
-        }
-        ball.init.g = out.gravity;
-        out.balls.push_back(ball);
-      }
-      if (!match_lit(text, i, "]")) {
-        error = "unterminated balls";
-        return false;
-      }
-    } else {
-      error = "unknown top-level key: " + key;
-      return false;
-    }
-  }
-  if (!match_lit(text, i, "}")) {
-    error = "unterminated root";
-    return false;
-  }
-  if (out.curve.segments.empty() || out.balls.empty()) {
-    error = "setup missing curve segments or balls";
-    return false;
-  }
-  if (out.line_count <= 0) {
-    out.line_count = static_cast<int>(out.balls.size());
-  }
-  for (auto& b : out.balls) {
-    b.init.g = out.gravity;
-  }
-  setup = std::move(out);
   return true;
 }
+
 
 void LivePlayback::reset(const LiveSetup& setup) {
   setup_ = setup;

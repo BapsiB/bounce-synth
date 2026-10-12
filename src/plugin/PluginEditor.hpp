@@ -59,6 +59,7 @@ private:
 
   BounceAudioProcessor& proc_;
   LiveSetup edit_setup_;
+  std::uint64_t seen_setup_serial_ = 0; // processor's setupSerial() edit_setup_ came from
   Viewport vp_{};
   HandleId drag_{};
   bool playing_local_ = false;

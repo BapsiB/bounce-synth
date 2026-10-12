@@ -63,6 +63,10 @@ public:
   const DisplaySnapshot& display() const { return display_; }
   // True when the display shows the program the latest command asked for.
   bool displayIsCurrent() const { return display_.serial == rt_->last_serial(); }
+  // Bumped when the host restores a state, so an open editor reloads its copy.
+  std::uint64_t setupSerial() const { return setup_serial_.load(); }
+  // What the last setStateInformation found (version, refusal, fields defaulted).
+  SetupLoadReport lastRestoreReport() const;
   // MIDI events left out because a block had more than the host's buffer holds.
   std::uint64_t midiEventsDropped() const { return midi_events_dropped_.load(); }
 
@@ -73,6 +77,8 @@ private:
   LiveSetup setup_;
   std::atomic<bool> transport_running_{false};
   std::atomic<std::uint64_t> midi_events_dropped_{0};
+  std::atomic<std::uint64_t> setup_serial_{0};
+  SetupLoadReport last_restore_; // guarded by setup_mutex_
   static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
   double sample_rate_ = 44100.0;
 
