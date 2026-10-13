@@ -215,29 +215,30 @@ LiveSetup make_default_live_setup() {
   return setup;
 }
 
+int clamp_line_count(int n) {
+  return n < kMinLiveBalls ? kMinLiveBalls : (n > kMaxLiveBalls ? kMaxLiveBalls : n);
+}
+
+LiveBallSpec line_ball(const LiveSetup& setup, int i, int n) {
+  const double t = (n == 1) ? 0.5 : static_cast<double>(i) / static_cast<double>(n - 1);
+  LiveBallSpec ball{};
+  ball.ball_id = i;
+  ball.init.x0 = (1.0 - t) * setup.line_p0.x + t * setup.line_p1.x;
+  ball.init.y0 = (1.0 - t) * setup.line_p0.y + t * setup.line_p1.y;
+  ball.init.vx = 0.0;
+  ball.init.vy = 0.0;
+  ball.init.g = setup.gravity;
+  ball.restitution = 1.0;
+  return ball;
+}
+
 void regenerate_line_balls(LiveSetup& setup) {
-  int n = setup.line_count;
-  if (n < kMinLiveBalls) {
-    n = kMinLiveBalls;
-  }
-  if (n > kMaxLiveBalls) {
-    n = kMaxLiveBalls;
-  }
+  const int n = clamp_line_count(setup.line_count);
   setup.line_count = n;
   setup.balls.clear();
   setup.balls.reserve(static_cast<std::size_t>(n));
   for (int i = 0; i < n; ++i) {
-    const double t =
-        (n == 1) ? 0.5 : static_cast<double>(i) / static_cast<double>(n - 1);
-    LiveBallSpec ball{};
-    ball.ball_id = i;
-    ball.init.x0 = (1.0 - t) * setup.line_p0.x + t * setup.line_p1.x;
-    ball.init.y0 = (1.0 - t) * setup.line_p0.y + t * setup.line_p1.y;
-    ball.init.vx = 0.0;
-    ball.init.vy = 0.0;
-    ball.init.g = setup.gravity;
-    ball.restitution = 1.0;
-    setup.balls.push_back(ball);
+    setup.balls.push_back(line_ball(setup, i, n));
   }
 }
 
@@ -808,6 +809,7 @@ bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& err
 
 void LivePlayback::reset(const LiveSetup& setup) {
   setup_ = setup;
+  setup_.balls.reserve(static_cast<std::size_t>(kMaxLiveBalls)); // restart_with never grows it
   sync_shared_controls(setup_);
   recompute_domain(setup_);
   for (auto& b : setup_.balls) {
@@ -840,10 +842,32 @@ void LivePlayback::restart() {
   }
   sim_time_ = 0.0;
   event_count_ = 0;
+  gravity_now_ = setup_.gravity;
   ready_ = ball_count_ > 0 && !setup_.curve.segments.empty();
   next_valid_ = false;
   last_event_ = {};
   clear_diag_events();
+}
+
+void LivePlayback::restart_with(double gravity, int line_count) {
+  const int n = clamp_line_count(line_count);
+  const bool same_balls = n == static_cast<int>(setup_.balls.size());
+  if (same_balls && gravity == setup_.gravity && at_start() && gravity_now_ == gravity) {
+    return; // nothing to change: keep the contacts already solved
+  }
+  setup_.gravity = gravity;
+  if (!same_balls) {
+    // Within the capacity reserved by reset(): no allocation.
+    setup_.line_count = n;
+    setup_.balls.resize(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+      setup_.balls[static_cast<std::size_t>(i)] = line_ball(setup_, i, n);
+    }
+  }
+  for (auto& b : setup_.balls) {
+    b.init.g = setup_.gravity;
+  }
+  restart();
 }
 
 void LivePlayback::prime() {
@@ -996,6 +1020,9 @@ int LivePlayback::advance_to(double t_abs) {
       ball.x_min = next_x_min(chosen_step.x, ball.init.vx);
       ball.depart_segment = chosen_step.segment_index;
       ball.depart_s = chosen_step.segment_s;
+      // B1.3: a gravity change reaches a ball here, as it leaves a contact, so its
+      // picture never jumps. Unchanged gravity: the same value, bit for bit.
+      ball.init.g = gravity_now_;
     }
 
     last_event_ = event;

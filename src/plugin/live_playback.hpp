@@ -84,10 +84,24 @@ using CollisionSearchFn = bounce::core::engine::BallCollisionStep (*)(
 // event accessors never allocate, lock or throw.
 class LivePlayback {
 public:
-  // Copies the setup (allocates). Off the audio thread.
+  // Copies the setup (allocates; room is kept for kMaxLiveBalls balls). Off the audio thread.
   void reset(const LiveSetup& setup);
   // Back to t = 0 with the setup already held. Allocation-free.
   void restart();
+  // B1.3: back to t = 0 with this start gravity and this many balls. When `line_count`
+  // differs from the balls held, the balls are placed afresh on the ball line, as
+  // regenerate_line_balls() places them (same arithmetic, bit for bit). Allocation-free.
+  // A program that has not advanced yet and already has these values is left as it is
+  // (keeping contacts prime() solved).
+  void restart_with(double gravity, int line_count);
+  // B1.3: gravity for what follows. A ball in flight keeps its arc (it is never moved);
+  // it takes `g` when it leaves its next accepted contact. Balls that have stopped seeking
+  // contacts keep theirs. restart() goes back to the setup's gravity. Allocation-free.
+  void set_gravity(double g) { gravity_now_ = g; }
+  double gravity_now() const { return gravity_now_; }
+  double start_gravity() const { return setup_.gravity; }
+  // True until the clock first moves forward from t = 0.
+  bool at_start() const { return sim_time_ == 0.0 && event_count_ == 0; }
   // Solves every ball's first contact now (the work advance_to would otherwise do on
   // its first call). Same results either way; lets the caller keep it off the audio thread.
   void prime();
@@ -143,6 +157,7 @@ private:
   void solve_step(int ball_index);
 
   LiveSetup setup_{};
+  double gravity_now_ = 0.0;
   CollisionSearchFn search_ = nullptr;
   bool cache_steps_ = true;
   std::array<BallRuntime, kMaxLiveBalls> balls_{};
@@ -167,6 +182,9 @@ void recompute_domain(LiveSetup& setup);
 // Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
 void regenerate_line_balls(LiveSetup& setup);
+int clamp_line_count(int n);
+// Ball i of n on the ball line P0→P1, at rest (what regenerate_line_balls writes).
+LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 // The saved setup (B1.2): the plugin's host state and the fixtures' format.
 // "schema": "bounce-plugin-setup", "version": kSetupSchemaVersion. Version history:
 //   1  "schema": "bounce-plugin-setup-v1", no version field (C-003-T1, C-004 fixtures)

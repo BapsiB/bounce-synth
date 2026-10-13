@@ -58,6 +58,9 @@ public:
   bool full() const {
     return head_.load(std::memory_order_relaxed) - tail_.load(std::memory_order_acquire) >= N;
   }
+  std::size_t free_slots() const {
+    return N - (head_.load(std::memory_order_relaxed) - tail_.load(std::memory_order_acquire));
+  }
   bool push(const T& v) {
     const std::size_t h = head_.load(std::memory_order_relaxed);
     if (h - tail_.load(std::memory_order_acquire) >= N) {

@@ -122,6 +122,82 @@ long hits() {
   return bounce_rt_trap_alloc_hits() + bounce_rt_trap_lock_hits() + bounce_rt_trap_io_hits();
 }
 
+// B1.3: host automation as JUCE's VST3 and AU wrappers deliver it: parameter values set
+// with setValue() on the audio thread, between blocks (the wrappers then notify JUCE's own
+// listeners; Bounce registers none and reads the values in processBlock). The trap is
+// armed around the setValue calls and processBlock alike.
+struct AutomationRun {
+  MidiRun midi;
+  long hits = 0;
+};
+
+AutomationRun automation_run(bool automate) {
+  constexpr double kSr = 48000.0;
+  constexpr int kBlock = 32;
+  constexpr long kBlocks = static_cast<long>(60.0 * kSr / kBlock);
+  bounce::plugin::BounceAudioProcessor proc;
+  proc.setRateAndBufferSizeDetails(kSr, kBlock);
+  proc.prepareToPlay(kSr, kBlock);
+  proc.setSetup(bowl_setup(proc.getSetup(), 30));
+  auto& params = proc.parameters();
+  auto* gravity = params.getParameter(bounce::plugin::param_id::kGravity);
+  auto* balls = params.getParameter(bounce::plugin::param_id::kBalls);
+  auto* run = params.getParameter(bounce::plugin::param_id::kRun);
+  juce::AudioBuffer<float> buffer(0, kBlock);
+  juce::MidiBuffer midi;
+  midi.ensureSize(2048);
+  AutomationRun r;
+  bounce_rt_trap_reset();
+  bounce_rt_trap_arm();
+  for (long b = 0; b < kBlocks; ++b) {
+    if (b == 0) {
+      run->setValue(1.0f);
+    }
+    if (automate) {
+      if (b % 750 == 0) { // every 0.5 s: gravity 6 … 24
+        gravity->setValue(gravity->convertTo0to1(6.0f + 2.0f * static_cast<float>((b / 750) % 10)));
+      }
+      if (b == 45000) { // 30 s: Balls 50 (waits for the next start), Run off …
+        balls->setValue(balls->convertTo0to1(50.0f));
+        run->setValue(0.0f);
+      }
+      if (b == 46500) { // … and on again at 31 s: from t = 0 with 50 balls
+        run->setValue(1.0f);
+      }
+    }
+    proc.processBlock(buffer, midi);
+    for (const auto meta : midi) {
+      const auto* d = meta.data;
+      ((d[0] & 0xF0) == 0x90 && d[2] > 0) ? ++r.midi.note_on : ++r.midi.note_off;
+      for (int k = 0; k < meta.numBytes; ++k) {
+        r.midi.hash = (r.midi.hash ^ d[k]) * 1099511628211ull;
+      }
+      r.midi.hash = (r.midi.hash ^ static_cast<std::uint64_t>(b * kBlock + meta.samplePosition)) *
+                    1099511628211ull;
+    }
+  }
+  bounce_rt_trap_disarm();
+  r.hits = hits();
+  const auto& shown = proc.pullDisplay();
+  std::printf("rt_check: automation %s 60 s alloc=%ld lock=%ld io=%ld note_on=%ld hash=%llx "
+              "balls_shown=%d display t=%.3f\n",
+              automate ? "on " : "off", bounce_rt_trap_alloc_hits(), bounce_rt_trap_lock_hits(),
+              bounce_rt_trap_io_hits(), r.midi.note_on,
+              static_cast<unsigned long long>(r.midi.hash), shown.ball_count, shown.play_time);
+  return r;
+}
+
+bool host_automation() {
+  const auto a = automation_run(true);
+  const auto b = automation_run(true);
+  const auto plain = automation_run(false);
+  const bool same = a.midi.hash == b.midi.hash && a.midi.note_on == b.midi.note_on;
+  const bool heard = a.midi.hash != plain.midi.hash;
+  std::printf("rt_check: automation replay %s, differs from no automation: %s\n",
+              same ? "SAME" : "DIFFER", heard ? "yes" : "NO");
+  return same && heard && a.hits == 0 && b.hits == 0 && plain.hits == 0 && a.midi.note_on > 0;
+}
+
 } // namespace
 
 int main() {
@@ -149,6 +225,7 @@ int main() {
   }
 
   const bool state_ok = state_round_trip();
+  const bool automation_ok = host_automation();
 
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
@@ -208,7 +285,10 @@ int main() {
         break;
       case 0: proc.setSetup(bowl_setup(setup, 1 + (i * 7) % 100)); break;
       case 1: proc.play(); break;
-      case 2: proc.setGravity(5.0 + static_cast<double>(i % 20)); break;
+      case 2:
+        proc.setGravity(5.0 + static_cast<double>(i % 20));
+        proc.setBallCount(1 + (i * 13) % 100);
+        break;
       case 3: proc.pause(); break;
       default: proc.resetPlay(); break;
       }
@@ -236,7 +316,7 @@ int main() {
   print_hits("processBlock while the editor side works");
   std::printf("rt_check: editor_calls=%d blocks=%ld\n", calls.load(), blocks2);
 
-  const bool ok = state_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
+  const bool ok = state_ok && automation_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
                   proc.midiEventsDropped() == 0;
   std::printf("rt_check: %s\n", ok ? "OK" : "FAIL");
   return ok ? 0 : 1;

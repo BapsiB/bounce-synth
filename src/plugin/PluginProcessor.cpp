@@ -15,12 +15,78 @@ void normalise(LiveSetup& setup) {
 }
 } // namespace
 
+juce::AudioProcessorValueTreeState::ParameterLayout
+BounceAudioProcessor::createParameterLayout() {
+  juce::AudioProcessorValueTreeState::ParameterLayout layout;
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{param_id::kGravity, 1}, "Gravity",
+      juce::NormalisableRange<float>(kGravityMin, kGravityMax, kGravityStep), kGravityDefault,
+      juce::AudioParameterFloatAttributes().withLabel("u/s2")));
+  layout.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID{param_id::kBalls, 1},
+                                                       "Balls", kMinLiveBalls, kMaxLiveBalls, 1));
+  layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{param_id::kRun, 1},
+                                                        "Run", false));
+  return layout;
+}
+
+RtParamValues BounceAudioProcessor::ParamSource::read() const noexcept {
+  // Each get() is one atomic load of the parameter's own value (current even when a host
+  // sets it without notifying listeners).
+  RtParamValues v;
+  v.gravity = static_cast<double>(gravity_.get());
+  v.ball_count = balls_.get();
+  v.run = run_.get();
+  return v;
+}
+
 BounceAudioProcessor::BounceAudioProcessor()
     // MIDI effect: no audio I/O required (silence if a host still presents buffers).
-    : AudioProcessor(BusesProperties()) {
-  setup_ = make_default_live_setup();
+    : AudioProcessor(BusesProperties()),
+      params_(*this, nullptr, "BounceParameters", createParameterLayout()) {
+  gravity_param_ =
+      dynamic_cast<juce::AudioParameterFloat*>(params_.getParameter(param_id::kGravity));
+  balls_param_ = dynamic_cast<juce::AudioParameterInt*>(params_.getParameter(param_id::kBalls));
+  run_param_ = dynamic_cast<juce::AudioParameterBool*>(params_.getParameter(param_id::kRun));
+  jassert(gravity_param_ != nullptr && balls_param_ != nullptr && run_param_ != nullptr);
+  param_source_ = std::make_unique<ParamSource>(*gravity_param_, *balls_param_, *run_param_);
+
+  setup_ = make_default_live_setup(); // gravity 11, one ball: the parameters' defaults
   normalise(setup_);
+  syncSetupFromParamsLocked();
   rt_ = std::make_unique<RtEngine>(setup_);
+  rt_->bind_params(param_source_.get());
+}
+
+void BounceAudioProcessor::setParam(juce::RangedAudioParameter& p, float value) {
+  // Compared as the parameter would store it (snapped to its step), so setting the
+  // value it already holds does not notify the host.
+  const float norm = p.convertTo0to1(value);
+  if (p.convertFrom0to1(norm) != p.convertFrom0to1(p.getValue())) {
+    p.setValueNotifyingHost(norm);
+  }
+}
+
+bool BounceAudioProcessor::pushSetupToParams(double gravity, int line_count) {
+  const auto g = static_cast<float>(gravity);
+  const float clamped = juce::jlimit(kGravityMin, kGravityMax, g);
+  setParam(*gravity_param_, clamped);
+  setParam(*balls_param_, static_cast<float>(clamp_line_count(line_count)));
+  return clamped == g;
+}
+
+void BounceAudioProcessor::syncSetupFromParamsLocked() {
+  const double g = static_cast<double>(gravity_param_->get());
+  if (setup_.gravity != g) {
+    setup_.gravity = g;
+    for (auto& b : setup_.balls) {
+      b.init.g = g;
+    }
+  }
+  const int n = balls_param_->get();
+  if (n != static_cast<int>(setup_.balls.size())) {
+    setup_.line_count = n;
+    regenerate_line_balls(setup_); // what the audio thread's restart_with does in place
+  }
 }
 
 void BounceAudioProcessor::prepareToPlay(double sampleRate, int) {
@@ -80,6 +146,7 @@ juce::AudioProcessorEditor* BounceAudioProcessor::createEditor() {
 }
 
 void BounceAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+  // Gravity and Balls are saved in the setup (B1.2's format, unchanged); Run is not saved.
   const auto json = setup_to_json(getSetup());
   destData.replaceAll(json.data(), static_cast<size_t>(json.size()));
 }
@@ -88,18 +155,26 @@ void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes
   // B1.2: a restored setup replaces the current one and waits, stopped, at t = 0 (as a
   // freshly opened project does); the same setup and Play give the same MIDI as before
   // it was saved. Text that is not a Bounce setup leaves the current setup as it is.
+  // B1.3: Gravity and Balls take the restored values; Run goes off.
   LiveSetup restored;
   SetupLoadReport report;
   const bool ok = parse_state_blob(data, sizeInBytes, restored, report);
+  if (!ok) {
+    std::lock_guard<std::mutex> lock(setup_mutex_);
+    last_restore_ = report;
+    return;
+  }
+  normalise(restored);
+  setParam(*run_param_, 0.0f);
+  if (!pushSetupToParams(restored.gravity, restored.line_count)) {
+    report.notes.push_back("gravity " + std::to_string(restored.gravity) +
+                           " outside the Gravity parameter's range: clamped");
+  }
   {
     std::lock_guard<std::mutex> lock(setup_mutex_);
     last_restore_ = report;
-    if (!ok) {
-      return;
-    }
     setup_ = std::move(restored);
-    normalise(setup_);
-    transport_running_.store(false);
+    syncSetupFromParamsLocked();
     rt_->load(setup_, false);
   }
   setup_serial_.fetch_add(1);
@@ -112,33 +187,39 @@ SetupLoadReport BounceAudioProcessor::lastRestoreReport() const {
 
 LiveSetup BounceAudioProcessor::getSetup() const {
   std::lock_guard<std::mutex> lock(setup_mutex_);
-  return setup_;
+  auto copy = setup_;
+  // The parameters may have moved since (host automation, generic editor).
+  const double g = static_cast<double>(gravity_param_->get());
+  copy.gravity = g;
+  for (auto& b : copy.balls) {
+    b.init.g = g;
+  }
+  if (const int n = balls_param_->get(); n != static_cast<int>(copy.balls.size())) {
+    copy.line_count = n;
+    regenerate_line_balls(copy);
+  }
+  return copy;
 }
 
 void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
+  LiveSetup s = setup;
+  normalise(s);
+  pushSetupToParams(s.gravity, s.line_count);
   std::lock_guard<std::mutex> lock(setup_mutex_);
-  setup_ = setup;
-  normalise(setup_);
-  if (!transport_running_.load()) {
-    // Stopped: the audio side shows the new setup at t = 0 (MIDI note state cleared).
-    rt_->load(setup_, false);
-  }
+  setup_ = std::move(s);
+  syncSetupFromParamsLocked();
+  // Stopped: the audio side shows it at t = 0 at once. Running: kept for the next start.
+  rt_->stage(setup_);
 }
 
-void BounceAudioProcessor::play() {
-  std::lock_guard<std::mutex> lock(setup_mutex_);
-  rt_->load(setup_, true);
-  transport_running_.store(true);
-}
+void BounceAudioProcessor::play() { setParam(*run_param_, 1.0f); }
 
-void BounceAudioProcessor::pause() {
-  rt_->pause();
-  transport_running_.store(false);
-}
+void BounceAudioProcessor::pause() { setParam(*run_param_, 0.0f); }
 
 void BounceAudioProcessor::resetPlay() {
+  setParam(*run_param_, 0.0f); // before the load: the audio thread sees both together
   std::lock_guard<std::mutex> lock(setup_mutex_);
-  transport_running_.store(false);
+  syncSetupFromParamsLocked();
   rt_->load(setup_, false);
 }
 
@@ -148,20 +229,12 @@ const DisplaySnapshot& BounceAudioProcessor::pullDisplay() {
   return display_;
 }
 
-double BounceAudioProcessor::gravity() const {
-  std::lock_guard<std::mutex> lock(setup_mutex_);
-  return setup_.gravity;
+void BounceAudioProcessor::setGravity(double g) {
+  setParam(*gravity_param_, juce::jlimit(kGravityMin, kGravityMax, static_cast<float>(g)));
 }
 
-void BounceAudioProcessor::setGravity(double g) {
-  std::lock_guard<std::mutex> lock(setup_mutex_);
-  setup_.gravity = g;
-  for (auto& b : setup_.balls) {
-    b.init.g = g;
-  }
-  if (!transport_running_.load()) {
-    rt_->load(setup_, false);
-  }
+void BounceAudioProcessor::setBallCount(int n) {
+  setParam(*balls_param_, static_cast<float>(clamp_line_count(n)));
 }
 
 } // namespace bounce::plugin

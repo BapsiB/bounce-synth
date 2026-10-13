@@ -9,7 +9,6 @@ namespace bounce::plugin {
 
 class BounceAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    private juce::Timer,
-                                   private juce::Slider::Listener,
                                    private juce::Button::Listener {
 public:
   explicit BounceAudioProcessorEditor(BounceAudioProcessor&);
@@ -23,7 +22,8 @@ public:
 
 private:
   void timerCallback() override;
-  void sliderValueChanged(juce::Slider*) override;
+  // B1.3: edit_setup_ takes Gravity and Balls as the parameters hold them now.
+  void syncFromParameters();
   void buttonClicked(juce::Button*) override;
 
   struct Viewport {
@@ -49,7 +49,6 @@ private:
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
-  void applyLineCount(int n);
   juce::Rectangle<int> canvasBounds() const;
   // Fixed x=0 center (decision 26) + 6-px snap thresholds.
   double curveCenterX() const;
@@ -81,6 +80,10 @@ private:
   juce::Slider balls_slider_;
   juce::Label balls_label_;
   juce::Label status_label_;
+  // B1.3: the sliders are the host parameters (after the sliders: destroyed first).
+  using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+  std::unique_ptr<SliderAttachment> gravity_attachment_;
+  std::unique_ptr<SliderAttachment> balls_attachment_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };

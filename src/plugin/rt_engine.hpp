@@ -42,6 +42,21 @@ struct RtProgram {
   static int instances();
 };
 
+// B1.3: the host parameters as the audio thread sees them at the start of a block.
+struct RtParamValues {
+  double gravity = 11.0;
+  bool run = false;
+  int ball_count = 1;
+};
+
+// Where process() reads the host parameters from. read() runs on the audio thread: it must
+// not allocate, lock or block (the processor reads JUCE's parameter atomics).
+class RtParamSource {
+public:
+  virtual ~RtParamSource() = default;
+  virtual RtParamValues read() const noexcept = 0;
+};
+
 // What the editor draws, written by the audio thread after every block.
 struct DisplaySnapshot {
   std::uint64_t serial = 0; // serial of the command whose program is shown
@@ -68,6 +83,22 @@ public:
   std::uint64_t load(const LiveSetup& setup, bool run);
   // Stops advancing (the program and its time stay as they are).
   std::uint64_t pause();
+  // B1.3: the program for the next start. While stopped the audio thread takes it at
+  // once (as load(setup, false) does); while running it keeps it until the next start,
+  // and the running program plays on untouched. Returns its serial.
+  std::uint64_t stage(const LiveSetup& setup);
+  // B1.3: read the host parameters from `source` at every block (nullptr: none). Call
+  // before the audio thread starts; `source` must outlive the engine. Once bound:
+  //  - Run alone starts and stops; a load()'s or pause()'s run flag is ignored. Run
+  //    turning on restarts from t = 0 (the staged program first, if one waits) with the
+  //    current Gravity and Balls; turning off stops where it is.
+  //  - Gravity, while running, reaches each ball at its next contact
+  //    (LivePlayback::set_gravity), so the picture never jumps.
+  //  - Gravity and Balls, while stopped at t = 0, restart the stopped program at once so
+  //    it shows them; otherwise they wait for the next start.
+  // Everything happens at block starts, so a replay with the same blocks and the same
+  // parameter values per block gives the same MIDI bit for bit.
+  void bind_params(const RtParamSource* source) { params_ = source; }
   // Frees programs the audio thread has retired. load()/pause() also do it.
   void collect_garbage();
   // Copies the newest display snapshot into `out`; false if none newer was written.
@@ -84,12 +115,15 @@ private:
     RtProgram* program = nullptr; // owned; nullptr for a pause
     bool run = false;
     std::uint64_t serial = 0;
+    bool stage = false; // B1.3: for the next start when running
   };
 
   std::uint64_t publish(Command* cmd);
   void collect_garbage_locked();
   static void destroy(Command* cmd);
   void pick_up() noexcept;
+  void apply_params() noexcept;
+  void start_from_params(const RtParamValues& v) noexcept;
   void write_display() noexcept;
 
   // Control side.
@@ -109,6 +143,14 @@ private:
   RtProgram* live_ = nullptr;
   bool running_ = false;
   std::uint64_t live_serial_ = 0;
+  const RtParamSource* params_ = nullptr;
+  bool param_run_prev_ = false;
+  // A staged command (B1.3) waiting for the next start; it carries the program. Retired
+  // (carrying the program it replaced) when that start takes it.
+  Command* staged_ = nullptr;
+  // A retired command that found the ring full (a start with no command picked up in the
+  // same block); pushed at a later block. pick_up() waits for it, so there is at most one.
+  Command* retire_later_ = nullptr;
 
   static_assert(std::atomic<Command*>::is_always_lock_free);
 };

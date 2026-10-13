@@ -14,6 +14,17 @@
 
 namespace bounce::plugin {
 
+// B1.3: host parameters. IDs are part of saved host projects and automation: never rename.
+namespace param_id {
+inline constexpr const char* kGravity = "gravity";
+inline constexpr const char* kBalls = "balls";
+inline constexpr const char* kRun = "run";
+} // namespace param_id
+inline constexpr float kGravityMin = 1.0f;
+inline constexpr float kGravityMax = 30.0f;
+inline constexpr float kGravityStep = 0.01f;
+inline constexpr float kGravityDefault = 11.0f;
+
 // Threading (B1.1): processBlock only calls RtEngine::process(), which never allocates,
 // locks or blocks. Everything else here runs on the message thread (or the host's state
 // thread) and talks to the audio thread through RtEngine's lock-free hand-over.
@@ -45,17 +56,31 @@ public:
   void getStateInformation(juce::MemoryBlock& destData) override;
   void setStateInformation(const void* data, int sizeInBytes) override;
 
+  // --- Host parameters (B1.3) ---
+  // Gravity, Balls and Run. Gravity and Balls are the setup's gravity and line count (the
+  // saved state keeps them there); Run is the transport and is not saved. The audio thread
+  // reads them at every block (RtEngine::bind_params).
+  juce::AudioProcessorValueTreeState& parameters() { return params_; }
+
   // --- Editor API (message thread) ---
+  // The setup, with Gravity and Balls as the parameters hold them now.
   LiveSetup getSetup() const;
-  // Applies at once while stopped; while running, kept for the next Play.
+  // Sets Gravity and Balls from the setup. Applies at once while stopped; while running,
+  // kept for the next start.
   void setSetup(const LiveSetup& setup);
+  // Run on: from t = 0 with the current setup, Gravity and Balls.
   void play();
+  // Run off: stops where it is (the next Play starts again from t = 0).
   void pause();
+  // Run off, back to t = 0.
   void resetPlay();
-  // Transport as last requested from the editor (the audio thread follows within a block).
-  bool isPlaying() const { return transport_running_.load(); }
-  double gravity() const;
+  // The Run parameter (the audio thread follows within a block).
+  bool isPlaying() const { return run_param_->get(); }
+  double gravity() const { return static_cast<double>(gravity_param_->get()); }
+  int ballCount() const { return balls_param_->get(); }
+  // Sets the Gravity parameter: while running, each ball takes it at its next contact.
   void setGravity(double g);
+  void setBallCount(int n);
 
   // Latest picture from the audio thread (poses, time, collision count); also frees
   // programs the audio thread has retired. Call from the editor's timer.
@@ -71,11 +96,39 @@ public:
   std::uint64_t midiEventsDropped() const { return midi_events_dropped_.load(); }
 
 private:
+  // Reads the three parameters' atomics: what the audio thread sees of them.
+  class ParamSource final : public RtParamSource {
+  public:
+    ParamSource(const juce::AudioParameterFloat& g, const juce::AudioParameterInt& n,
+                const juce::AudioParameterBool& run)
+        : gravity_(g), balls_(n), run_(run) {}
+    RtParamValues read() const noexcept override;
+
+  private:
+    const juce::AudioParameterFloat& gravity_;
+    const juce::AudioParameterInt& balls_;
+    const juce::AudioParameterBool& run_;
+  };
+
+  static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+  // setup_ takes Gravity and Balls from the parameters (balls placed afresh on the line
+  // when the count differs). Caller holds setup_mutex_.
+  void syncSetupFromParamsLocked();
+  // The parameters take the setup's gravity (clamped to the range) and line count. Not
+  // under setup_mutex_: the host may be called back. Returns false if gravity was clamped.
+  bool pushSetupToParams(double gravity, int line_count);
+  static void setParam(juce::RangedAudioParameter& p, float value);
+
+  juce::AudioProcessorValueTreeState params_;
+  juce::AudioParameterFloat* gravity_param_ = nullptr;
+  juce::AudioParameterInt* balls_param_ = nullptr;
+  juce::AudioParameterBool* run_param_ = nullptr;
+  std::unique_ptr<ParamSource> param_source_;
+
   // Message-side copy of the setup (editor and host state). The audio thread never
   // reads it, so this mutex is never taken in processBlock.
   mutable std::mutex setup_mutex_;
   LiveSetup setup_;
-  std::atomic<bool> transport_running_{false};
   std::atomic<std::uint64_t> midi_events_dropped_{0};
   std::atomic<std::uint64_t> setup_serial_{0};
   SetupLoadReport last_restore_; // guarded by setup_mutex_

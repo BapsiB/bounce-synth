@@ -36,19 +36,21 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   pause_btn_.addListener(this);
   reset_btn_.addListener(this);
 
+  // B1.3: the sliders drive the host parameters (range, value and automation gestures
+  // come from the attachment); the timer brings the setup in line with them.
   gravity_label_.setText("Gravity", juce::dontSendNotification);
-  gravity_slider_.setRange(1.0, 30.0, 0.1);
-  gravity_slider_.setValue(edit_setup_.gravity, juce::dontSendNotification);
   gravity_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
-  gravity_slider_.addListener(this);
+  gravity_slider_.setTitle("Gravity");
+  gravity_attachment_ = std::make_unique<SliderAttachment>(proc_.parameters(),
+                                                           param_id::kGravity, gravity_slider_);
+  gravity_slider_.setNumDecimalPlacesToDisplay(2);
 
   balls_label_.setText("Balls", juce::dontSendNotification);
-  balls_slider_.setRange(static_cast<double>(kMinLiveBalls),
-                         static_cast<double>(kMaxLiveBalls), 1.0);
-  balls_slider_.setValue(edit_setup_.line_count, juce::dontSendNotification);
   balls_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
   balls_slider_.setSliderStyle(juce::Slider::LinearHorizontal);
-  balls_slider_.addListener(this);
+  balls_slider_.setTitle("Balls");
+  balls_attachment_ =
+      std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kBalls, balls_slider_);
 
   status_label_.setJustificationType(juce::Justification::centredLeft);
   status_label_.setText(
@@ -63,8 +65,6 @@ BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
   play_btn_.removeListener(this);
   pause_btn_.removeListener(this);
   reset_btn_.removeListener(this);
-  gravity_slider_.removeListener(this);
-  balls_slider_.removeListener(this);
   stopTimer();
 }
 
@@ -107,12 +107,20 @@ double BounceAudioProcessorEditor::maybeSnapX(double wx) const {
   return maybe_snap_x(wx, curveCenterX(), snapThresholdWorldX());
 }
 
-void BounceAudioProcessorEditor::applyLineCount(int n) {
-  edit_setup_.line_count = n;
-  regenerate_line_balls(edit_setup_);
-  sync_shared_controls(edit_setup_);
-  recompute_domain(edit_setup_);
-  proc_.setSetup(edit_setup_);
+void BounceAudioProcessorEditor::syncFromParameters() {
+  const double g = proc_.gravity();
+  if (edit_setup_.gravity != g) {
+    edit_setup_.gravity = g;
+    for (auto& b : edit_setup_.balls) {
+      b.init.g = g;
+    }
+  }
+  if (const int n = proc_.ballCount(); n != static_cast<int>(edit_setup_.balls.size())) {
+    // The audio thread places the same balls (restart_with) at the next start, or at once
+    // while stopped at t = 0.
+    edit_setup_.line_count = n;
+    regenerate_line_balls(edit_setup_);
+  }
 }
 
 BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
@@ -384,38 +392,30 @@ void BounceAudioProcessorEditor::timerCallback() {
     edit_setup_ = proc_.getSetup();
     drag_ = {};
     peer_snap_active_ = false;
-    gravity_slider_.setValue(edit_setup_.gravity, juce::dontSendNotification);
-    balls_slider_.setValue(edit_setup_.line_count, juce::dontSendNotification);
   }
+  syncFromParameters();
   playing_local_ = proc_.isPlaying();
   const auto& shown = proc_.pullDisplay();
 
+  // Nothing changes without a visible reason: a ball count set while running waits for
+  // the next Play, and says so.
+  juce::String waiting;
+  if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
+      shown.ball_count != edit_setup_.line_count) {
+    waiting = "  (Balls " + juce::String(edit_setup_.line_count) + " from the next Play)";
+  }
   status_label_.setText(
       "t=" + juce::String(shown.play_time, 3) + "s  collisions=" +
-          juce::String(shown.collision_count) + "  N=" +
-          juce::String(edit_setup_.line_count) +
-          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]"),
+          juce::String(shown.collision_count) + "  N=" + juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
+          "  g=" + juce::String(edit_setup_.gravity, 2) +
+          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + waiting,
       juce::dontSendNotification);
   repaint();
 }
 
-void BounceAudioProcessorEditor::sliderValueChanged(juce::Slider* s) {
-  if (s == &gravity_slider_) {
-    edit_setup_.gravity = gravity_slider_.getValue();
-    for (auto& b : edit_setup_.balls) {
-      b.init.g = edit_setup_.gravity;
-    }
-    proc_.setGravity(edit_setup_.gravity);
-    proc_.setSetup(edit_setup_);
-  } else if (s == &balls_slider_) {
-    applyLineCount(static_cast<int>(std::lround(balls_slider_.getValue())));
-    repaint();
-  }
-}
-
 void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {
+  // B1.3: Play and Pause set the Run parameter (a host sees and can record them).
   if (b == &play_btn_) {
-    proc_.setSetup(edit_setup_);
     proc_.play();
     playing_local_ = false;
   } else if (b == &pause_btn_) {
@@ -425,8 +425,6 @@ void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {
     proc_.resetPlay();
     playing_local_ = false;
     edit_setup_ = proc_.getSetup();
-    balls_slider_.setValue(edit_setup_.line_count, juce::dontSendNotification);
-    gravity_slider_.setValue(edit_setup_.gravity, juce::dontSendNotification);
   }
   repaint();
 }
