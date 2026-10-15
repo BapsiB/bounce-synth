@@ -145,17 +145,23 @@ inline void reset_midi_note_state(MidiNoteState& state) { state.reset(); }
 // Rule (SPEC §3): Note On at event time; Note Off at t_on + 0.10 s, or earlier if
 // the same ball_id collides again (cut prior note at the new collision sample).
 // No allocation, no locks, no exceptions.
-inline void emit_midi_for_block(double block_start_t, int n_samples, double sample_rate,
-                                std::span<const bounce::core::events::CollisionEvent> collisions,
-                                MidiNoteState& st, MidiEmitBuffer& out) {
+// B1.4: the general form. `origin_t` is the time of the block's sample 0; the block takes
+// the collisions and gate-offs with times in [block_start_t, block_end_t] (the window), each
+// at the sample nearest its time (round((t − origin_t) × rate), kept inside the block).
+// RtEngine passes the window [origin − ½ sample, origin + n − ½ sample], so every event goes
+// to the block holding its nearest sample whatever the block sizes: the same MIDI however
+// the host cuts its blocks. emit_midi_for_block() is the C-003-T1 form (window = block).
+inline void emit_midi_for_span(double origin_t, double block_start_t, double block_end_t,
+                               int n_samples, double sample_rate,
+                               std::span<const bounce::core::events::CollisionEvent> collisions,
+                               MidiNoteState& st, MidiEmitBuffer& out) {
   out.clear();
   if (sample_rate <= 0.0 || n_samples <= 0) {
     return;
   }
-  const double block_end_t = block_start_t + static_cast<double>(n_samples) / sample_rate;
 
   auto sample_of = [&](double t) -> int {
-    const double raw = std::round((t - block_start_t) * sample_rate);
+    const double raw = std::round((t - origin_t) * sample_rate);
     int s = static_cast<int>(raw);
     if (s < 0) {
       s = 0;
@@ -370,6 +376,17 @@ inline void emit_midi_for_block(double block_start_t, int n_samples, double samp
     }
     out.items[static_cast<std::size_t>(j + 1)] = key;
   }
+}
+
+// The C-003-T1 form: the block's end is its start plus n_samples / sample_rate.
+inline void emit_midi_for_block(double block_start_t, int n_samples, double sample_rate,
+                                std::span<const bounce::core::events::CollisionEvent> collisions,
+                                MidiNoteState& st, MidiEmitBuffer& out) {
+  const double block_end_t =
+      sample_rate > 0.0 ? block_start_t + static_cast<double>(n_samples) / sample_rate
+                        : block_start_t;
+  emit_midi_for_span(block_start_t, block_start_t, block_end_t, n_samples, sample_rate,
+                     collisions, st, out);
 }
 
 // The host's MIDI buffer (B1.1). JUCE 8.0.4's VST3, AU and AUv3 wrappers reserve 2048 bytes

@@ -43,6 +43,9 @@ struct LiveSetup {
   bounce::core::curve::Vec2 line_p0{-5.0, 7.0};
   bounce::core::curve::Vec2 line_p1{5.0, 7.0};
   int line_count = 1;
+  // B1.4: the transport settings, host parameters saved with the setup.
+  bool follow_host = true;
+  int restart_bars = 0; // 0 (off), 1, 2, 4 or 8
 };
 
 struct LiveBallPose {
@@ -189,13 +192,14 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 // "schema": "bounce-plugin-setup", "version": kSetupSchemaVersion. Version history:
 //   1  "schema": "bounce-plugin-setup-v1", no version field (C-003-T1, C-004 fixtures)
 //   2  B1.2: the version field; numbers locale-independent (%.17g, read back bit for bit)
+//   3  B1.4: "transport": {"follow_host": bool, "restart_bars": 0|1|2|4|8}
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 2;
+inline constexpr int kSetupSchemaVersion = 3;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

@@ -19,6 +19,8 @@ namespace param_id {
 inline constexpr const char* kGravity = "gravity";
 inline constexpr const char* kBalls = "balls";
 inline constexpr const char* kRun = "run";
+inline constexpr const char* kFollowHost = "follow_host"; // B1.4
+inline constexpr const char* kRestartBars = "restart_bars"; // B1.4
 } // namespace param_id
 inline constexpr float kGravityMin = 1.0f;
 inline constexpr float kGravityMax = 30.0f;
@@ -68,14 +70,24 @@ public:
   // Sets Gravity and Balls from the setup. Applies at once while stopped; while running,
   // kept for the next start.
   void setSetup(const LiveSetup& setup);
+  // B1.4: Follow host and Restart every (saved with the setup). With Follow host on and a
+  // host that reports a song position, the host's transport drives and Run is not used.
+  bool followHost() const { return follow_param_->get(); }
+  int restartBars() const { return restart_bars_from_index(restart_param_->getIndex()); }
+  // True when the host's transport drives Bounce (from the audio thread's latest
+  // picture; the Standalone app never has a host transport).
+  bool hostInCharge() const { return display_.host_in_charge; }
   // Run on: from t = 0 with the current setup, Gravity and Balls.
   void play();
   // Run off: stops where it is (the next Play starts again from t = 0).
   void pause();
   // Run off, back to t = 0.
   void resetPlay();
-  // The Run parameter (the audio thread follows within a block).
-  bool isPlaying() const { return run_param_->get(); }
+  // Whether the balls run: the host's transport when it is in charge (B1.4), else the Run
+  // parameter (the audio thread follows within a block). Message thread.
+  bool isPlaying() const {
+    return display_.host_in_charge ? display_.host_playing : run_param_->get();
+  }
   double gravity() const { return static_cast<double>(gravity_param_->get()); }
   int ballCount() const { return balls_param_->get(); }
   // Sets the Gravity parameter: while running, each ball takes it at its next contact.
@@ -96,19 +108,24 @@ public:
   std::uint64_t midiEventsDropped() const { return midi_events_dropped_.load(); }
 
 private:
-  // Reads the three parameters' atomics: what the audio thread sees of them.
+  // Reads the parameters' atomics: what the audio thread sees of them.
   class ParamSource final : public RtParamSource {
   public:
     ParamSource(const juce::AudioParameterFloat& g, const juce::AudioParameterInt& n,
-                const juce::AudioParameterBool& run)
-        : gravity_(g), balls_(n), run_(run) {}
+                const juce::AudioParameterBool& run, const juce::AudioParameterBool& follow,
+                const juce::AudioParameterChoice& restart)
+        : gravity_(g), balls_(n), run_(run), follow_(follow), restart_(restart) {}
     RtParamValues read() const noexcept override;
 
   private:
     const juce::AudioParameterFloat& gravity_;
     const juce::AudioParameterInt& balls_;
     const juce::AudioParameterBool& run_;
+    const juce::AudioParameterBool& follow_;
+    const juce::AudioParameterChoice& restart_;
   };
+  // B1.4: the host's transport as JUCE's playhead gives it, for one block. Audio thread.
+  HostPosition readHostPosition() const noexcept;
 
   static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
   // setup_ takes Gravity and Balls from the parameters (balls placed afresh on the line
@@ -117,12 +134,15 @@ private:
   // The parameters take the setup's gravity (clamped to the range) and line count. Not
   // under setup_mutex_: the host may be called back. Returns false if gravity was clamped.
   bool pushSetupToParams(double gravity, int line_count);
+  void pushTransportToParams(bool follow_host, int restart_bars);
   static void setParam(juce::RangedAudioParameter& p, float value);
 
   juce::AudioProcessorValueTreeState params_;
   juce::AudioParameterFloat* gravity_param_ = nullptr;
   juce::AudioParameterInt* balls_param_ = nullptr;
   juce::AudioParameterBool* run_param_ = nullptr;
+  juce::AudioParameterBool* follow_param_ = nullptr;
+  juce::AudioParameterChoice* restart_param_ = nullptr;
   std::unique_ptr<ParamSource> param_source_;
 
   // Message-side copy of the setup (editor and host state). The audio thread never

@@ -254,7 +254,12 @@ TEST_CASE("B1.3 Run: stopped emits nothing; on starts from t = 0; off stops; on 
   REQUIRE(engine.read_display(d));
   CHECK(!d.running);
   CHECK(d.play_time == doctest::Approx(10.0)); // stopped where it was
-  CHECK(during_stop.empty());
+  // B1.4: the stop ends the notes sounding, at its first sample; nothing else follows.
+  for (const auto& e : during_stop) {
+    CHECK(e.kind == bounce::plugin::MidiEmitKind::NoteOff);
+    CHECK(e.sample_offset == 0);
+  }
+  CHECK(during_stop.size() <= 10);
 
   params.run = true;
   const auto again = run_blocks(engine, 1875, 256, 48000.0);

@@ -282,6 +282,8 @@ std::string setup_to_json(const LiveSetup& setup) {
   out << "    \"p1\": [" << fmt_num(setup.line_p1.x) << ", " << fmt_num(setup.line_p1.y)
       << "]\n";
   out << "  },\n";
+  out << "  \"transport\": {\"follow_host\": " << (setup.follow_host ? "true" : "false")
+      << ", \"restart_bars\": " << setup.restart_bars << "},\n";
   out << "  \"curve\": {\n";
   out << "    \"family\": \"piecewise-bezier\",\n";
   out << "    \"segments\": [\n";
@@ -675,6 +677,25 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     }
     if (const JsonValue* p = line->get("p1"); p != nullptr && !finite_vec2(p, out.line_p1)) {
       note("line.p1 unusable: default kept");
+    }
+  }
+
+  if (const JsonValue* tr = root.get("transport")) {
+    if (const JsonValue* f = tr->get("follow_host")) {
+      if (f->kind == JsonValue::Kind::Bool) {
+        out.follow_host = f->boolean;
+      } else {
+        note("transport.follow_host unusable: default kept");
+      }
+    }
+    if (const JsonValue* r = tr->get("restart_bars")) {
+      double v = 0.0;
+      if (finite_number(r, v) &&
+          (v == 0.0 || v == 1.0 || v == 2.0 || v == 4.0 || v == 8.0)) {
+        out.restart_bars = static_cast<int>(v);
+      } else {
+        note("transport.restart_bars unusable (0, 1, 2, 4 or 8): default kept");
+      }
     }
   }
 

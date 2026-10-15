@@ -80,10 +80,17 @@ private:
   juce::Slider balls_slider_;
   juce::Label balls_label_;
   juce::Label status_label_;
+  // B1.4: Follow host and Restart every (hidden in the Standalone app: no host transport).
+  juce::ToggleButton follow_btn_{"Follow host"};
+  juce::Label restart_label_;
+  juce::ComboBox restart_box_;
+  bool show_transport_ = true;
   // B1.3: the sliders are the host parameters (after the sliders: destroyed first).
   using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
   std::unique_ptr<SliderAttachment> gravity_attachment_;
   std::unique_ptr<SliderAttachment> balls_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> follow_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> restart_attachment_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };

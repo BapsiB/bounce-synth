@@ -2,6 +2,9 @@
 #include "PluginProcessor.hpp"
 #include "PluginEditor.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace bounce::plugin {
 
 namespace {
@@ -26,6 +29,12 @@ BounceAudioProcessor::createParameterLayout() {
                                                        "Balls", kMinLiveBalls, kMaxLiveBalls, 1));
   layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{param_id::kRun, 1},
                                                         "Run", false));
+  // B1.4 (version hint 2: added after B1.3's parameters).
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{param_id::kFollowHost, 2}, "Follow host", true));
+  layout.add(std::make_unique<juce::AudioParameterChoice>(
+      juce::ParameterID{param_id::kRestartBars, 2}, "Restart every",
+      juce::StringArray{"Off", "1 bar", "2 bars", "4 bars", "8 bars"}, 0));
   return layout;
 }
 
@@ -36,7 +45,50 @@ RtParamValues BounceAudioProcessor::ParamSource::read() const noexcept {
   v.gravity = static_cast<double>(gravity_.get());
   v.ball_count = balls_.get();
   v.run = run_.get();
+  v.follow_host = follow_.get();
+  v.restart_bars = restart_bars_from_index(restart_.getIndex());
   return v;
+}
+
+HostPosition BounceAudioProcessor::readHostPosition() const noexcept {
+  // JUCE's wrappers fill PositionInfo from the host's process context without allocating.
+  // The Standalone app's player gives time in samples only: no song position, so Bounce
+  // keeps its own Run there.
+  HostPosition hp;
+  auto* head = getPlayHead();
+  if (head == nullptr) {
+    return hp;
+  }
+  const auto pos = head->getPosition();
+  if (!pos.hasValue()) {
+    return hp;
+  }
+  const auto ppq = pos->getPpqPosition();
+  const auto bpm = pos->getBpm();
+  if (!ppq.hasValue() || !bpm.hasValue() || !std::isfinite(*ppq) || !std::isfinite(*bpm) ||
+      *bpm <= 0.0) {
+    return hp;
+  }
+  hp.has_position = true;
+  hp.playing = pos->getIsPlaying();
+  hp.ppq = *ppq;
+  hp.bpm = *bpm;
+  if (const auto bar = pos->getPpqPositionOfLastBarStart(); bar.hasValue()) {
+    hp.has_bar_start = true;
+    hp.bar_start_ppq = *bar;
+  }
+  if (const auto ts = pos->getTimeSignature(); ts.hasValue()) {
+    hp.ts_numerator = ts->numerator;
+    hp.ts_denominator = ts->denominator;
+  }
+  if (pos->getIsLooping()) {
+    if (const auto loop = pos->getLoopPoints(); loop.hasValue()) {
+      hp.looping = true;
+      hp.loop_start_ppq = loop->ppqStart;
+      hp.loop_end_ppq = loop->ppqEnd;
+    }
+  }
+  return hp;
 }
 
 BounceAudioProcessor::BounceAudioProcessor()
@@ -47,8 +99,14 @@ BounceAudioProcessor::BounceAudioProcessor()
       dynamic_cast<juce::AudioParameterFloat*>(params_.getParameter(param_id::kGravity));
   balls_param_ = dynamic_cast<juce::AudioParameterInt*>(params_.getParameter(param_id::kBalls));
   run_param_ = dynamic_cast<juce::AudioParameterBool*>(params_.getParameter(param_id::kRun));
-  jassert(gravity_param_ != nullptr && balls_param_ != nullptr && run_param_ != nullptr);
-  param_source_ = std::make_unique<ParamSource>(*gravity_param_, *balls_param_, *run_param_);
+  follow_param_ =
+      dynamic_cast<juce::AudioParameterBool*>(params_.getParameter(param_id::kFollowHost));
+  restart_param_ =
+      dynamic_cast<juce::AudioParameterChoice*>(params_.getParameter(param_id::kRestartBars));
+  jassert(gravity_param_ != nullptr && balls_param_ != nullptr && run_param_ != nullptr &&
+          follow_param_ != nullptr && restart_param_ != nullptr);
+  param_source_ = std::make_unique<ParamSource>(*gravity_param_, *balls_param_, *run_param_,
+                                                *follow_param_, *restart_param_);
 
   setup_ = make_default_live_setup(); // gravity 11, one ball: the parameters' defaults
   normalise(setup_);
@@ -74,7 +132,14 @@ bool BounceAudioProcessor::pushSetupToParams(double gravity, int line_count) {
   return clamped == g;
 }
 
+void BounceAudioProcessor::pushTransportToParams(bool follow_host, int restart_bars) {
+  setParam(*follow_param_, follow_host ? 1.0f : 0.0f);
+  setParam(*restart_param_, static_cast<float>(std::max(0, restart_bars_index(restart_bars))));
+}
+
 void BounceAudioProcessor::syncSetupFromParamsLocked() {
+  setup_.follow_host = follow_param_->get();
+  setup_.restart_bars = restart_bars_from_index(restart_param_->getIndex());
   const double g = static_cast<double>(gravity_param_->get());
   if (setup_.gravity != g) {
     setup_.gravity = g;
@@ -123,7 +188,8 @@ void BounceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
   buffer.clear();
   midi.clear();
 
-  rt_->process(buffer.getNumSamples(), sample_rate_, emit_buffer_);
+  const HostPosition host = readHostPosition();
+  rt_->process(buffer.getNumSamples(), sample_rate_, emit_buffer_, &host);
 
   const int dropped =
       for_each_emit_within(emit_buffer_, kMaxHostMidiEventsPerBlock, [&](const MidiEmit& e) {
@@ -146,7 +212,7 @@ juce::AudioProcessorEditor* BounceAudioProcessor::createEditor() {
 }
 
 void BounceAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-  // Gravity and Balls are saved in the setup (B1.2's format, unchanged); Run is not saved.
+  // Gravity, Balls, Follow host and Restart every are saved in the setup; Run is not.
   const auto json = setup_to_json(getSetup());
   destData.replaceAll(json.data(), static_cast<size_t>(json.size()));
 }
@@ -166,6 +232,7 @@ void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes
   }
   normalise(restored);
   setParam(*run_param_, 0.0f);
+  pushTransportToParams(restored.follow_host, restored.restart_bars);
   if (!pushSetupToParams(restored.gravity, restored.line_count)) {
     report.notes.push_back("gravity " + std::to_string(restored.gravity) +
                            " outside the Gravity parameter's range: clamped");
@@ -189,6 +256,8 @@ LiveSetup BounceAudioProcessor::getSetup() const {
   std::lock_guard<std::mutex> lock(setup_mutex_);
   auto copy = setup_;
   // The parameters may have moved since (host automation, generic editor).
+  copy.follow_host = follow_param_->get();
+  copy.restart_bars = restart_bars_from_index(restart_param_->getIndex());
   const double g = static_cast<double>(gravity_param_->get());
   copy.gravity = g;
   for (auto& b : copy.balls) {

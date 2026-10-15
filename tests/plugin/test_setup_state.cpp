@@ -148,7 +148,8 @@ TEST_CASE("B1.2 setup round trip is bit for bit (random setups)") {
 TEST_CASE("B1.2 written state carries the schema version") {
   const auto text = setup_to_json(bounce::plugin::make_default_live_setup());
   CHECK(text.find("\"schema\": \"bounce-plugin-setup\"") != std::string::npos);
-  CHECK(text.find("\"version\": 2") != std::string::npos);
+  CHECK(text.find("\"version\": " + std::to_string(bounce::plugin::kSetupSchemaVersion)) !=
+        std::string::npos);
   LiveSetup out;
   SetupLoadReport report;
   REQUIRE(parse_setup_json(text, out, report));

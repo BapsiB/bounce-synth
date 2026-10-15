@@ -14,6 +14,7 @@
 //   through a lock-free ring for the control side to free.
 
 #include "collision_midi.hpp"
+#include "host_transport.hpp"
 #include "live_playback.hpp"
 #include "rt_buffers.hpp"
 
@@ -31,7 +32,24 @@ static_assert(kMaxCollisionsPerBlock == kMaxStepsPerAdvance,
 struct RtProgram {
   LivePlayback playback;
   MidiNoteState notes;
+  // B1.4: time since the program's start, counted in samples so it does not depend on
+  // how the host cuts its blocks: play_time = base_time + samples / rate.
   double play_time = 0.0;
+  double base_time = 0.0;
+  std::int64_t samples = 0;
+  double rate = 0.0;
+  // Where the physics is: half a sample behind play_time (RtEngine::advance). -1 before
+  // the first block (every event comes at t >= 0).
+  double horizon = -1.0;
+
+  // Back to t = 0.
+  void rewind() {
+    play_time = 0.0;
+    base_time = 0.0;
+    samples = 0;
+    rate = 0.0;
+    horizon = -1.0;
+  }
 
   RtProgram();
   ~RtProgram();
@@ -47,6 +65,9 @@ struct RtParamValues {
   double gravity = 11.0;
   bool run = false;
   int ball_count = 1;
+  // B1.4: follow the host's transport when it has one; restart every N bars (0: off).
+  bool follow_host = true;
+  int restart_bars = 0;
 };
 
 // Where process() reads the host parameters from. read() runs on the audio thread: it must
@@ -65,6 +86,12 @@ struct DisplaySnapshot {
   int collision_count = 0;
   int ball_count = 0;
   std::array<LiveBallPose, kMaxLiveBalls> poses{};
+  // B1.4: who drives the transport, and where the host is.
+  bool host_in_charge = false;
+  bool host_playing = false;
+  std::int64_t host_bar = 0;       // bar at the block's first sample, from 1
+  std::uint64_t restarts = 0;      // starts and restarts the host's transport caused
+  CueReason last_restart = CueReason::Transport;
 };
 
 class RtEngine {
@@ -96,8 +123,14 @@ public:
   //    (LivePlayback::set_gravity), so the picture never jumps.
   //  - Gravity and Balls, while stopped at t = 0, restart the stopped program at once so
   //    it shows them; otherwise they wait for the next start.
-  // Everything happens at block starts, so a replay with the same blocks and the same
-  // parameter values per block gives the same MIDI bit for bit.
+  //  - B1.4: when Follow host is on and process() is given a host position, the host's
+  //    transport takes Run's place (HostFollower): its start and every restart (a jump,
+  //    a loop wrapping, an N-bar section) start from rest at their sample, its stop stops.
+  //    Without a host position (the Standalone app), Run drives as above.
+  //  - B1.4: every stop and every restart ends the notes sounding, at its sample.
+  // Parameter changes take effect at block starts; host cues at their samples. A replay
+  // with the same parameter values per block and the same host positions gives the same
+  // MIDI bit for bit.
   void bind_params(const RtParamSource* source) { params_ = source; }
   // Frees programs the audio thread has retired. load()/pause() also do it.
   void collect_garbage();
@@ -108,7 +141,9 @@ public:
   // --- audio side ---
   // One block: applies the newest command, advances the running program to the block's
   // end and writes the block's MIDI into `out` (cleared first). Writes the display.
-  void process(int n_samples, double sample_rate, MidiEmitBuffer& out) noexcept;
+  // `host`: where the host's transport is at the block's first sample (nullptr: none).
+  void process(int n_samples, double sample_rate, MidiEmitBuffer& out,
+               const HostPosition* host = nullptr) noexcept;
 
 private:
   struct Command {
@@ -121,9 +156,14 @@ private:
   std::uint64_t publish(Command* cmd);
   void collect_garbage_locked();
   static void destroy(Command* cmd);
-  void pick_up() noexcept;
-  void apply_params() noexcept;
-  void start_from_params(const RtParamValues& v) noexcept;
+  void pick_up(MidiEmitBuffer& out) noexcept;
+  void plan_params(int n_samples, double sample_rate, const HostPosition* host) noexcept;
+  void apply_param_values() noexcept;
+  void apply_cue(const TransportCue& cue, MidiEmitBuffer& out) noexcept;
+  void start_from_params(const RtParamValues& v, int sample, MidiEmitBuffer& out) noexcept;
+  void advance(int from, int to, double sample_rate, MidiEmitBuffer& out) noexcept;
+  // Note-offs at `sample` for every note `p` has sounding; its note state cleared.
+  static void end_notes(RtProgram& p, int sample, MidiEmitBuffer& out) noexcept;
   void write_display() noexcept;
 
   // Control side.
@@ -145,6 +185,14 @@ private:
   std::uint64_t live_serial_ = 0;
   const RtParamSource* params_ = nullptr;
   bool param_run_prev_ = false;
+  // B1.4: this block's parameter values and transport cues; the host follower.
+  RtParamValues values_{};
+  CueList cues_{};
+  HostFollower follower_{};
+  bool host_in_charge_ = false;
+  std::uint64_t host_restarts_ = 0;
+  CueReason last_restart_ = CueReason::Transport;
+  MidiEmitBuffer segment_out_{}; // one segment's MIDI before it joins the block's
   // A staged command (B1.3) waiting for the next start; it carries the program. Retired
   // (carrying the program it replaced) when that start takes it.
   Command* staged_ = nullptr;

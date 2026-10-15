@@ -52,6 +52,23 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   balls_attachment_ =
       std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kBalls, balls_slider_);
 
+  // B1.4: the host's transport. The Standalone app has none, so it keeps Play and Pause.
+  show_transport_ = proc_.wrapperType != juce::AudioProcessor::wrapperType_Standalone;
+  follow_btn_.setTitle("Follow host");
+  follow_btn_.setTooltip("Start, stop and restart with the host's transport");
+  follow_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+      proc_.parameters(), param_id::kFollowHost, follow_btn_);
+  restart_label_.setText("Restart", juce::dontSendNotification);
+  restart_box_.setTitle("Restart every");
+  restart_box_.addItemList({"Off", "1 bar", "2 bars", "4 bars", "8 bars"}, 1);
+  restart_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+      proc_.parameters(), param_id::kRestartBars, restart_box_);
+  if (show_transport_) {
+    addAndMakeVisible(follow_btn_);
+    addAndMakeVisible(restart_label_);
+    addAndMakeVisible(restart_box_);
+  }
+
   status_label_.setJustificationType(juce::Justification::centredLeft);
   status_label_.setText(
       "Edit: drag line ends / Bézier. Balls N=1..100 on line (individual ball drag off).",
@@ -318,10 +335,17 @@ void BounceAudioProcessorEditor::resized() {
   reset_btn_.setBounds(top.removeFromLeft(72));
   top.removeFromLeft(16);
   gravity_label_.setBounds(top.removeFromLeft(58));
-  gravity_slider_.setBounds(top.removeFromLeft(200));
+  gravity_slider_.setBounds(top.removeFromLeft(show_transport_ ? 150 : 200));
   top.removeFromLeft(12);
   balls_label_.setBounds(top.removeFromLeft(42));
-  balls_slider_.setBounds(top.removeFromLeft(200));
+  balls_slider_.setBounds(top.removeFromLeft(show_transport_ ? 150 : 200));
+  if (show_transport_) {
+    top.removeFromLeft(12);
+    follow_btn_.setBounds(top.removeFromLeft(100));
+    top.removeFromLeft(4);
+    restart_label_.setBounds(top.removeFromLeft(54));
+    restart_box_.setBounds(top.removeFromLeft(90).withSizeKeepingCentre(90, 24));
+  }
 
   auto bottom = getLocalBounds().removeFromBottom(26).reduced(8, 2);
   status_label_.setBounds(bottom);
@@ -398,17 +422,30 @@ void BounceAudioProcessorEditor::timerCallback() {
   const auto& shown = proc_.pullDisplay();
 
   // Nothing changes without a visible reason: a ball count set while running waits for
-  // the next Play, and says so.
+  // the next Play (or the host's next start or restart), and says so.
   juce::String waiting;
   if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
       shown.ball_count != edit_setup_.line_count) {
-    waiting = "  (Balls " + juce::String(edit_setup_.line_count) + " from the next Play)";
+    waiting = "  (Balls " + juce::String(edit_setup_.line_count) +
+              (shown.host_in_charge ? " from the next restart)" : " from the next Play)");
   }
+  // B1.4: who drives the balls. While the host does, Play and Pause are not used.
+  juce::String transport;
+  if (shown.host_in_charge) {
+    transport = shown.host_playing
+                    ? "  host: playing, bar " + juce::String(shown.host_bar)
+                    : "  host: stopped (start the host to play)";
+    if (const int bars = proc_.restartBars(); bars > 0) {
+      transport += ", restart every " + juce::String(bars) + (bars == 1 ? " bar" : " bars");
+    }
+  }
+  play_btn_.setEnabled(!shown.host_in_charge);
+  pause_btn_.setEnabled(!shown.host_in_charge);
   status_label_.setText(
       "t=" + juce::String(shown.play_time, 3) + "s  collisions=" +
           juce::String(shown.collision_count) + "  N=" + juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
           "  g=" + juce::String(edit_setup_.gravity, 2) +
-          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + waiting,
+          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + transport + waiting,
       juce::dontSendNotification);
   repaint();
 }

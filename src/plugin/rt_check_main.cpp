@@ -10,7 +10,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
+#include <vector>
 #include <thread>
 
 namespace {
@@ -198,6 +200,139 @@ bool host_automation() {
   return same && heard && a.hits == 0 && b.hits == 0 && plain.hits == 0 && a.midi.note_on > 0;
 }
 
+// B1.4: a host's transport as JUCE's wrappers report it (PositionInfo from the playhead,
+// read in processBlock): a 4-bar loop on bars 5–8 at 120 BPM, Restart every 2 bars, 60 s
+// (7.5 passes) then 1 s stopped, in 448-sample blocks (they do not divide the loop). The
+// trap is armed throughout. Returns the hash of the whole run; checks every pass alike.
+class FakePlayHead final : public juce::AudioPlayHead {
+public:
+  PositionInfo info;
+  juce::Optional<PositionInfo> getPosition() const override { return info; }
+};
+
+struct LoopRun {
+  MidiRun midi;
+  long hits = 0;
+  bool passes_alike = false;
+  int passes = 0;
+  std::uint64_t restarts = 0;
+  long sounding_at_end = 0;
+};
+
+LoopRun loop_run() {
+  constexpr double kSr = 48000.0;
+  constexpr int kBlock = 448;
+  constexpr double kBpm = 120.0;
+  constexpr double kLoopStart = 16.0;
+  constexpr double kLoopEnd = 32.0;
+  constexpr std::int64_t kPass = 384000; // 16 quarters
+  constexpr std::int64_t kPlay = 60 * 48000;
+  constexpr std::int64_t kTotal = kPlay + 48000;
+  bounce::plugin::BounceAudioProcessor proc;
+  proc.setRateAndBufferSizeDetails(kSr, kBlock);
+  proc.prepareToPlay(kSr, kBlock);
+  proc.setSetup(bowl_setup(proc.getSetup(), 40));
+  auto* restart = proc.parameters().getParameter(bounce::plugin::param_id::kRestartBars);
+  restart->setValueNotifyingHost(restart->convertTo0to1(2.0f)); // index 2: "2 bars"
+  FakePlayHead head;
+  proc.setPlayHead(&head);
+  juce::AudioBuffer<float> buffer(0, kBlock);
+  juce::MidiBuffer midi;
+  midi.ensureSize(2048);
+
+  struct Ev {
+    std::int64_t at;
+    std::uint8_t b0, b1, b2;
+  };
+  std::vector<Ev> events;
+  events.reserve(40000);
+  LoopRun r;
+  double ppq = kLoopStart;
+  std::int64_t sample = 0;
+  bounce_rt_trap_reset();
+  bounce_rt_trap_arm();
+  while (sample < kTotal) {
+    const bool playing = sample < kPlay;
+    auto& info = head.info;
+    info.setIsPlaying(playing);
+    info.setPpqPosition(ppq);
+    info.setBpm(kBpm);
+    info.setTimeSignature(juce::AudioPlayHead::TimeSignature{4, 4});
+    info.setPpqPositionOfLastBarStart(std::floor(ppq / 4.0) * 4.0);
+    info.setIsLooping(true);
+    info.setLoopPoints(juce::AudioPlayHead::LoopPoints{kLoopStart, kLoopEnd});
+    info.setTimeInSamples(sample);
+    proc.processBlock(buffer, midi);
+    for (const auto meta : midi) {
+      const auto* d = meta.data;
+      ((d[0] & 0xF0) == 0x90 && d[2] > 0) ? ++r.midi.note_on : ++r.midi.note_off;
+      for (int k = 0; k < meta.numBytes; ++k) {
+        r.midi.hash = (r.midi.hash ^ d[k]) * 1099511628211ull;
+      }
+      const auto at = sample + meta.samplePosition;
+      r.midi.hash = (r.midi.hash ^ static_cast<std::uint64_t>(at)) * 1099511628211ull;
+      if (events.size() < events.capacity()) {
+        events.push_back({at, d[0], d[1], d[2]});
+      }
+    }
+    if (playing) {
+      ppq += kBlock * kBpm / (60.0 * kSr);
+      if (ppq >= kLoopEnd - 1e-9) { // the host wraps inside the block
+        ppq = kLoopStart + (ppq - kLoopEnd);
+      }
+    }
+    sample += kBlock;
+  }
+  bounce_rt_trap_disarm();
+  r.hits = hits();
+
+  // Every whole pass alike, relative to its start (the note-offs a wrap sends at the pass's
+  // first sample left out: the first pass has none).
+  auto pass_hash = [&](std::int64_t from) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (const auto& e : events) {
+      if (e.at < from || e.at >= from + kPass || (e.at == from && (e.b0 & 0xF0) != 0x90)) {
+        continue;
+      }
+      for (const auto byte : {e.b0, e.b1, e.b2}) {
+        h = (h ^ byte) * 1099511628211ull;
+      }
+      h = (h ^ static_cast<std::uint64_t>(e.at - from)) * 1099511628211ull;
+    }
+    return h;
+  };
+  const auto first = pass_hash(0);
+  r.passes_alike = true;
+  for (std::int64_t from = kPass; from + kPass <= kPlay; from += kPass) {
+    r.passes_alike = r.passes_alike && pass_hash(from) == first;
+    ++r.passes;
+  }
+  r.sounding_at_end = r.midi.note_on - r.midi.note_off;
+  r.restarts = proc.pullDisplay().restarts;
+  std::printf("rt_check: host loop bars 5-8, restart 2 bars, 60 s + stop alloc=%ld lock=%ld "
+              "io=%ld note_on=%ld note_off=%ld hash=%llx restarts=%llu passes_alike=%s (%d)\n",
+              bounce_rt_trap_alloc_hits(), bounce_rt_trap_lock_hits(), bounce_rt_trap_io_hits(),
+              r.midi.note_on, r.midi.note_off, static_cast<unsigned long long>(r.midi.hash),
+              static_cast<unsigned long long>(r.restarts), r.passes_alike ? "yes" : "NO",
+              r.passes + 1);
+  proc.setPlayHead(nullptr);
+  return r;
+}
+
+bool host_transport() {
+  const auto a = loop_run();
+  const auto b = loop_run();
+  const bool same = a.midi.hash == b.midi.hash && a.midi.note_on == b.midi.note_on;
+  std::printf("rt_check: host loop replay %s\n", same ? "SAME" : "DIFFER");
+  // The start, then a restart on every 2-bar line (192000 samples) the host played through:
+  // it plays every block that starts before 60 s, so up to sample 6429 × 448 = 2880192,
+  // and the line at exactly 60 s falls inside the last playing block: 16 in all.
+  const std::uint64_t played = (60 * 48000 + 447) / 448 * 448;
+  const std::uint64_t expected = (played - 1) / 192000 + 1;
+  return same && a.hits == 0 && b.hits == 0 && a.passes_alike && a.passes >= 6 &&
+         a.sounding_at_end == 0 && a.restarts == expected && a.midi.note_on > 0;
+}
+
 } // namespace
 
 int main() {
@@ -226,6 +361,7 @@ int main() {
 
   const bool state_ok = state_round_trip();
   const bool automation_ok = host_automation();
+  const bool transport_ok = host_transport();
 
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
@@ -316,7 +452,7 @@ int main() {
   print_hits("processBlock while the editor side works");
   std::printf("rt_check: editor_calls=%d blocks=%ld\n", calls.load(), blocks2);
 
-  const bool ok = state_ok && automation_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
+  const bool ok = state_ok && automation_ok && transport_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
                   proc.midiEventsDropped() == 0;
   std::printf("rt_check: %s\n", ok ? "OK" : "FAIL");
   return ok ? 0 : 1;

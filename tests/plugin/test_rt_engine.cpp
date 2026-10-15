@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <limits>
@@ -56,21 +57,23 @@ TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") 
   const int n = 64;
   const int blocks = static_cast<int>(20.0 * sr / n);
 
-  // Direct: the pre-B1.1 processBlock body, minus the lock.
+  // Direct: playback + emitter without the hand-over. B1.4: as RtEngine drives them, each
+  // block takes the events whose nearest sample is in it (window [k − ½, k + n − ½) samples).
   static bounce::plugin::LivePlayback pb;
   pb.reset(setup);
   static bounce::plugin::MidiNoteState state;
   state.reset();
   static MidiEmitBuffer out;
   std::vector<MidiEmit> direct;
-  double t = 0.0;
+  double lo = -1.0;
   for (int b = 0; b < blocks; ++b) {
-    const double end = t + static_cast<double>(n) / sr;
+    const double first = static_cast<double>(b) * n;
+    const double hi = (first + n - 0.5) / sr;
     pb.clear_diag_events();
-    pb.advance_to(end);
-    bounce::plugin::emit_midi_for_block(t, n, sr, pb.diag_events(), state, out);
+    pb.advance_to(hi);
+    bounce::plugin::emit_midi_for_span(first / sr, lo, hi, n, sr, pb.diag_events(), state, out);
     direct.insert(direct.end(), out.begin(), out.end());
-    t = end;
+    lo = hi;
   }
 
   RtEngine engine(setup);
@@ -79,6 +82,63 @@ TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") 
   MESSAGE("20 s, 100 balls: emits=" << direct.size());
   CHECK(direct.size() > 1000);
   CHECK(same_emits(direct, via_engine));
+
+  // Against the C-003-T1 rule (window = the block, the nearest sample kept inside it): the
+  // same events in the same order; only those in a block's last half-sample move, from its
+  // last sample to the next block's first.
+  pb.reset(setup);
+  state.reset();
+  std::vector<MidiEmit> c003;
+  std::vector<long long> c003_abs;
+  double t = 0.0;
+  for (int b = 0; b < blocks; ++b) {
+    const double end = t + static_cast<double>(n) / sr;
+    pb.clear_diag_events();
+    pb.advance_to(end);
+    bounce::plugin::emit_midi_for_block(t, n, sr, pb.diag_events(), state, out);
+    for (const auto& e : out) {
+      c003.push_back(e);
+      c003_abs.push_back(static_cast<long long>(b) * n + e.sample_offset);
+    }
+    t = end;
+  }
+  // Absolute samples of the engine's stream, in order.
+  std::vector<long long> eng_abs;
+  {
+    RtEngine again(setup);
+    again.load(setup, true);
+    for (int b = 0; b < blocks; ++b) {
+      again.process(n, sr, out);
+      for (const auto& e : out) {
+        eng_abs.push_back(static_cast<long long>(b) * n + e.sample_offset);
+      }
+    }
+  }
+  int moved = 0;
+  int other = 0;
+  const std::size_t common = std::min(c003.size(), via_engine.size());
+  for (std::size_t i = 0; i < common; ++i) {
+    const auto& a = c003[i];
+    const auto& e = via_engine[i];
+    if (a.kind != e.kind || a.ball_id != e.ball_id || !same_bits(a.t, e.t)) {
+      ++other;
+      continue;
+    }
+    const long long d = eng_abs[i] - c003_abs[i];
+    if (d == 0) {
+      continue;
+    }
+    if (d == 1 && a.sample_offset == n - 1 && e.sample_offset == 0) {
+      ++moved;
+    } else {
+      ++other;
+    }
+  }
+  MESSAGE("vs the C-003-T1 block rule: " << moved << " of " << common
+                                         << " events one sample later (next block's first), "
+                                         << other << " other differences");
+  CHECK(c003.size() == via_engine.size());
+  CHECK(other == 0);
 }
 
 TEST_CASE("B1.1 RtEngine replays bit-identically") {
