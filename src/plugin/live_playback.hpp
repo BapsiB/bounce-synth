@@ -113,6 +113,17 @@ public:
   // applied during this call (0..kMaxStepsPerAdvance). Each ball's next contact is
   // solved once, when its state changes, and kept until it is reached.
   int advance_to(double t_abs);
+  // B1.5: solves ahead, for up to `max_solves` balls (soonest contact first), the contact
+  // that follows each ball's next one, so a burst of simultaneous hits does not put all
+  // its searches in one audio block. advance_to() uses a solve made ahead only when the
+  // ball's state after the contact is the one it was solved for, bit for bit (else it
+  // solves again, as before), so the events are the same whether or when this runs.
+  // It does nothing in a call that finds gravity changed since the last one (the work
+  // would be stale by the contact). Allocation-free. Returns the number of balls solved.
+  int presolve(int max_solves);
+  // Contacts advance_to() took from presolve() / solved itself, since the last restart().
+  long presolve_hits() const { return presolve_hits_; }
+  long inline_solves() const { return inline_solves_; }
   LiveBallPose pose(int ball_index, double t_abs) const;
   LiveBallDebug debug_ball(int ball_index) const; // formats strings: not for the audio thread
   int ball_count() const { return ball_count_; }
@@ -136,7 +147,12 @@ public:
   int diag_dropped() const { return diag_dropped_; }
   // Which collision search to use (default: the real-time copy). Tests swap in the
   // frozen engine to check that both give the same events bit for bit.
-  void set_collision_search(CollisionSearchFn fn) { search_ = fn; }
+  void set_collision_search(CollisionSearchFn fn) {
+    search_ = fn;
+    for (auto& rt : balls_) {
+      rt.ahead_valid = false;
+    }
+  }
   // false: re-solve every ball's next contact on every step, as the C-004 live path
   // did before B1.1. Tests use it as the reference for the cache; never in the plugin.
   void set_cache_steps(bool on) { cache_steps_ = on; }
@@ -155,8 +171,26 @@ private:
     // formats text; debug_ball() turns them into the reason string.
     StopKind stop_kind = StopKind::None;
     std::array<double, 4> stop_vals{};
+    // B1.5: what presolve() found for the state after `step` (valid until consumed by
+    // solve_step() or a restart). `ahead_g`: the gravity that state was built with.
+    bool ahead_valid = false;
+    bool ahead_found = false;
+    bounce::core::engine::ActiveBall ahead_state{};
+    bounce::core::engine::BallCollisionStep ahead_step{};
+    double ahead_g = 0.0;
   };
 
+  // A ball's state after a contact (what advance_to() applies).
+  struct Transition {
+    bounce::core::engine::ActiveBall next{};
+    bool settles = false;
+    bounce::core::engine::ReflectedVelocity reflected{};
+  };
+  Transition transition(const bounce::core::engine::ActiveBall& ball,
+                        const bounce::core::engine::BallCollisionStep& step, double t_abs) const;
+  // The next contact from `ball`'s state; false when there is none (flight only).
+  bool compute_step(const bounce::core::engine::ActiveBall& ball,
+                    bounce::core::engine::BallCollisionStep& out) const;
   void solve_step(int ball_index);
 
   LiveSetup setup_{};
@@ -172,6 +206,9 @@ private:
   std::array<bounce::core::events::CollisionEvent, kMaxStepsPerAdvance> diag_events_{};
   int diag_count_ = 0;
   int diag_dropped_ = 0;
+  long presolve_hits_ = 0;
+  long inline_solves_ = 0;
+  double presolve_g_ = 0.0; // gravity at the last presolve() call
   // Cached earliest pending contact beyond last advance horizon (UI hint only).
   bool next_valid_ = false;
   int next_ball_index_ = -1;

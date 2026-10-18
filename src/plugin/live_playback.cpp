@@ -4,6 +4,8 @@
 #include "rt_collision.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -858,12 +860,16 @@ void LivePlayback::restart() {
     rt.flight_only = false;
     rt.step_valid = false;
     rt.step = {};
+    rt.ahead_valid = false;
     rt.stop_kind = StopKind::None;
     rt.stop_vals = {};
   }
   sim_time_ = 0.0;
   event_count_ = 0;
+  presolve_hits_ = 0;
+  inline_solves_ = 0;
   gravity_now_ = setup_.gravity;
+  presolve_g_ = gravity_now_;
   ready_ = ball_count_ > 0 && !setup_.curve.segments.empty();
   next_valid_ = false;
   last_event_ = {};
@@ -913,23 +919,55 @@ void LivePlayback::seek(double t_abs) {
   advance_to(t_abs);
 }
 
+// Next contact from `ball`'s state. A pure function of the state's init, x_min,
+// depart_segment and depart_s (and of the program's curve, domain and search), which is
+// what lets presolve() solve it ahead (B1.5).
+bool LivePlayback::compute_step(const bounce::core::engine::ActiveBall& ball,
+                                bounce::core::engine::BallCollisionStep& out) const {
+  if (ball.init.vx == 0.0) {
+    // Frozen VCA early-outs on vx==0; use closed-form vertical drop instead.
+    out = step_vertical_drop_bezier(setup_.curve, ball.init);
+  } else {
+    const double x_bound = ball.init.vx > 0.0 ? setup_.domain_max : setup_.domain_min;
+    const CollisionSearchFn search =
+        search_ != nullptr ? search_ : &bounce::plugin::rt::step_ball_next_collision_bezier;
+    out = search(setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment,
+                 ball.depart_s);
+  }
+  return out.found;
+}
+
+namespace {
+bool same_bits(double a, double b) {
+  return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+}
+// True when compute_step() would get the same inputs from `a` as from `b`.
+bool same_search_inputs(const bounce::core::engine::ActiveBall& a,
+                        const bounce::core::engine::ActiveBall& b) {
+  return same_bits(a.init.x0, b.init.x0) && same_bits(a.init.y0, b.init.y0) &&
+         same_bits(a.init.vx, b.init.vx) && same_bits(a.init.vy, b.init.vy) &&
+         same_bits(a.init.g, b.init.g) && same_bits(a.x_min, b.x_min) &&
+         a.depart_segment == b.depart_segment && same_bits(a.depart_s, b.depart_s);
+}
+} // namespace
+
 // Next contact for ball i from its current state. A ball's state changes only when it
 // is the chosen ball in advance_to(), so the result stays valid until then.
 void LivePlayback::solve_step(int ball_index) {
   auto& rt = balls_[static_cast<std::size_t>(ball_index)];
   auto& ball = rt.active;
   bounce::core::engine::BallCollisionStep step{};
-  if (ball.init.vx == 0.0) {
-    // Frozen VCA early-outs on vx==0; use closed-form vertical drop instead.
-    step = step_vertical_drop_bezier(setup_.curve, ball.init);
+  bool found = false;
+  if (rt.ahead_valid && !rt.ahead_state.settled && same_search_inputs(rt.ahead_state, ball)) {
+    step = rt.ahead_step; // solved ahead for exactly this state (B1.5)
+    found = rt.ahead_found;
+    ++presolve_hits_;
   } else {
-    const double x_bound = ball.init.vx > 0.0 ? setup_.domain_max : setup_.domain_min;
-    const CollisionSearchFn search =
-        search_ != nullptr ? search_ : &bounce::plugin::rt::step_ball_next_collision_bezier;
-    step = search(setup_.curve, ball.init, ball.x_min, x_bound, ball.depart_segment,
-                  ball.depart_s);
+    found = compute_step(ball, step);
+    ++inline_solves_;
   }
-  if (!step.found) {
+  rt.ahead_valid = false;
+  if (!found) {
     // No further contact inside the curve domain (often: elastic exit). Do NOT park at
     // the last contact — that freezes the ball on the curve (bug001 "stick"). Keep
     // ballistic flight via pose(); skip future collision queries.
@@ -941,6 +979,89 @@ void LivePlayback::solve_step(int ball_index) {
   }
   rt.step = step;
   rt.step_valid = true;
+}
+
+// The state advance_to() gives a ball at contact `step`, reached at `t_abs`.
+LivePlayback::Transition LivePlayback::transition(
+    const bounce::core::engine::ActiveBall& ball,
+    const bounce::core::engine::BallCollisionStep& step, double t_abs) const {
+  Transition out{};
+  out.next = ball;
+  auto& next = out.next;
+  const double vy_contact = ball.init.vy - ball.init.g * step.t;
+  if (!step.accepted) {
+    next.init.x0 = step.x;
+    next.init.y0 = step.y;
+    next.init.vy = vy_contact;
+    next.x_min = next_x_min(step.x, ball.init.vx);
+    return out;
+  }
+  const auto& segment = setup_.curve.segments[static_cast<std::size_t>(step.segment_index)];
+  out.reflected = reflect_bezier(segment, step.segment_s, ball.init.vx, vy_contact, ball.restitution);
+  if (bounce::core::engine::should_settle_after_bounce(ball.restitution,
+                                                      out.reflected.normal_speed_out)) {
+    out.settles = true;
+    next.settled = true;
+    return out;
+  }
+  next.init.x0 = step.x;
+  next.init.y0 = step.y;
+  next.init.vx = out.reflected.vx;
+  next.init.vy = out.reflected.vy;
+  next.abs_time = t_abs;
+  next.x_min = next_x_min(step.x, next.init.vx);
+  next.depart_segment = step.segment_index;
+  next.depart_s = step.segment_s;
+  // B1.3: a gravity change reaches a ball here, as it leaves a contact, so its
+  // picture never jumps. Unchanged gravity: the same value, bit for bit.
+  next.init.g = gravity_now_;
+  return out;
+}
+
+int LivePlayback::presolve(int max_solves) {
+  if (!ready_ || !cache_steps_) {
+    return 0;
+  }
+  if (!same_bits(gravity_now_, presolve_g_)) {
+    // Gravity is moving (a host automating it): what is solved now would most likely be
+    // stale by its contact. Wait for a call that finds it unchanged.
+    presolve_g_ = gravity_now_;
+    return 0;
+  }
+  int done = 0;
+  while (done < max_solves) {
+    int pick = -1;
+    double pick_t = 0.0;
+    for (int i = 0; i < ball_count_; ++i) {
+      const auto& rt = balls_[static_cast<std::size_t>(i)];
+      if (rt.active.settled || rt.flight_only || !rt.step_valid) {
+        continue;
+      }
+      if (rt.ahead_valid && same_bits(rt.ahead_g, gravity_now_)) {
+        continue; // solved ahead, and gravity has not changed since
+      }
+      const double t = rt.active.abs_time + rt.step.t;
+      if (pick < 0 || t < pick_t) {
+        pick = i;
+        pick_t = t;
+      }
+    }
+    if (pick < 0) {
+      break;
+    }
+    auto& rt = balls_[static_cast<std::size_t>(pick)];
+    const Transition tr = transition(rt.active, rt.step, pick_t);
+    rt.ahead_state = tr.next;
+    rt.ahead_g = gravity_now_;
+    rt.ahead_found = false;
+    rt.ahead_step = {};
+    if (!tr.settles) {
+      rt.ahead_found = compute_step(tr.next, rt.ahead_step);
+    }
+    rt.ahead_valid = true;
+    ++done;
+  }
+  return done;
 }
 
 int LivePlayback::advance_to(double t_abs) {
@@ -999,21 +1120,17 @@ int LivePlayback::advance_to(double t_abs) {
     auto& rt = balls_[static_cast<std::size_t>(chosen)];
     auto& ball = rt.active;
     rt.step_valid = false; // the chosen ball's state changes below
-    const auto& segment =
-        setup_.curve.segments[static_cast<std::size_t>(chosen_step.segment_index)];
-    const double vy_contact = ball.init.vy - ball.init.g * chosen_step.t;
+    const Transition tr = transition(ball, chosen_step, chosen_t_abs);
 
     if (!chosen_step.accepted) {
-      ball.init.x0 = chosen_step.x;
-      ball.init.y0 = chosen_step.y;
-      ball.init.vy = vy_contact;
-      ball.x_min = next_x_min(chosen_step.x, ball.init.vx);
+      ball = tr.next;
       continue;
     }
 
+    const auto& segment =
+        setup_.curve.segments[static_cast<std::size_t>(chosen_step.segment_index)];
     const auto n = bounce::core::curve::normal(segment, chosen_step.segment_s);
-    const auto reflected =
-        reflect_bezier(segment, chosen_step.segment_s, ball.init.vx, vy_contact, ball.restitution);
+    const auto& reflected = tr.reflected;
 
     bounce::core::events::CollisionEvent event{};
     event.t = chosen_t_abs;
@@ -1026,24 +1143,13 @@ int LivePlayback::advance_to(double t_abs) {
     event.seq = event_count_;
     event.schema_version = 1;
 
-    if (bounce::core::engine::should_settle_after_bounce(ball.restitution,
-                                                        reflected.normal_speed_out)) {
+    if (tr.settles) {
       ball.settled = true;
       rt.settle_pos = {chosen_step.x, chosen_step.y};
       rt.stop_kind = StopKind::PhysicalSettle;
       rt.stop_vals = {ball.restitution, reflected.normal_speed_out, 0.0, 0.0};
     } else {
-      ball.init.x0 = chosen_step.x;
-      ball.init.y0 = chosen_step.y;
-      ball.init.vx = reflected.vx;
-      ball.init.vy = reflected.vy;
-      ball.abs_time = chosen_t_abs;
-      ball.x_min = next_x_min(chosen_step.x, ball.init.vx);
-      ball.depart_segment = chosen_step.segment_index;
-      ball.depart_s = chosen_step.segment_s;
-      // B1.3: a gravity change reaches a ball here, as it leaves a contact, so its
-      // picture never jumps. Unchanged gravity: the same value, bit for bit.
-      ball.init.g = gravity_now_;
+      ball = tr.next;
     }
 
     last_event_ = event;

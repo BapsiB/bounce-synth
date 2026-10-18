@@ -109,6 +109,14 @@ add_executable(bounce-plugin-smoke
 target_link_libraries(bounce-plugin-smoke PRIVATE bounce-plugin-live bounce-rt-trap)
 bounce_apply_fp_determinism(bounce-plugin-smoke)
 
+# B1.5: CPU budget of the audio path across buffer sizes and sample rates (not a ctest:
+# timings depend on the machine; run it by hand, numbers go into the journal).
+if(APPLE)
+  add_executable(bounce-plugin-cpu cpu_bench_main.cpp)
+  target_link_libraries(bounce-plugin-cpu PRIVATE bounce-plugin-live)
+  bounce_apply_fp_determinism(bounce-plugin-cpu)
+endif()
+
 # DIAG-STUCK-REBOUND: load bug001 fixture and dump per-ball timelines.
 add_executable(bounce-plugin-bug001-diag
   bug001_diag_main.cpp
@@ -127,6 +135,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_setup_state.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_host_params.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_transport.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_presolve.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

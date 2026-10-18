@@ -28,6 +28,12 @@ namespace bounce::plugin {
 static_assert(kMaxCollisionsPerBlock == kMaxStepsPerAdvance,
               "the MIDI emitter must hold every collision one advance can report");
 
+// B1.5: how many contacts the audio thread solves ahead per second of audio (at least one
+// per segment of a block). One search costs ≈ 65 µs on the reference Mac, so this keeps the
+// work done ahead under ≈ 26 % of any block's budget.
+inline constexpr double kPresolvesPerSecond = 4000.0;
+int presolve_budget(int n_samples, double sample_rate) noexcept;
+
 // Everything the audio thread owns for one run of a setup.
 struct RtProgram {
   LivePlayback playback;

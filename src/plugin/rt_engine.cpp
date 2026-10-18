@@ -11,6 +11,11 @@ namespace {
 std::atomic<int> g_program_instances{0};
 } // namespace
 
+int presolve_budget(int n_samples, double sample_rate) noexcept {
+  const double k = static_cast<double>(n_samples) * kPresolvesPerSecond / sample_rate;
+  return std::clamp(static_cast<int>(k), 1, kMaxLiveBalls);
+}
+
 RtProgram::RtProgram() { g_program_instances.fetch_add(1, std::memory_order_relaxed); }
 RtProgram::~RtProgram() { g_program_instances.fetch_sub(1, std::memory_order_relaxed); }
 int RtProgram::instances() { return g_program_instances.load(std::memory_order_relaxed); }
@@ -49,6 +54,7 @@ std::uint64_t RtEngine::load(const LiveSetup& setup, bool run) {
   program->playback.reset(setup);
   if (run) {
     program->playback.prime();
+    program->playback.presolve(kMaxLiveBalls); // B1.5: off the audio thread too
   }
   program->notes.reset();
   program->rewind();
@@ -63,6 +69,7 @@ std::uint64_t RtEngine::stage(const LiveSetup& setup) {
   auto* program = new RtProgram();
   program->playback.reset(setup);
   program->playback.prime(); // a start that keeps this setup's values uses these contacts
+  program->playback.presolve(kMaxLiveBalls);
   program->notes.reset();
   program->rewind();
   return publish(new Command{program, false, 0, true});
@@ -281,6 +288,10 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
     }
   }
   p.play_time = t1;
+  // B1.5: with what is left of the segment's time, solve ahead the contacts that follow
+  // the soonest ones (one per 1/kPresolvesPerSecond s of audio, at least one), so bursts
+  // of simultaneous hits find their next searches done. It changes no event.
+  p.playback.presolve(presolve_budget(n, sample_rate));
 }
 
 void RtEngine::process(int n_samples, double sample_rate, MidiEmitBuffer& out,
