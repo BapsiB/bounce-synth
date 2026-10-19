@@ -286,6 +286,21 @@ std::string setup_to_json(const LiveSetup& setup) {
   out << "  },\n";
   out << "  \"transport\": {\"follow_host\": " << (setup.follow_host ? "true" : "false")
       << ", \"restart_bars\": " << setup.restart_bars << "},\n";
+  {
+    const PitchMap& m = setup.pitch;
+    out << "  \"pitch\": {\"source\": \""
+        << (m.source == PitchSource::Classic ? "classic" : "position") << "\", \"root\": "
+        << m.root << ", \"scale\": \"" << scale_name(m.scale) << "\", \"custom\": [";
+    bool first = true;
+    for (int b = 0; b < 12; ++b) {
+      if ((m.custom_mask >> b) & 1u) {
+        out << (first ? "" : ", ") << b;
+        first = false;
+      }
+    }
+    out << "], \"range_octaves\": " << m.range_octaves << ", \"transpose\": " << m.transpose
+        << ", \"field_half_width\": " << fmt_num(m.field_half_width) << "},\n";
+  }
   out << "  \"curve\": {\n";
   out << "    \"family\": \"piecewise-bezier\",\n";
   out << "    \"segments\": [\n";
@@ -699,6 +714,69 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
         note("transport.restart_bars unusable (0, 1, 2, 4 or 8): default kept");
       }
     }
+  }
+
+  // B2.1: the pitch mapping. States written before it (versions 1–3) had none and played
+  // the Classic rule: they keep it, so a reopened project sounds as it did.
+  if (report.version < 4) {
+    out.pitch = classic_pitch_map();
+  }
+  if (const JsonValue* p = root.get("pitch")) {
+    PitchMap m = out.pitch;
+    if (p->kind != JsonValue::Kind::Object) {
+      note("pitch unusable: default mapping kept");
+    } else {
+      if (const JsonValue* v = p->get("source")) {
+        if (v->kind == JsonValue::Kind::String && v->text == "position") {
+          m.source = PitchSource::Position;
+        } else if (v->kind == JsonValue::Kind::String && v->text == "classic") {
+          m.source = PitchSource::Classic;
+        } else {
+          note("pitch.source unusable (position or classic): default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("root"); v != nullptr && !int_number(v, 0, 127, m.root)) {
+        note("pitch.root unusable: default kept");
+      }
+      if (const JsonValue* v = p->get("scale")) {
+        if (v->kind != JsonValue::Kind::String || !scale_from_name(v->text, m.scale)) {
+          note("pitch.scale unusable: default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("custom")) {
+        bool ok = v->kind == JsonValue::Kind::Array;
+        std::uint16_t mask = 1u; // the Root is always in the scale
+        for (std::size_t i = 0; ok && i < v->items.size(); ++i) {
+          double d = 0.0;
+          ok = finite_number(&v->items[i], d) && d == std::floor(d) && d >= 0.0 && d <= 11.0;
+          if (ok) {
+            mask = static_cast<std::uint16_t>(mask | (1u << static_cast<int>(d)));
+          }
+        }
+        if (ok) {
+          m.custom_mask = mask;
+        } else {
+          note("pitch.custom unusable (semitones 0 to 11): default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("range_octaves");
+          v != nullptr && !int_number(v, kMinRangeOctaves, kMaxRangeOctaves, m.range_octaves)) {
+        note("pitch.range_octaves unusable: default kept");
+      }
+      if (const JsonValue* v = p->get("transpose");
+          v != nullptr && !int_number(v, kMinTranspose, kMaxTranspose, m.transpose)) {
+        note("pitch.transpose unusable: default kept");
+      }
+      if (const JsonValue* v = p->get("field_half_width")) {
+        double w = 0.0;
+        if (finite_number(v, w) && w > 0.0) {
+          m.field_half_width = w;
+        } else {
+          note("pitch.field_half_width unusable (> 0): default kept");
+        }
+      }
+    }
+    out.pitch = sanitized(m);
   }
 
   if (const JsonValue* curve = root.get("curve")) {

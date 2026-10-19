@@ -10,6 +10,7 @@
 #include "bounce/engine/collision_sim.hpp"
 #include "bounce/engine/vca.hpp"
 #include "bounce/events/collision_event.hpp"
+#include "pitch_map.hpp"
 
 #include <array>
 #include <cmath>
@@ -46,6 +47,8 @@ struct LiveSetup {
   // B1.4: the transport settings, host parameters saved with the setup.
   bool follow_host = true;
   int restart_bars = 0; // 0 (off), 1, 2, 4 or 8
+  // B2.1: which note a collision plays (pitch_map.hpp). Saved with the setup.
+  PitchMap pitch{};
 };
 
 struct LiveBallPose {
@@ -230,13 +233,17 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //   1  "schema": "bounce-plugin-setup-v1", no version field (C-003-T1, C-004 fixtures)
 //   2  B1.2: the version field; numbers locale-independent (%.17g, read back bit for bit)
 //   3  B1.4: "transport": {"follow_host": bool, "restart_bars": 0|1|2|4|8}
+//   4  B2.1: "pitch": {"source": "position"|"classic", "root": 0…127, "scale": "major"|
+//      "minor"|"pentatonic"|"dorian"|"chromatic"|"custom", "custom": [semitones 0…11],
+//      "range_octaves": 1…4, "transpose": −24…24, "field_half_width": > 0}. A state of
+//      version 1–3 has no pitch block and loads with source "classic", as it sounded.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 3;
+inline constexpr int kSetupSchemaVersion = 4;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

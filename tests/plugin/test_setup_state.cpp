@@ -56,6 +56,12 @@ std::string first_difference(const LiveSetup& a, const LiveSetup& b) {
         !same_bits(x.restitution, y.restitution))
       return "ball " + std::to_string(i);
   }
+  const auto& pa = a.pitch;
+  const auto& pb = b.pitch;
+  if (pa.source != pb.source || pa.root != pb.root || pa.scale != pb.scale ||
+      pa.custom_mask != pb.custom_mask || pa.range_octaves != pb.range_octaves ||
+      pa.transpose != pb.transpose || !same_bits(pa.field_half_width, pb.field_half_width))
+    return "pitch";
   return {};
 }
 
@@ -218,14 +224,21 @@ TEST_CASE("B1.2 version 1 states (C-003/C-004) load as before") {
   REQUIRE(parse_setup_json(v1, out, report));
   CHECK(report.version == 1);
   CHECK(report.notes.empty());
-  CHECK(first_difference(out, bounce::plugin::make_default_live_setup()).empty());
+  // B2.1: a state from before the pitch mapping keeps the Classic rule it played with.
+  auto expected = bounce::plugin::make_default_live_setup();
+  expected.pitch = bounce::plugin::classic_pitch_map();
+  CHECK(first_difference(out, expected).empty());
 }
 
 TEST_CASE("B1.2 missing fields take the defaults") {
   const auto defaults = bounce::plugin::make_default_live_setup();
   SUBCASE("schema and version only") {
     const auto out = restore(R"({"schema": "bounce-plugin-setup", "version": 2})");
-    CHECK(first_difference(out, defaults).empty());
+    auto expected = defaults;
+    expected.pitch = bounce::plugin::classic_pitch_map(); // B2.1: version < 4
+    CHECK(first_difference(out, expected).empty());
+    const auto v4 = restore(R"({"schema": "bounce-plugin-setup", "version": 4})");
+    CHECK(first_difference(v4, defaults).empty());
   }
   SUBCASE("no balls: placed on the saved line") {
     const auto out = restore(R"({"schema": "bounce-plugin-setup", "version": 2,

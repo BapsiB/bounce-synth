@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+// B2.1: the pitch mapping, a contract (D32). Which note a collision plays.
+//
+// Two sources:
+//   Position (the default, D32) — the note comes from where the hit lands, mirrored about
+//     the fixed centre x = 0 (decision 26): it depends on |x| only, so a hit at −x and one
+//     at +x play the same note, bit for bit. The centre is the Root, the lowest note; pitch
+//     rises outward, one scale degree per zone, to Root + Range octaves at the field's edge.
+//   Classic — the C-003-T1 rule: 60 + ball_id % 24, by ball, wherever it lands.
+//
+// The Position rule, in full (docs/02_PROGRAM/PITCH_MAP.md says the same in prose):
+//   k  = the scale's notes per octave (the set bits of its 12-bit mask; the Root's bit,
+//        bit 0, is always set)
+//   N  = Range × k + 1 zones (degrees 0 … Range × k: the last one is the Root, Range
+//        octaves up)
+//   W  = field_half_width (world units, > 0): |x| from 0 to W is cut into N equal zones
+//   a  = |x| (std::fabs: clears the sign bit only, so −x and +x give the same a)
+//   q  = (a × N) / W, in IEEE double, rounded to nearest (the plugin's fp flags)
+//   zone = floor(q), and N − 1 when q ≥ N (|x| at or past the edge plays the top zone)
+//   A hit exactly on a boundary, q an integer i, plays zone i: **the boundary belongs to
+//   the zone outward of it** (the higher note). zone_lower_bound() gives, for each zone, the
+//   smallest |x| that plays it, so a drawing (B5.6) or a drop (B2.5) can use the same edges.
+//   degree d = zone; octave = d / k, step = d % k; semitones = 12 × octave + (the step-th
+//   set bit of the mask, counting from bit 0)
+//   note = root + transpose + semitones, then moved by whole octaves into 0 … 127
+//
+// Nothing is invalid (AGENTS.md § 3): a non-finite x, or a W that is not finite and > 0,
+// plays zone 0 (the Root); every field is clamped into its range by sanitized().
+//
+// Header-only and allocation-free: runs on the audio thread (B2.2 calls it from
+// processBlock through emit_midi_for_span).
+
+#include "collision_midi.hpp"
+
+#include "bounce/events/collision_event.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string_view>
+
+namespace bounce::plugin {
+
+enum class PitchSource : std::uint8_t { Position, Classic };
+
+enum class ScaleKind : std::uint8_t { Major, Minor, Pentatonic, Dorian, Chromatic, Custom };
+
+inline constexpr int kScaleKindCount = 6;
+
+// The saved names (setup JSON "pitch.scale") and the mask of each built-in scale.
+// Bit i set = the note i semitones above the Root belongs to the scale.
+struct ScaleInfo {
+  ScaleKind kind;
+  std::string_view name;
+  std::uint16_t mask;
+};
+
+inline constexpr std::array<ScaleInfo, kScaleKindCount> kScales{{
+    {ScaleKind::Major, "major", 0b1010'1011'0101},      // 0 2 4 5 7 9 11
+    {ScaleKind::Minor, "minor", 0b0101'1010'1101},      // 0 2 3 5 7 8 10 (natural minor)
+    {ScaleKind::Pentatonic, "pentatonic", 0b0010'1001'0101}, // 0 2 4 7 9 (major pentatonic)
+    {ScaleKind::Dorian, "dorian", 0b0110'1010'1101},    // 0 2 3 5 7 9 10
+    {ScaleKind::Chromatic, "chromatic", 0b1111'1111'1111},
+    {ScaleKind::Custom, "custom", 0},                   // mask from PitchMap::custom_mask
+}};
+
+inline constexpr std::uint16_t kAllSemitones = 0x0FFF;
+
+// Ranges and defaults of the fields (also the saved setup's).
+inline constexpr int kMinRangeOctaves = 1;
+inline constexpr int kMaxRangeOctaves = 4;
+inline constexpr int kMinTranspose = -24;
+inline constexpr int kMaxTranspose = 24;
+inline constexpr int kDefaultPitchRoot = 48; // C3: the centre; 2 octaves up is C5 = 72
+inline constexpr double kDefaultFieldHalfWidth = 6.0; // the default line's edge, |x| = 6
+
+struct PitchMap {
+  PitchSource source = PitchSource::Position;
+  int root = kDefaultPitchRoot;  // MIDI note at the centre, 0 … 127
+  ScaleKind scale = ScaleKind::Major;
+  std::uint16_t custom_mask = kAllSemitones; // used when scale == Custom; bit 0 always on
+  int range_octaves = 2;         // kMinRangeOctaves … kMaxRangeOctaves
+  int transpose = 0;             // semitones, kMinTranspose … kMaxTranspose; Position only
+  double field_half_width = kDefaultFieldHalfWidth; // world units, finite and > 0
+
+  bool operator==(const PitchMap&) const = default;
+};
+
+// The C-003-T1 setup's mapping (states saved before B2.1 load with it, so they sound the
+// same). Only `source` differs from the default; the other fields wait for the switch.
+inline PitchMap classic_pitch_map() {
+  PitchMap m{};
+  m.source = PitchSource::Classic;
+  return m;
+}
+
+inline std::string_view scale_name(ScaleKind k) {
+  return kScales[static_cast<std::size_t>(k)].name;
+}
+
+inline bool scale_from_name(std::string_view name, ScaleKind& out) {
+  for (const auto& s : kScales) {
+    if (s.name == name) {
+      out = s.kind;
+      return true;
+    }
+  }
+  return false;
+}
+
+// The 12-bit mask in use, the Root's bit always set.
+inline std::uint16_t scale_mask(const PitchMap& m) {
+  const std::uint16_t raw = m.scale == ScaleKind::Custom
+                                ? m.custom_mask
+                                : kScales[static_cast<std::size_t>(m.scale)].mask;
+  return static_cast<std::uint16_t>((raw & kAllSemitones) | 1u);
+}
+
+inline int notes_per_octave(std::uint16_t mask) {
+  int k = 0;
+  for (int b = 0; b < 12; ++b) {
+    k += (mask >> b) & 1u;
+  }
+  return k;
+}
+
+// Every field moved into its range (what the setup reader and the audio thread rely on).
+inline PitchMap sanitized(PitchMap m) {
+  m.root = std::clamp(m.root, 0, 127);
+  if (static_cast<int>(m.scale) < 0 || static_cast<int>(m.scale) >= kScaleKindCount) {
+    m.scale = ScaleKind::Major;
+  }
+  m.custom_mask = static_cast<std::uint16_t>((m.custom_mask & kAllSemitones) | 1u);
+  m.range_octaves = std::clamp(m.range_octaves, kMinRangeOctaves, kMaxRangeOctaves);
+  m.transpose = std::clamp(m.transpose, kMinTranspose, kMaxTranspose);
+  if (!(std::isfinite(m.field_half_width) && m.field_half_width > 0.0)) {
+    m.field_half_width = kDefaultFieldHalfWidth;
+  }
+  return m;
+}
+
+// N: the number of zones from the centre to the edge.
+inline int zone_count(const PitchMap& m) {
+  const int range = std::clamp(m.range_octaves, kMinRangeOctaves, kMaxRangeOctaves);
+  return range * notes_per_octave(scale_mask(m)) + 1;
+}
+
+// The zone of a hit at x (see the rule at the top). 0 … n_zones − 1.
+inline int zone_of_x(double x, double half_width, int n_zones) {
+  if (n_zones <= 1) {
+    return 0;
+  }
+  const double a = std::fabs(x);
+  if (!std::isfinite(a) || !(std::isfinite(half_width) && half_width > 0.0)) {
+    return 0;
+  }
+  const double n = static_cast<double>(n_zones);
+  const double q = (a * n) / half_width;
+  if (!(q < n)) {
+    return n_zones - 1;
+  }
+  return static_cast<int>(std::floor(q));
+}
+
+// The smallest |x| ≥ 0 that plays zone z (0 for zone 0): zone_of_x() gives z there and
+// z − 1 just below it (the next double towards 0). The zones' edges, for drawing and tests.
+inline double zone_lower_bound(double half_width, int n_zones, int z) {
+  if (z <= 0 || n_zones <= 1 || !(std::isfinite(half_width) && half_width > 0.0)) {
+    return 0.0;
+  }
+  z = std::min(z, n_zones - 1);
+  double b = (static_cast<double>(z) * half_width) / static_cast<double>(n_zones);
+  // The quotient above is within a few ulps of the edge; step to the exact one.
+  while (b > 0.0 && zone_of_x(std::nextafter(b, 0.0), half_width, n_zones) >= z) {
+    b = std::nextafter(b, 0.0);
+  }
+  while (zone_of_x(b, half_width, n_zones) < z) {
+    b = std::nextafter(b, std::numeric_limits<double>::infinity());
+  }
+  return b;
+}
+
+// Semitones above the Root of scale degree d ≥ 0.
+inline int degree_semitones(std::uint16_t mask, int degree) {
+  mask = static_cast<std::uint16_t>((mask & kAllSemitones) | 1u);
+  const int k = notes_per_octave(mask);
+  const int octave = degree / k;
+  int step = degree % k;
+  for (int b = 0; b < 12; ++b) {
+    if ((mask >> b) & 1u) {
+      if (step == 0) {
+        return 12 * octave + b;
+      }
+      --step;
+    }
+  }
+  return 12 * octave; // not reached: step < k set bits
+}
+
+// A note moved by whole octaves into 0 … 127 (keeps it in the key).
+inline int fold_into_midi_range(int note) {
+  while (note > 127) {
+    note -= 12;
+  }
+  while (note < 0) {
+    note += 12;
+  }
+  return note;
+}
+
+// The note for zone z.
+inline int zone_pitch(const PitchMap& m, int z) {
+  return fold_into_midi_range(std::clamp(m.root, 0, 127) +
+                              std::clamp(m.transpose, kMinTranspose, kMaxTranspose) +
+                              degree_semitones(scale_mask(m), std::max(z, 0)));
+}
+
+// Position source: the note of a hit at x.
+inline int position_pitch(const PitchMap& m, double x) {
+  return zone_pitch(m, zone_of_x(x, m.field_half_width, zone_count(m)));
+}
+
+// The note a collision plays. In the live path (LivePlayback) `ev.s` is the contact's x.
+inline int map_pitch(const PitchMap& m, const bounce::core::events::CollisionEvent& ev) {
+  if (m.source == PitchSource::Classic) {
+    return default_map_pitch(ev.ball_id);
+  }
+  return position_pitch(m, ev.s);
+}
+
+} // namespace bounce::plugin
