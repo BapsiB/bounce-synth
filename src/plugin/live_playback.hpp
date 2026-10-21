@@ -106,6 +106,8 @@ public:
   void set_gravity(double g) { gravity_now_ = g; }
   double gravity_now() const { return gravity_now_; }
   double start_gravity() const { return setup_.gravity; }
+  // B2.2: the setup's pitch mapping, sanitized when the setup was copied in.
+  const PitchMap& pitch_map() const { return pitch_map_; }
   // True until the clock first moves forward from t = 0.
   bool at_start() const { return sim_time_ == 0.0 && event_count_ == 0; }
   // Solves every ball's first contact now (the work advance_to would otherwise do on
@@ -197,6 +199,7 @@ private:
   void solve_step(int ball_index);
 
   LiveSetup setup_{};
+  PitchMap pitch_map_{};
   double gravity_now_ = 0.0;
   CollisionSearchFn search_ = nullptr;
   bool cache_steps_ = true;

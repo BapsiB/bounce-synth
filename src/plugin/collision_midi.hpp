@@ -10,6 +10,7 @@
 // keeps that emitter as a reference and compares the two.
 
 #include "bounce/events/collision_event.hpp"
+#include "pitch_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -32,10 +33,6 @@ constexpr int kMaxCollisionsPerBlock = 256;
 constexpr int kMaxPendingNoteOffs = 512;
 constexpr int kMaxNoteSlots = 128;
 constexpr int kMaxMidiEmitsPerBlock = 1024;
-
-inline int default_map_pitch(int ball_id) {
-  return 60 + (ball_id % 24); // C4=60 … 24 distinct pitches
-}
 
 inline int default_map_velocity(double impact_speed) {
   const double scaled = std::round(impact_speed * 8.0);
@@ -151,10 +148,13 @@ inline void reset_midi_note_state(MidiNoteState& state) { state.reset(); }
 // RtEngine passes the window [origin − ½ sample, origin + n − ½ sample], so every event goes
 // to the block holding its nearest sample whatever the block sizes: the same MIDI however
 // the host cuts its blocks. emit_midi_for_block() is the C-003-T1 form (window = block).
+// B2.2: each note-on's pitch is map_pitch(pitch, collision) (pitch_map.hpp); the default,
+// kClassicPitchMap, is the C-003-T1 rule. A note's off always carries the pitch its on had.
 inline void emit_midi_for_span(double origin_t, double block_start_t, double block_end_t,
                                int n_samples, double sample_rate,
                                std::span<const bounce::core::events::CollisionEvent> collisions,
-                               MidiNoteState& st, MidiEmitBuffer& out) {
+                               MidiNoteState& st, MidiEmitBuffer& out,
+                               const PitchMap& pitch_map = kClassicPitchMap) {
   out.clear();
   if (sample_rate <= 0.0 || n_samples <= 0) {
     return;
@@ -279,7 +279,7 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
       }
     }
 
-    const int pitch = default_map_pitch(ev.ball_id);
+    const int pitch = map_pitch(pitch_map, ev);
     const int vel = default_map_velocity(ev.impact_speed);
     MidiEmit on{};
     on.kind = MidiEmitKind::NoteOn;
@@ -381,12 +381,13 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
 // The C-003-T1 form: the block's end is its start plus n_samples / sample_rate.
 inline void emit_midi_for_block(double block_start_t, int n_samples, double sample_rate,
                                 std::span<const bounce::core::events::CollisionEvent> collisions,
-                                MidiNoteState& st, MidiEmitBuffer& out) {
+                                MidiNoteState& st, MidiEmitBuffer& out,
+                                const PitchMap& pitch_map = kClassicPitchMap) {
   const double block_end_t =
       sample_rate > 0.0 ? block_start_t + static_cast<double>(n_samples) / sample_rate
                         : block_start_t;
   emit_midi_for_span(block_start_t, block_start_t, block_end_t, n_samples, sample_rate,
-                     collisions, st, out);
+                     collisions, st, out, pitch_map);
 }
 
 // The host's MIDI buffer (B1.1). JUCE 8.0.4's VST3, AU and AUv3 wrappers reserve 2048 bytes

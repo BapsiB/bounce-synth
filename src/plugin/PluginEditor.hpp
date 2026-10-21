@@ -45,6 +45,7 @@ private:
     }
   };
 
+  void paintPitchZones(juce::Graphics& g) const; // B2.2
   void worldToScreen(double wx, double wy, float& sx, float& sy) const;
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;

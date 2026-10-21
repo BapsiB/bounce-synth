@@ -278,7 +278,7 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   p.playback.clear_diag_events();
   p.playback.advance_to(hi_t);
   emit_midi_for_span(origin_t, lo_t, hi_t, n, sample_rate, p.playback.diag_events(), p.notes,
-                     segment_out_);
+                     segment_out_, p.playback.pitch_map()); // B2.2: the setup's pitch mapping
   const double t1 = p.base_time + last / sample_rate;
   for (const MidiEmit& e : segment_out_) {
     MidiEmit shifted = e;

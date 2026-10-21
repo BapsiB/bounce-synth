@@ -916,6 +916,7 @@ void LivePlayback::reset(const LiveSetup& setup) {
   for (auto& b : setup_.balls) {
     b.init.g = setup_.gravity;
   }
+  pitch_map_ = sanitized(setup_.pitch); // B2.2: the audio thread plays it as it is
   restart();
 }
 

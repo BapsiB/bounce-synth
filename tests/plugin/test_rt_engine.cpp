@@ -71,7 +71,9 @@ TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") 
     const double hi = (first + n - 0.5) / sr;
     pb.clear_diag_events();
     pb.advance_to(hi);
-    bounce::plugin::emit_midi_for_span(first / sr, lo, hi, n, sr, pb.diag_events(), state, out);
+    bounce::plugin::emit_midi_for_span(first / sr, lo, hi, n, sr, pb.diag_events(), state, out,
+                                       pb.pitch_map()); // B2.2: the setup's mapping, as RtEngine
+
     direct.insert(direct.end(), out.begin(), out.end());
     lo = hi;
   }

@@ -29,10 +29,8 @@
 // Nothing is invalid (AGENTS.md § 3): a non-finite x, or a W that is not finite and > 0,
 // plays zone 0 (the Root); every field is clamped into its range by sanitized().
 //
-// Header-only and allocation-free: runs on the audio thread (B2.2 calls it from
-// processBlock through emit_midi_for_span).
-
-#include "collision_midi.hpp"
+// Header-only and allocation-free: runs on the audio thread (B2.2: emit_midi_for_span()
+// in collision_midi.hpp calls map_pitch() for every note-on processBlock sends).
 
 #include "bounce/events/collision_event.hpp"
 
@@ -46,6 +44,11 @@
 namespace bounce::plugin {
 
 enum class PitchSource : std::uint8_t { Position, Classic };
+
+// The C-003-T1 rule (the Classic source).
+inline int default_map_pitch(int ball_id) {
+  return 60 + (ball_id % 24); // C4=60 … 24 distinct pitches
+}
 
 enum class ScaleKind : std::uint8_t { Major, Minor, Pentatonic, Dorian, Chromatic, Custom };
 
@@ -92,11 +95,9 @@ struct PitchMap {
 
 // The C-003-T1 setup's mapping (states saved before B2.1 load with it, so they sound the
 // same). Only `source` differs from the default; the other fields wait for the switch.
-inline PitchMap classic_pitch_map() {
-  PitchMap m{};
-  m.source = PitchSource::Classic;
-  return m;
-}
+inline constexpr PitchMap kClassicPitchMap{PitchSource::Classic};
+
+inline PitchMap classic_pitch_map() { return kClassicPitchMap; }
 
 inline std::string_view scale_name(ScaleKind k) {
   return kScales[static_cast<std::size_t>(k)].name;
@@ -222,6 +223,31 @@ inline int zone_pitch(const PitchMap& m, int z) {
 // Position source: the note of a hit at x.
 inline int position_pitch(const PitchMap& m, double x) {
   return zone_pitch(m, zone_of_x(x, m.field_half_width, zone_count(m)));
+}
+
+// B2.2: a MIDI note's name, the Root's octave numbering (C3 = 48, middle C = C4 = 60, as
+// Ableton and Logic show it): "C3", "F#4", "C-1" … "G9". Sharps only. No allocation.
+struct NoteName {
+  std::array<char, 5> text{}; // NUL-terminated
+  const char* c_str() const { return text.data(); }
+};
+
+inline NoteName note_name(int note) {
+  static constexpr std::array<const char*, 12> kNames{"C",  "C#", "D",  "D#", "E",  "F",
+                                                      "F#", "G",  "G#", "A",  "A#", "B"};
+  note = std::clamp(note, 0, 127);
+  NoteName out{};
+  std::size_t i = 0;
+  for (const char* c = kNames[static_cast<std::size_t>(note % 12)]; *c != '\0'; ++c) {
+    out.text[i++] = *c;
+  }
+  const int octave = note / 12 - 1;
+  if (octave < 0) {
+    out.text[i++] = '-';
+  }
+  out.text[i++] = static_cast<char>('0' + (octave < 0 ? -octave : octave));
+  out.text[i] = '\0';
+  return out;
 }
 
 // The note a collision plays. In the live path (LivePlayback) `ev.s` is the contact's x.

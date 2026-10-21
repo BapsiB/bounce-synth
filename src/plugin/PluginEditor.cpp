@@ -225,6 +225,8 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
   g.setColour(juce::Colour(0xff2a3140));
   g.drawRect(canvas, 1);
 
+  paintPitchZones(g);
+
   // Center-X align guide (thin vertical clip at fixed world x=0).
   {
     const double xc = curveCenterX();
@@ -323,6 +325,72 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
       g.setColour(juce::Colour(0xff6dff9a));
     }
     g.fillEllipse(sx - 8.0f, sy - 8.0f, 16.0f, 16.0f);
+  }
+}
+
+// B2.2: the Position zones (PITCH_MAP.md), plain until B5.6. Mirrored bands about x = 0,
+// zone z from zone_lower_bound(z) to zone_lower_bound(z + 1) on each side (the same edges the
+// audio thread uses); the top zone runs on past the field's edge, as it sounds. Bands
+// alternate in shade, octaves of the Root are marked by a stronger edge, and each band's
+// note name is written along the bottom where it fits (else only on the Root's octaves).
+void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
+  const PitchMap m = sanitized(edit_setup_.pitch);
+  if (m.source != PitchSource::Position) {
+    return; // Classic: the note follows the ball, not the place
+  }
+  const auto canvas = canvasBounds().toFloat();
+  const int n = zone_count(m);
+  const int k = notes_per_octave(scale_mask(m));
+  const double w = m.field_half_width;
+  const float top = canvas.getY() + 1.0f;
+  const float bottom = canvas.getBottom() - 1.0f;
+  const float label_h = 14.0f;
+  g.setFont(juce::FontOptions(11.0f));
+
+  auto screen_x = [&](double wx) {
+    float sx = 0.0f, sy = 0.0f;
+    worldToScreen(wx, 0.0, sx, sy);
+    return std::clamp(sx, canvas.getX(), canvas.getRight());
+  };
+
+  for (int z = 0; z < n; ++z) {
+    const double lo = zone_lower_bound(w, n, z);
+    const double hi = z + 1 < n ? zone_lower_bound(w, n, z + 1)
+                                : std::max({w, std::abs(vp_.x_min), std::abs(vp_.x_max)});
+    const bool octave = z % k == 0;
+    const auto fill = juce::Colour(z % 2 == 0 ? 0x10a8b4c8u : 0x06a8b4c8u);
+    const auto name = note_name(zone_pitch(m, z));
+    const juce::String label(name.c_str());
+
+    for (int side = 0; side < 2; ++side) {
+      if (z == 0 && side == 1) {
+        break; // the centre zone is one band across x = 0
+      }
+      const double a = z == 0 ? -hi : (side == 0 ? lo : -hi);
+      const double b = z == 0 ? hi : (side == 0 ? hi : -lo);
+      const float x0 = screen_x(a);
+      const float x1 = screen_x(b);
+      if (x1 - x0 <= 0.0f) {
+        continue;
+      }
+      g.setColour(fill);
+      g.fillRect(x0, top, x1 - x0, bottom - top);
+      if (z > 0) {
+        // The band's inner edge (where its note starts), stronger at the Root's octaves.
+        const float edge = side == 0 ? x0 : x1;
+        g.setColour(juce::Colour(octave ? 0x40a8b4c8u : 0x1aa8b4c8u));
+        g.drawLine(edge, top, edge, bottom, 1.0f);
+      }
+      const float text_w = static_cast<float>(label.length()) * 7.0f + 4.0f;
+      if (x1 - x0 >= text_w || (octave && text_w <= 40.0f)) {
+        g.setColour(juce::Colour(octave ? 0xccd0d8e4u : 0x88a8b4c8u));
+        const float box_w = std::max(x1 - x0, text_w);
+        g.drawText(label,
+                   juce::Rectangle<float>(0.5f * (x0 + x1 - box_w), bottom - label_h, box_w,
+                                          label_h),
+                   juce::Justification::centred, false);
+      }
+    }
   }
 }
 
