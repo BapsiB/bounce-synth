@@ -38,6 +38,8 @@ int presolve_budget(int n_samples, double sample_rate) noexcept;
 struct RtProgram {
   LivePlayback playback;
   MidiNoteState notes;
+  // B2.3: each collision's next hit of its ball (LivePlayback::diag_next_hits), per segment.
+  std::array<double, kMaxStepsPerAdvance> next_hits{};
   // B1.4: time since the program's start, counted in samples so it does not depend on
   // how the host cuts its blocks: play_time = base_time + samples / rate.
   double play_time = 0.0;
@@ -74,6 +76,8 @@ struct RtParamValues {
   // B1.4: follow the host's transport when it has one; restart every N bars (0: off).
   bool follow_host = true;
   int restart_bars = 0;
+  // B2.3: note length and velocity, for the notes that start in this block.
+  NoteShape notes{};
 };
 
 // Where process() reads the host parameters from. read() runs on the audio thread: it must

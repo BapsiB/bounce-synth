@@ -10,6 +10,7 @@
 #include "bounce/engine/collision_sim.hpp"
 #include "bounce/engine/vca.hpp"
 #include "bounce/events/collision_event.hpp"
+#include "note_shape.hpp"
 #include "pitch_map.hpp"
 
 #include <array>
@@ -49,6 +50,8 @@ struct LiveSetup {
   int restart_bars = 0; // 0 (off), 1, 2, 4 or 8
   // B2.1: which note a collision plays (pitch_map.hpp). Saved with the setup.
   PitchMap pitch{};
+  // B2.3: note length and velocity (note_shape.hpp). Host parameters, saved with the setup.
+  NoteShape notes{};
 };
 
 struct LiveBallPose {
@@ -108,6 +111,8 @@ public:
   double start_gravity() const { return setup_.gravity; }
   // B2.2: the setup's pitch mapping, sanitized when the setup was copied in.
   const PitchMap& pitch_map() const { return pitch_map_; }
+  // B2.3: the setup's note length and velocity, sanitized when the setup was copied in.
+  const NoteShape& note_shape() const { return note_shape_; }
   // True until the clock first moves forward from t = 0.
   bool at_start() const { return sim_time_ == 0.0 && event_count_ == 0; }
   // Solves every ball's first contact now (the work advance_to would otherwise do on
@@ -150,6 +155,14 @@ public:
   }
   // Events not recorded since the last clear because the buffer was full.
   int diag_dropped() const { return diag_dropped_; }
+  // B2.3: for each event of diag_events(), the time of the same ball's next hit: a later
+  // event of the list, or else the contact the ball is headed for now (known after
+  // advance_to(): every ball's next contact is solved before it returns). kNoNextHit when
+  // none is known: the ball has left the line or come to rest, its next contact is a
+  // graze (not a hit), or the advance stopped at kMaxStepsPerAdvance before solving it.
+  // The same times however the clock is cut into advances. Writes min(out.size(),
+  // events) values. Allocation-free.
+  void diag_next_hits(std::span<double> out) const;
   // Which collision search to use (default: the real-time copy). Tests swap in the
   // frozen engine to check that both give the same events bit for bit.
   void set_collision_search(CollisionSearchFn fn) {
@@ -200,6 +213,7 @@ private:
 
   LiveSetup setup_{};
   PitchMap pitch_map_{};
+  NoteShape note_shape_{};
   double gravity_now_ = 0.0;
   CollisionSearchFn search_ = nullptr;
   bool cache_steps_ = true;
@@ -240,13 +254,18 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      "minor"|"pentatonic"|"dorian"|"chromatic"|"custom", "custom": [semitones 0…11],
 //      "range_octaves": 1…4, "transpose": −24…24, "field_half_width": > 0}. A state of
 //      version 1–3 has no pitch block and loads with source "classic", as it sounded.
+//   5  B2.3: "notes": {"length": "fixed"|"next_hit"|"air_time", "length_ms": 5…4000,
+//      "air_percent": 5…100, "velocity_min": 1…127, "velocity_max": 1…127,
+//      "velocity_curve": −1…1}. A state of version 1–4 has none and loads with the
+//      defaults (Fixed 100 ms, velocity 1…127 linear: the C-003-T1 sound, velocities at most
+//      one step apart).
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 4;
+inline constexpr int kSetupSchemaVersion = 5;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

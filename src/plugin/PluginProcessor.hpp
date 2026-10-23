@@ -21,6 +21,12 @@ inline constexpr const char* kBalls = "balls";
 inline constexpr const char* kRun = "run";
 inline constexpr const char* kFollowHost = "follow_host"; // B1.4
 inline constexpr const char* kRestartBars = "restart_bars"; // B1.4
+inline constexpr const char* kNoteLength = "note_length";       // B2.3
+inline constexpr const char* kLengthMs = "length_ms";           // B2.3
+inline constexpr const char* kAirPercent = "air_percent";       // B2.3
+inline constexpr const char* kVelocityMin = "velocity_min";     // B2.3
+inline constexpr const char* kVelocityMax = "velocity_max";     // B2.3
+inline constexpr const char* kVelocityCurve = "velocity_curve"; // B2.3
 } // namespace param_id
 inline constexpr float kGravityMin = 1.0f;
 inline constexpr float kGravityMax = 30.0f;
@@ -47,7 +53,7 @@ public:
   bool acceptsMidi() const override { return false; }
   bool producesMidi() const override { return true; }
   bool isMidiEffect() const override { return true; }
-  double getTailLengthSeconds() const override { return kNoteGateSeconds; }
+  double getTailLengthSeconds() const override { return 0.0; } // no audio (decision 27)
 
   int getNumPrograms() override { return 1; }
   int getCurrentProgram() override { return 0; }
@@ -111,18 +117,11 @@ private:
   // Reads the parameters' atomics: what the audio thread sees of them.
   class ParamSource final : public RtParamSource {
   public:
-    ParamSource(const juce::AudioParameterFloat& g, const juce::AudioParameterInt& n,
-                const juce::AudioParameterBool& run, const juce::AudioParameterBool& follow,
-                const juce::AudioParameterChoice& restart)
-        : gravity_(g), balls_(n), run_(run), follow_(follow), restart_(restart) {}
+    explicit ParamSource(const BounceAudioProcessor& p) : p_(p) {}
     RtParamValues read() const noexcept override;
 
   private:
-    const juce::AudioParameterFloat& gravity_;
-    const juce::AudioParameterInt& balls_;
-    const juce::AudioParameterBool& run_;
-    const juce::AudioParameterBool& follow_;
-    const juce::AudioParameterChoice& restart_;
+    const BounceAudioProcessor& p_;
   };
   // B1.4: the host's transport as JUCE's playhead gives it, for one block. Audio thread.
   HostPosition readHostPosition() const noexcept;
@@ -135,6 +134,10 @@ private:
   // under setup_mutex_: the host may be called back. Returns false if gravity was clamped.
   bool pushSetupToParams(double gravity, int line_count);
   void pushTransportToParams(bool follow_host, int restart_bars);
+  // B2.3: note length and velocity, from and to their parameters. noteShapeFromParams()
+  // only loads atomics: the audio thread calls it.
+  NoteShape noteShapeFromParams() const noexcept;
+  void pushNotesToParams(const NoteShape& notes);
   static void setParam(juce::RangedAudioParameter& p, float value);
 
   juce::AudioProcessorValueTreeState params_;
@@ -143,6 +146,12 @@ private:
   juce::AudioParameterBool* run_param_ = nullptr;
   juce::AudioParameterBool* follow_param_ = nullptr;
   juce::AudioParameterChoice* restart_param_ = nullptr;
+  juce::AudioParameterChoice* length_mode_param_ = nullptr; // B2.3
+  juce::AudioParameterFloat* length_ms_param_ = nullptr;
+  juce::AudioParameterFloat* air_param_ = nullptr;
+  juce::AudioParameterInt* vel_min_param_ = nullptr;
+  juce::AudioParameterInt* vel_max_param_ = nullptr;
+  juce::AudioParameterFloat* vel_curve_param_ = nullptr;
   std::unique_ptr<ParamSource> param_source_;
 
   // Message-side copy of the setup (editor and host state). The audio thread never

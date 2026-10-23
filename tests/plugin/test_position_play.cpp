@@ -61,21 +61,21 @@ std::map<int, std::vector<MidiEmit>> ons_by_ball(const std::vector<MidiEmit>& em
   return by;
 }
 
-// Every note-off follows a note-on of the same ball and pitch (none stuck, none stray).
+// Every note-off ends a note sounding on its key, and no note-on finds its key sounding
+// (B2.3: one voice per key, D39).
 bool offs_match_ons(const std::vector<MidiEmit>& emits) {
-  std::map<int, int> sounding; // ball → pitch, −1 when silent
-  for (const auto& e : emits) {
-    auto it = sounding.find(e.ball_id);
-    if (e.kind == MidiEmitKind::NoteOn) {
-      if (it != sounding.end() && it->second >= 0) {
-        return false; // the previous note was not ended first
-      }
-      sounding[e.ball_id] = e.pitch;
-    } else {
-      if (it == sounding.end() || it->second != e.pitch) {
+  return bounce::plugin::test::keys_balanced(emits, nullptr);
+}
+
+// B2.3: no two note-ons of one key on one sample (twins play one note, D39).
+bool no_twin_ons(const std::vector<MidiEmit>& emits) {
+  for (std::size_t i = 0; i < emits.size(); ++i) {
+    for (std::size_t j = i + 1; j < emits.size() && emits[j].t - emits[i].t < 1e-3; ++j) {
+      if (emits[i].kind == MidiEmitKind::NoteOn && emits[j].kind == MidiEmitKind::NoteOn &&
+          emits[i].pitch == emits[j].pitch &&
+          std::llround(emits[i].t * 48000.0) == std::llround(emits[j].t * 48000.0)) {
         return false;
       }
-      it->second = -1;
     }
   }
   return true;
@@ -120,18 +120,23 @@ TEST_CASE("B2.2 a C-major Range of 2 octaves sounds as written") {
   s.line_count = static_cast<int>(s.balls.size());
 
   const auto emits = play(s, 6.0, 64, 48000.0);
-  const auto by = ons_by_ball(emits);
-  REQUIRE(by.size() == s.balls.size());
+  // B2.3: the two balls of a zone are mirror twins hitting on one sample, so they play one
+  // note (D39): count by zone, not by ball.
+  std::map<int, int> ons_per_zone;
   int hits = 0;
-  for (const auto& [id, ons] : by) {
+  for (const auto& [id, ons] : ons_by_ball(emits)) {
     const int z = id / 2;
     for (const auto& e : ons) {
       CHECK(e.pitch == written[static_cast<std::size_t>(z)]);
+      ++ons_per_zone[z];
       ++hits;
     }
   }
+  CHECK(ons_per_zone.size() == static_cast<std::size_t>(n_zones));
   CHECK(offs_match_ons(emits));
-  MESSAGE("30 balls on zone middles, 6 s: " << hits << " note-ons, each its zone's note");
+  CHECK(no_twin_ons(emits));
+  MESSAGE("30 balls (15 twin pairs) on zone middles, 6 s: " << hits
+                                                             << " note-ons, each its zone's note");
 
   // Classic still plays 60 + ball_id % 24 wherever the ball lands.
   s.pitch = bounce::plugin::classic_pitch_map();
@@ -151,8 +156,16 @@ TEST_CASE("B2.2 a symmetric line with two mirrored balls plays the same notes on
     for (auto& b : s.balls) {
       b.init.vx = b.init.x0 < 0.0 ? 1.3 : (b.init.x0 > 0.0 ? -1.3 : 0.0);
     }
+    // B2.3: twins hitting on one sample now play one note (D39), so the notes each twin
+    // would play are read from its hits (the pitch processBlock gives them), and the MIDI
+    // is checked to send one note per twin pair.
+    static bounce::plugin::LivePlayback pb;
+    pb.reset(s);
+    std::map<int, std::vector<bounce::core::events::CollisionEvent>> by;
+    for (const auto& ev : bounce::plugin::test::run_events(pb, 20.0, 64.0 / 48000.0)) {
+      by[ev.ball_id].push_back(ev);
+    }
     const auto emits = play(s, 20.0, 64, 48000.0);
-    const auto by = ons_by_ball(emits);
     int pairs = 0;
     int notes = 0;
     int max_dt_samples = 0;
@@ -166,16 +179,19 @@ TEST_CASE("B2.2 a symmetric line with two mirrored balls plays the same notes on
       CHECK(a.size() == b.size());
       const std::size_t common = std::min(a.size(), b.size());
       for (std::size_t k = 0; k < common; ++k) {
-        CHECK(a[k].pitch == b[k].pitch);
+        const int pa = bounce::plugin::map_pitch(pb.pitch_map(), a[k]);
+        const int pbb = bounce::plugin::map_pitch(pb.pitch_map(), b[k]);
+        CHECK(pa == pbb);
         const long long da = std::llround(a[k].t * 48000.0);
         const long long db = std::llround(b[k].t * 48000.0);
         max_dt_samples = std::max(max_dt_samples, static_cast<int>(std::llabs(da - db)));
-        ++used[a[k].pitch];
+        ++used[pa];
         ++notes;
       }
       ++pairs;
     }
     CHECK(offs_match_ons(emits));
+    CHECK(no_twin_ons(emits));
     CHECK(used.size() >= 3); // the balls really travel across zones
     MESSAGE(n_balls << " balls, 20 s: " << pairs << " mirrored pairs, " << notes
                     << " notes each side, " << used.size()
@@ -191,7 +207,7 @@ TEST_CASE("B2.2 Position pitch replays bit-identically, whatever the block size"
   s.pitch.transpose = -5;
   const auto a = play(s, 15.0, 64, 48000.0);
   const auto b = play(s, 15.0, 64, 48000.0);
-  CHECK(a.size() > 1000);
+  CHECK(a.size() > 500); // B2.3: mirrored twins play one note each (D39)
   CHECK(same_emits(a, b));
 
   // Other block sizes: the same notes at the same absolute samples (B1.4's window rule).

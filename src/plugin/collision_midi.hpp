@@ -6,10 +6,13 @@
 //
 // B1.1: allocation-free. The note state and the output live in fixed-capacity
 // buffers sized for the worst block, so emit_midi_for_block() can run on the audio
-// thread. Its output is the C-003-T1 emitter's, event for event; bounce-plugin-tests
-// keeps that emitter as a reference and compares the two.
+// thread. bounce-plugin-tests keeps the C-003-T1 emitter as a reference: with the C-003-T1
+// note shape and no two balls on one key, the output is its own, event for event.
+// B2.3: note length and velocity from the setup's NoteShape (note_shape.hpp), and one voice
+// per key (D39).
 
 #include "bounce/events/collision_event.hpp"
+#include "note_shape.hpp"
 #include "pitch_map.hpp"
 
 #include <algorithm>
@@ -21,19 +24,21 @@
 namespace bounce::plugin {
 
 constexpr int kDefaultMidiChannel = 0; // JUCE ch 0 = MIDI channel 1
-constexpr double kNoteGateSeconds = 0.10; // Note Off at t_on + 100 ms (unless cut by re-collide)
+// kNoteGateSeconds (the C-003-T1 gate, 100 ms) is in note_shape.hpp: the default Fixed length.
 
-// Capacities (B1.1). Bounds, with at most 100 balls (kMaxLiveBalls) and at most
+// Capacities (B1.1, B2.3). Bounds, with at most 100 balls (kMaxLiveBalls) and at most
 // kMaxCollisionsPerBlock collisions per block (LivePlayback's kMaxStepsPerAdvance):
-// - a ball id has at most one note-off pending between blocks (a new hit cuts the old
-//   note), so pending ≤ 100 carried + 256 new = 356;
+// - one voice per key (D39): at most 128 notes sounding per channel, 16 × 128 keys in all;
 // - one note slot per ball id: ≤ 100;
-// - emits per block ≤ 100 carried offs + 2 × 256 (cut + on) + 256 same-block offs = 868.
+// - emits per block ≤ 128 offs of notes sounding at its start + 3 × 256 (the ball's own
+//   note ended, the key's note ended, the on) = 896 on one channel.
 constexpr int kMaxCollisionsPerBlock = 256;
-constexpr int kMaxPendingNoteOffs = 512;
 constexpr int kMaxNoteSlots = 128;
+constexpr int kMidiChannels = 16;
+constexpr int kMidiKeys = kMidiChannels * 128;
 constexpr int kMaxMidiEmitsPerBlock = 1024;
 
+// The C-003-T1 velocity (kClassicNoteShape's; note_shape.hpp has the general rule).
 inline int default_map_velocity(double impact_speed) {
   const double scaled = std::round(impact_speed * 8.0);
   const int v = static_cast<int>(scaled);
@@ -52,6 +57,8 @@ struct MidiEmit {
   double t = 0.0; // absolute sim time of the emit
 };
 
+// The C-003-T1 emitter's carried state; only its copy in the tests (reference_emit_c003.hpp)
+// still uses these two.
 struct PendingNoteOff {
   double t_off = 0.0;
   int pitch = 60;
@@ -83,47 +90,53 @@ struct MidiEmitBuffer {
   int size() const { return count; }
 };
 
-// Notes sounding and note-offs scheduled across blocks, plus the per-block scratch the
-// emitter needs (kept here so the audio thread's stack stays small).
+inline constexpr int midi_key_index(int channel, int pitch) {
+  return std::clamp(channel, 0, kMidiChannels - 1) * 128 + std::clamp(pitch, 0, 127);
+}
+
+// B2.3: the notes sounding, one voice per key (D39), and which ball each sounds for.
 struct MidiNoteState {
-  struct Stamp {
-    double t = 0.0;
-    int tie = 0; // lower first: gate-off (0) before collision (1) at equal t
-    int kind = 0; // 0 = pending gate off, 1 = collision
-    int index = 0;
+  struct KeyVoice {
+    bool on = false;
+    int ball_id = 0;   // the ball whose hit started it (the last one, after a retrigger)
+    double t_on = 0.0; // its note-on's time
+    double t_off = 0.0; // its scheduled note-off's time
   };
 
-  std::array<PendingNoteOff, kMaxPendingNoteOffs> pending{};
-  int pending_count = 0;
-  // Note slot per ball id (the C-003-T1 emitter indexed a vector by ball_id).
-  std::array<ActiveBallNote, kMaxNoteSlots> slots{};
+  std::array<KeyVoice, kMidiKeys> keys{};
+  // The keys sounding (indices into `keys`, in no particular order).
+  std::array<int, kMidiKeys> sounding{};
+  int sounding_count = 0;
+  // Per ball id: the key of the note it started, −1 for none (a ball is one voice).
+  std::array<int, kMaxNoteSlots> slot_key{};
   std::array<int, kMaxNoteSlots> slot_ball_id{};
   int slot_count = 0;
   // Events not handled because a buffer above was full. Never expected (see the bounds
   // at the top); counted so a test can assert it stays 0.
   int overflow = 0;
 
-  // Scratch for one call of emit_midi_for_block().
-  std::array<Stamp, kMaxPendingNoteOffs + kMaxCollisionsPerBlock> stamps{};
-  int stamp_count = 0;
-  std::array<unsigned char, kMaxPendingNoteOffs> drop{};
-
+  // Everything silent, without a note-off (RtEngine::end_notes sends them first).
   void reset() {
-    pending_count = 0;
+    for (int i = 0; i < sounding_count; ++i) {
+      keys[static_cast<std::size_t>(sounding[static_cast<std::size_t>(i)])].on = false;
+    }
+    sounding_count = 0;
     slot_count = 0;
     overflow = 0;
   }
 
-  ActiveBallNote* find_slot(int ball_id) {
+  int notes_sounding() const { return sounding_count; }
+
+  int* find_slot(int ball_id) {
     for (int i = 0; i < slot_count; ++i) {
       if (slot_ball_id[static_cast<std::size_t>(i)] == ball_id) {
-        return &slots[static_cast<std::size_t>(i)];
+        return &slot_key[static_cast<std::size_t>(i)];
       }
     }
     return nullptr;
   }
 
-  ActiveBallNote* ensure_slot(int ball_id) {
+  int* ensure_slot(int ball_id) {
     if (auto* s = find_slot(ball_id)) {
       return s;
     }
@@ -131,30 +144,70 @@ struct MidiNoteState {
       return nullptr;
     }
     slot_ball_id[static_cast<std::size_t>(slot_count)] = ball_id;
-    slots[static_cast<std::size_t>(slot_count)] = ActiveBallNote{};
-    return &slots[static_cast<std::size_t>(slot_count++)];
+    slot_key[static_cast<std::size_t>(slot_count)] = -1;
+    return &slot_key[static_cast<std::size_t>(slot_count++)];
+  }
+
+  // Marks key `k` silent: off the sounding list, and its ball no longer holds it.
+  void silence(int k) {
+    auto& kv = keys[static_cast<std::size_t>(k)];
+    kv.on = false;
+    if (int* owned = find_slot(kv.ball_id); owned != nullptr && *owned == k) {
+      *owned = -1;
+    }
+    for (int i = 0; i < sounding_count; ++i) {
+      if (sounding[static_cast<std::size_t>(i)] == k) {
+        sounding[static_cast<std::size_t>(i)] = sounding[static_cast<std::size_t>(--sounding_count)];
+        break;
+      }
+    }
+  }
+
+  void sound(int k, int ball_id, double t_on, double t_off) {
+    auto& kv = keys[static_cast<std::size_t>(k)];
+    if (!kv.on) {
+      sounding[static_cast<std::size_t>(sounding_count++)] = k; // ≤ kMidiKeys: one per key
+    }
+    kv = KeyVoice{true, ball_id, t_on, t_off};
   }
 };
 
 inline void reset_midi_note_state(MidiNoteState& state) { state.reset(); }
 
 // Sample-accurate collision→MIDI for one audio block.
-// Rule (SPEC §3): Note On at event time; Note Off at t_on + 0.10 s, or earlier if
-// the same ball_id collides again (cut prior note at the new collision sample).
+//
+// Rules (B2.3; the C-003-T1 rule when `shape` is kClassicNoteShape and no two balls share
+// a key):
+//  - Note On at the hit's sample, its pitch map_pitch(pitch_map, hit) (pitch_map.hpp), its
+//    velocity shape_velocity(shape, speed), its Note Off scheduled at
+//    shape_off_time(shape, t, next hit of that ball) (note_shape.hpp).
+//  - A ball is one voice: its new hit ends the note it started, if still sounding.
+//  - A key is one voice (D39): a hit on a key already sounding ends that note and starts
+//    its own (a retrigger: off then on, one sample); only the last note's off is sent.
+//    Twins: a hit on a key whose note started on this very sample sends nothing more; the
+//    note lasts until the later of the two offs. Likewise a ball's second hit on the
+//    sample its note started leaves that note to its own off.
+//  - An off and a hit at one time: the off first.
+// `collisions` come in time order (as LivePlayback reports them). `next_hits`, when given,
+// holds for each collision the time of the same ball's next hit (kNoNextHit when unknown);
+// without it every note plays the Fixed length.
 // No allocation, no locks, no exceptions.
 // B1.4: the general form. `origin_t` is the time of the block's sample 0; the block takes
-// the collisions and gate-offs with times in [block_start_t, block_end_t] (the window), each
+// the collisions and note-offs with times in [block_start_t, block_end_t] (the window), each
 // at the sample nearest its time (round((t − origin_t) × rate), kept inside the block).
 // RtEngine passes the window [origin − ½ sample, origin + n − ½ sample], so every event goes
 // to the block holding its nearest sample whatever the block sizes: the same MIDI however
 // the host cuts its blocks. emit_midi_for_block() is the C-003-T1 form (window = block).
-// B2.2: each note-on's pitch is map_pitch(pitch, collision) (pitch_map.hpp); the default,
-// kClassicPitchMap, is the C-003-T1 rule. A note's off always carries the pitch its on had.
+// Output order: by sample, offs before ons, then by ball id. No key's on is followed by its
+// off on one sample (each note lasts ≥ kMinNoteSeconds, and the twin rule above), so the
+// order never ends a note at the sample it starts.
 inline void emit_midi_for_span(double origin_t, double block_start_t, double block_end_t,
                                int n_samples, double sample_rate,
                                std::span<const bounce::core::events::CollisionEvent> collisions,
                                MidiNoteState& st, MidiEmitBuffer& out,
-                               const PitchMap& pitch_map = kClassicPitchMap) {
+                               const PitchMap& pitch_map = kClassicPitchMap,
+                               const NoteShape& shape = kClassicNoteShape,
+                               std::span<const double> next_hits = {}) {
   out.clear();
   if (sample_rate <= 0.0 || n_samples <= 0) {
     return;
@@ -162,14 +215,13 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
 
   auto sample_of = [&](double t) -> int {
     const double raw = std::round((t - origin_t) * sample_rate);
-    int s = static_cast<int>(raw);
-    if (s < 0) {
-      s = 0;
+    if (!(raw > 0.0)) {
+      return 0;
     }
-    if (s >= n_samples) {
-      s = n_samples - 1;
+    if (raw >= static_cast<double>(n_samples - 1)) {
+      return n_samples - 1;
     }
-    return s;
+    return static_cast<int>(raw);
   };
 
   auto emit = [&](const MidiEmit& e) {
@@ -178,190 +230,115 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
     }
   };
 
-  // Gate-offs due and collisions inside the block, in time order.
-  st.stamp_count = 0;
-  auto add_stamp = [&](double t, int kind, int index) {
-    if (st.stamp_count >= static_cast<int>(st.stamps.size())) {
-      ++st.overflow;
-      return;
-    }
-    st.stamps[static_cast<std::size_t>(st.stamp_count++)] =
-        MidiNoteState::Stamp{t, kind, kind, index};
+  // Note-off of key k at `sample` (time t), and the key silent.
+  auto end_key = [&](int k, int sample, double t) {
+    const auto& kv = st.keys[static_cast<std::size_t>(k)];
+    MidiEmit e{};
+    e.kind = MidiEmitKind::NoteOff;
+    e.pitch = k % 128;
+    e.channel = k / 128;
+    e.sample_offset = sample;
+    e.ball_id = kv.ball_id;
+    e.t = t;
+    emit(e);
+    st.silence(k);
   };
-  for (int i = 0; i < st.pending_count; ++i) {
-    const double t = st.pending[static_cast<std::size_t>(i)].t_off;
-    if (t + 1e-15 >= block_start_t && t <= block_end_t + 1e-15) {
-      add_stamp(t, 0, i);
-    }
-  }
-  for (std::size_t i = 0; i < collisions.size(); ++i) {
-    const double t = collisions[i].t;
-    if (t + 1e-15 >= block_start_t && t <= block_end_t + 1e-15) {
-      add_stamp(t, 1, static_cast<int>(i));
-    }
-  }
-  // (t, tie, index) is unique per stamp, so any correct sort gives the C-003-T1 order.
-  // Insertion sort: no allocation, and a handful of stamps per block in practice.
-  auto stamp_less = [](const MidiNoteState::Stamp& a, const MidiNoteState::Stamp& b) {
-    if (a.t != b.t) {
-      return a.t < b.t;
-    }
-    if (a.tie != b.tie) {
-      return a.tie < b.tie;
-    }
-    return a.index < b.index;
-  };
-  for (int i = 1; i < st.stamp_count; ++i) {
-    const auto key = st.stamps[static_cast<std::size_t>(i)];
-    int j = i - 1;
-    while (j >= 0 && stamp_less(key, st.stamps[static_cast<std::size_t>(j)])) {
-      st.stamps[static_cast<std::size_t>(j + 1)] = st.stamps[static_cast<std::size_t>(j)];
-      --j;
-    }
-    st.stamps[static_cast<std::size_t>(j + 1)] = key;
-  }
 
-  for (int i = 0; i < st.pending_count; ++i) {
-    st.drop[static_cast<std::size_t>(i)] = 0;
-  }
-
-  for (int si = 0; si < st.stamp_count; ++si) {
-    const auto stamp = st.stamps[static_cast<std::size_t>(si)];
-    if (stamp.kind == 0) {
-      if (st.drop[static_cast<std::size_t>(stamp.index)]) {
-        continue;
-      }
-      const auto p = st.pending[static_cast<std::size_t>(stamp.index)];
-      MidiEmit e{};
-      e.kind = MidiEmitKind::NoteOff;
-      e.pitch = p.pitch;
-      e.channel = p.channel;
-      e.sample_offset = sample_of(p.t_off);
-      e.ball_id = p.ball_id;
-      e.t = p.t_off;
-      emit(e);
-      if (auto* slot = st.find_slot(p.ball_id)) {
-        if (slot->active && slot->pitch == p.pitch) {
-          slot->active = false;
+  // Sends the scheduled offs at or before `t_limit`, soonest first (ties: lower key).
+  auto flush_offs = [&](double t_limit) {
+    for (;;) {
+      int best = -1;
+      for (int i = 0; i < st.sounding_count; ++i) {
+        const int k = st.sounding[static_cast<std::size_t>(i)];
+        const double t = st.keys[static_cast<std::size_t>(k)].t_off;
+        if (t > t_limit) {
+          continue;
+        }
+        if (best < 0) {
+          best = k;
+          continue;
+        }
+        const double tb = st.keys[static_cast<std::size_t>(best)].t_off;
+        if (t < tb || (t == tb && k < best)) {
+          best = k;
         }
       }
-      st.drop[static_cast<std::size_t>(stamp.index)] = 1;
+      if (best < 0) {
+        return;
+      }
+      const double t = st.keys[static_cast<std::size_t>(best)].t_off;
+      end_key(best, sample_of(t), t);
+    }
+  };
+
+  // True when key k's note started on `sample` of this block.
+  auto started_here = [&](int k, int sample) {
+    const auto& kv = st.keys[static_cast<std::size_t>(k)];
+    return kv.t_on + 1e-15 >= block_start_t && sample_of(kv.t_on) == sample;
+  };
+
+  for (std::size_t i = 0; i < collisions.size(); ++i) {
+    const auto& ev = collisions[i];
+    if (!(ev.t + 1e-15 >= block_start_t && ev.t <= block_end_t + 1e-15)) {
       continue;
     }
-
-    const auto& ev = collisions[static_cast<std::size_t>(stamp.index)];
-    // Room for a cut, a note-on and its scheduled off; otherwise skip the hit whole
-    // (never reached with the bounds above).
-    if (out.count + 2 > kMaxMidiEmitsPerBlock || st.pending_count >= kMaxPendingNoteOffs) {
+    flush_offs(ev.t); // an off at the hit's time goes first
+    // Room for two offs and the on (never short with the bounds above).
+    if (out.count + 3 > kMaxMidiEmitsPerBlock) {
       ++st.overflow;
       continue;
     }
-    ActiveBallNote* slot = st.ensure_slot(ev.ball_id);
-    if (slot == nullptr) {
+    int* owned = st.ensure_slot(ev.ball_id);
+    if (owned == nullptr) {
       ++st.overflow;
       continue;
     }
     const int sample = sample_of(ev.t);
+    const int pitch = map_pitch(pitch_map, ev);
+    const int k = midi_key_index(kDefaultMidiChannel, pitch);
+    const double next = i < next_hits.size() ? next_hits[i] : kNoNextHit;
+    const double t_off = shape_off_time(shape, ev.t, next);
 
-    if (slot->active) {
-      MidiEmit cut{};
-      cut.kind = MidiEmitKind::NoteOff;
-      cut.pitch = slot->pitch;
-      cut.channel = slot->channel;
-      cut.sample_offset = sample;
-      cut.ball_id = ev.ball_id;
-      cut.t = ev.t;
-      emit(cut);
-      for (int pi = 0; pi < st.pending_count; ++pi) {
-        if (st.pending[static_cast<std::size_t>(pi)].ball_id == ev.ball_id) {
-          st.drop[static_cast<std::size_t>(pi)] = 1;
-        }
+    // A ball is one voice: its previous note ends here.
+    if (*owned >= 0 && *owned != k) {
+      const int prev = *owned;
+      const auto& pv = st.keys[static_cast<std::size_t>(prev)];
+      if (pv.on && pv.ball_id == ev.ball_id && !started_here(prev, sample)) {
+        end_key(prev, sample, ev.t);
       }
+      *owned = -1;
     }
 
-    const int pitch = map_pitch(pitch_map, ev);
-    const int vel = default_map_velocity(ev.impact_speed);
+    // A key is one voice (D39).
+    auto& kv = st.keys[static_cast<std::size_t>(k)];
+    if (kv.on) {
+      if (started_here(k, sample)) {
+        kv.t_off = std::max(kv.t_off, t_off); // twins: one note, the later off
+        continue;
+      }
+      end_key(k, sample, ev.t); // retrigger
+    }
+
     MidiEmit on{};
     on.kind = MidiEmitKind::NoteOn;
     on.pitch = pitch;
-    on.velocity = vel;
+    on.velocity = shape_velocity(shape, ev.impact_speed);
     on.channel = kDefaultMidiChannel;
     on.sample_offset = sample;
     on.ball_id = ev.ball_id;
     on.t = ev.t;
     emit(on);
-
-    slot->active = true;
-    slot->pitch = pitch;
-    slot->channel = kDefaultMidiChannel;
-
-    // Schedule gate off (may land in a later block).
-    PendingNoteOff off{};
-    off.t_off = ev.t + kNoteGateSeconds;
-    off.pitch = pitch;
-    off.channel = kDefaultMidiChannel;
-    off.ball_id = ev.ball_id;
-    st.pending[static_cast<std::size_t>(st.pending_count)] = off;
-    st.drop[static_cast<std::size_t>(st.pending_count)] = 0;
-    ++st.pending_count;
+    st.sound(k, ev.ball_id, ev.t, t_off);
+    *owned = k;
   }
 
-  // Second pass: gate-offs scheduled during this block that land still in-block
-  // (and were not cut). Chronological order vs already-emitted ons is preserved
-  // because gate is always t_on+0.10 > t_on.
-  for (int i = 0; i < st.pending_count; ++i) {
-    if (st.drop[static_cast<std::size_t>(i)]) {
-      continue;
-    }
-    const auto p = st.pending[static_cast<std::size_t>(i)];
-    if (p.t_off + 1e-15 < block_start_t || p.t_off > block_end_t + 1e-15) {
-      continue;
-    }
-    // Skip if already emitted in first pass (original pending).
-    bool already = false;
-    for (const auto& e : out) {
-      if (e.kind == MidiEmitKind::NoteOff && e.ball_id == p.ball_id && e.pitch == p.pitch &&
-          std::abs(e.t - p.t_off) < 1e-12) {
-        already = true;
-        break;
-      }
-    }
-    if (already) {
-      st.drop[static_cast<std::size_t>(i)] = 1;
-      continue;
-    }
-    MidiEmit e{};
-    e.kind = MidiEmitKind::NoteOff;
-    e.pitch = p.pitch;
-    e.channel = p.channel;
-    e.sample_offset = sample_of(p.t_off);
-    e.ball_id = p.ball_id;
-    e.t = p.t_off;
-    emit(e);
-    if (auto* slot = st.find_slot(p.ball_id)) {
-      if (slot->active && slot->pitch == p.pitch) {
-        slot->active = false;
-      }
-    }
-    st.drop[static_cast<std::size_t>(i)] = 1;
-  }
-
-  // Keep the offs still pending, in order.
-  int kept = 0;
-  for (int i = 0; i < st.pending_count; ++i) {
-    if (st.drop[static_cast<std::size_t>(i)]) {
-      continue;
-    }
-    st.pending[static_cast<std::size_t>(kept++)] = st.pending[static_cast<std::size_t>(i)];
-  }
-  st.pending_count = kept;
+  flush_offs(block_end_t + 1e-15);
 
   // Stable sort (insertion sort: stable, allocation-free) by sample, offs first, ball.
   auto emit_less = [](const MidiEmit& a, const MidiEmit& b) {
     if (a.sample_offset != b.sample_offset) {
       return a.sample_offset < b.sample_offset;
     }
-    // NoteOff before NoteOn at same sample when cutting.
     if (a.kind != b.kind) {
       return a.kind == MidiEmitKind::NoteOff;
     }
@@ -382,12 +359,14 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
 inline void emit_midi_for_block(double block_start_t, int n_samples, double sample_rate,
                                 std::span<const bounce::core::events::CollisionEvent> collisions,
                                 MidiNoteState& st, MidiEmitBuffer& out,
-                                const PitchMap& pitch_map = kClassicPitchMap) {
+                                const PitchMap& pitch_map = kClassicPitchMap,
+                                const NoteShape& shape = kClassicNoteShape,
+                                std::span<const double> next_hits = {}) {
   const double block_end_t =
       sample_rate > 0.0 ? block_start_t + static_cast<double>(n_samples) / sample_rate
                         : block_start_t;
   emit_midi_for_span(block_start_t, block_start_t, block_end_t, n_samples, sample_rate,
-                     collisions, st, out, pitch_map);
+                     collisions, st, out, pitch_map, shape, next_hits);
 }
 
 // The host's MIDI buffer (B1.1). JUCE 8.0.4's VST3, AU and AUv3 wrappers reserve 2048 bytes

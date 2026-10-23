@@ -3,6 +3,7 @@
 
 // Shared helpers for bounce-plugin-tests: bit-exact comparisons and random setups.
 
+#include "collision_midi.hpp"
 #include "live_playback.hpp"
 
 #include "bounce/curve/bezier.hpp"
@@ -11,7 +12,9 @@
 
 #include <bit>
 #include <cstdint>
+#include <map>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace bounce::plugin::test {
@@ -130,6 +133,49 @@ inline std::vector<bounce::core::events::CollisionEvent> run_events(LivePlayback
     all.insert(all.end(), evs.begin(), evs.end());
   }
   return all;
+}
+
+// B2.3: one voice per key (D39), as a synth sees the stream. Every note-on finds its key
+// silent, every note-off finds it sounding; `sounding` is left with the keys still on at the
+// end. Returns false at the first breach, with `why` saying where.
+inline bool keys_balanced(const std::vector<MidiEmit>& emits, std::map<int, int>* sounding_out,
+                          std::string* why = nullptr) {
+  std::map<int, int> on; // key → index of its note-on
+  for (std::size_t i = 0; i < emits.size(); ++i) {
+    const auto& e = emits[i];
+    const int key = midi_key_index(e.channel, e.pitch);
+    const bool is_on = on.count(key) != 0;
+    if (e.kind == MidiEmitKind::NoteOn ? is_on : !is_on) {
+      if (why != nullptr) {
+        *why = std::string(e.kind == MidiEmitKind::NoteOn ? "note-on on a sounding key "
+                                                         : "note-off on a silent key ") +
+               std::to_string(e.pitch) + " at emit " + std::to_string(i) + " (ball " +
+               std::to_string(e.ball_id) + ")";
+      }
+      return false;
+    }
+    if (e.kind == MidiEmitKind::NoteOn) {
+      on[key] = static_cast<int>(i);
+    } else {
+      on.erase(key);
+    }
+  }
+  if (sounding_out != nullptr) {
+    *sounding_out = on;
+  }
+  return true;
+}
+
+// The same, and nothing left sounding at the end.
+inline bool keys_balanced_and_silent(const std::vector<MidiEmit>& emits, std::string* why = nullptr) {
+  std::map<int, int> left;
+  if (!keys_balanced(emits, &left, why)) {
+    return false;
+  }
+  if (!left.empty() && why != nullptr) {
+    *why = std::to_string(left.size()) + " notes still sounding at the end";
+  }
+  return left.empty();
 }
 
 } // namespace bounce::plugin::test

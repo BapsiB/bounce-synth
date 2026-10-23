@@ -381,7 +381,8 @@ TEST_CASE("B1.4 a looped 4-bar region restarts cleanly on every pass") {
       CHECK(d.restarts == static_cast<std::uint64_t>(passes * starts));
 
       const auto first = body(slice(r.drive.emits, 0, pass), 0);
-      CHECK(count_kind(first, MidiEmitKind::NoteOn) > 300);
+      // B2.3: > 150, no longer > 300: the bowl's mirrored twins play one note (D39).
+      CHECK(count_kind(first, MidiEmitKind::NoteOn) > 150);
       int ended_at_wraps = 0;
       for (int k = 1; k < passes; ++k) {
         const std::int64_t from = k * pass;

@@ -163,21 +163,24 @@ void RtEngine::pick_up(MidiEmitBuffer& out) noexcept {
 }
 
 void RtEngine::end_notes(RtProgram& p, int sample, MidiEmitBuffer& out) noexcept {
+  // B2.3: every key sounding, in key order (one voice per key, D39).
   MidiNoteState& st = p.notes;
-  for (int i = 0; i < st.slot_count; ++i) {
-    ActiveBallNote& slot = st.slots[static_cast<std::size_t>(i)];
-    if (!slot.active) {
+  for (int k = 0; k < kMidiKeys && st.sounding_count > 0; ++k) {
+    const auto& kv = st.keys[static_cast<std::size_t>(k)];
+    if (!kv.on) {
       continue;
     }
     MidiEmit e{};
     e.kind = MidiEmitKind::NoteOff;
-    e.pitch = slot.pitch;
-    e.channel = slot.channel;
+    e.pitch = k % 128;
+    e.channel = k / 128;
     e.sample_offset = sample;
-    e.ball_id = st.slot_ball_id[static_cast<std::size_t>(i)];
+    e.ball_id = kv.ball_id;
     e.t = p.play_time;
-    out.push(e); // room: a block's emits stay far below the buffer (collision_midi.hpp)
-    slot.active = false;
+    if (!out.push(e)) { // room: a block's emits stay far below the buffer (collision_midi.hpp)
+      ++st.overflow;
+    }
+    st.silence(k);
   }
   st.reset();
 }
@@ -277,8 +280,14 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   p.horizon = hi_t;
   p.playback.clear_diag_events();
   p.playback.advance_to(hi_t);
-  emit_midi_for_span(origin_t, lo_t, hi_t, n, sample_rate, p.playback.diag_events(), p.notes,
-                     segment_out_, p.playback.pitch_map()); // B2.2: the setup's pitch mapping
+  p.playback.diag_next_hits(p.next_hits); // B2.3: for Next hit and Air time lengths
+  // B2.2: the setup's pitch mapping. B2.3: the note shape of the parameters when bound
+  // (read at the block's start), else the setup's.
+  const NoteShape& shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
+  const auto events = p.playback.diag_events();
+  emit_midi_for_span(origin_t, lo_t, hi_t, n, sample_rate, events, p.notes, segment_out_,
+                     p.playback.pitch_map(), shape,
+                     std::span<const double>(p.next_hits.data(), events.size()));
   const double t1 = p.base_time + last / sample_rate;
   for (const MidiEmit& e : segment_out_) {
     MidiEmit shifted = e;

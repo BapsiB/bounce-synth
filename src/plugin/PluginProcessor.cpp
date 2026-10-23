@@ -35,6 +35,41 @@ BounceAudioProcessor::createParameterLayout() {
   layout.add(std::make_unique<juce::AudioParameterChoice>(
       juce::ParameterID{param_id::kRestartBars, 2}, "Restart every",
       juce::StringArray{"Off", "1 bar", "2 bars", "4 bars", "8 bars"}, 0));
+  // B2.3 (version hint 3): note length and velocity (note_shape.hpp has the rules).
+  {
+    juce::StringArray modes;
+    for (const auto& m : kLengthModes) {
+      modes.add(juce::String(std::string(m.label)));
+    }
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{param_id::kNoteLength, 3}, "Note length", modes, 0));
+  }
+  {
+    juce::NormalisableRange<float> ms(static_cast<float>(kMinLengthMs),
+                                      static_cast<float>(kMaxLengthMs), 1.0f);
+    ms.setSkewForCentre(250.0f);
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{param_id::kLengthMs, 3}, "Length", ms,
+        static_cast<float>(kDefaultLengthMs),
+        juce::AudioParameterFloatAttributes().withLabel("ms")));
+  }
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{param_id::kAirPercent, 3}, "Air share",
+      juce::NormalisableRange<float>(static_cast<float>(kMinAirPercent),
+                                     static_cast<float>(kMaxAirPercent), 1.0f),
+      static_cast<float>(kDefaultAirPercent),
+      juce::AudioParameterFloatAttributes().withLabel("%")));
+  layout.add(std::make_unique<juce::AudioParameterInt>(
+      juce::ParameterID{param_id::kVelocityMin, 3}, "Velocity min", kMinVelocityParam, 127,
+      kDefaultVelocityMin));
+  layout.add(std::make_unique<juce::AudioParameterInt>(
+      juce::ParameterID{param_id::kVelocityMax, 3}, "Velocity max", kMinVelocityParam, 127,
+      kDefaultVelocityMax));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{param_id::kVelocityCurve, 3}, "Velocity curve",
+      juce::NormalisableRange<float>(static_cast<float>(kMinVelocityCurve),
+                                     static_cast<float>(kMaxVelocityCurve), 0.01f),
+      0.0f));
   return layout;
 }
 
@@ -42,12 +77,35 @@ RtParamValues BounceAudioProcessor::ParamSource::read() const noexcept {
   // Each get() is one atomic load of the parameter's own value (current even when a host
   // sets it without notifying listeners).
   RtParamValues v;
-  v.gravity = static_cast<double>(gravity_.get());
-  v.ball_count = balls_.get();
-  v.run = run_.get();
-  v.follow_host = follow_.get();
-  v.restart_bars = restart_bars_from_index(restart_.getIndex());
+  v.gravity = static_cast<double>(p_.gravity_param_->get());
+  v.ball_count = p_.balls_param_->get();
+  v.run = p_.run_param_->get();
+  v.follow_host = p_.follow_param_->get();
+  v.restart_bars = restart_bars_from_index(p_.restart_param_->getIndex());
+  v.notes = p_.noteShapeFromParams();
   return v;
+}
+
+NoteShape BounceAudioProcessor::noteShapeFromParams() const noexcept {
+  NoteShape n;
+  n.length = static_cast<LengthMode>(
+      std::clamp(length_mode_param_->getIndex(), 0, kLengthModeCount - 1));
+  n.length_ms = static_cast<double>(length_ms_param_->get());
+  n.air_percent = static_cast<double>(air_param_->get());
+  n.velocity_min = vel_min_param_->get();
+  n.velocity_max = vel_max_param_->get();
+  n.velocity_curve = static_cast<double>(vel_curve_param_->get());
+  return sanitized(n);
+}
+
+void BounceAudioProcessor::pushNotesToParams(const NoteShape& notes) {
+  const NoteShape n = sanitized(notes);
+  setParam(*length_mode_param_, static_cast<float>(static_cast<int>(n.length)));
+  setParam(*length_ms_param_, static_cast<float>(n.length_ms));
+  setParam(*air_param_, static_cast<float>(n.air_percent));
+  setParam(*vel_min_param_, static_cast<float>(std::max(n.velocity_min, kMinVelocityParam)));
+  setParam(*vel_max_param_, static_cast<float>(n.velocity_max));
+  setParam(*vel_curve_param_, static_cast<float>(n.velocity_curve));
 }
 
 HostPosition BounceAudioProcessor::readHostPosition() const noexcept {
@@ -103,10 +161,22 @@ BounceAudioProcessor::BounceAudioProcessor()
       dynamic_cast<juce::AudioParameterBool*>(params_.getParameter(param_id::kFollowHost));
   restart_param_ =
       dynamic_cast<juce::AudioParameterChoice*>(params_.getParameter(param_id::kRestartBars));
+  length_mode_param_ =
+      dynamic_cast<juce::AudioParameterChoice*>(params_.getParameter(param_id::kNoteLength));
+  length_ms_param_ =
+      dynamic_cast<juce::AudioParameterFloat*>(params_.getParameter(param_id::kLengthMs));
+  air_param_ = dynamic_cast<juce::AudioParameterFloat*>(params_.getParameter(param_id::kAirPercent));
+  vel_min_param_ =
+      dynamic_cast<juce::AudioParameterInt*>(params_.getParameter(param_id::kVelocityMin));
+  vel_max_param_ =
+      dynamic_cast<juce::AudioParameterInt*>(params_.getParameter(param_id::kVelocityMax));
+  vel_curve_param_ =
+      dynamic_cast<juce::AudioParameterFloat*>(params_.getParameter(param_id::kVelocityCurve));
   jassert(gravity_param_ != nullptr && balls_param_ != nullptr && run_param_ != nullptr &&
-          follow_param_ != nullptr && restart_param_ != nullptr);
-  param_source_ = std::make_unique<ParamSource>(*gravity_param_, *balls_param_, *run_param_,
-                                                *follow_param_, *restart_param_);
+          follow_param_ != nullptr && restart_param_ != nullptr &&
+          length_mode_param_ != nullptr && length_ms_param_ != nullptr && air_param_ != nullptr &&
+          vel_min_param_ != nullptr && vel_max_param_ != nullptr && vel_curve_param_ != nullptr);
+  param_source_ = std::make_unique<ParamSource>(*this);
 
   setup_ = make_default_live_setup(); // gravity 11, one ball: the parameters' defaults
   normalise(setup_);
@@ -138,6 +208,7 @@ void BounceAudioProcessor::pushTransportToParams(bool follow_host, int restart_b
 }
 
 void BounceAudioProcessor::syncSetupFromParamsLocked() {
+  setup_.notes = noteShapeFromParams();
   setup_.follow_host = follow_param_->get();
   setup_.restart_bars = restart_bars_from_index(restart_param_->getIndex());
   const double g = static_cast<double>(gravity_param_->get());
@@ -212,7 +283,8 @@ juce::AudioProcessorEditor* BounceAudioProcessor::createEditor() {
 }
 
 void BounceAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-  // Gravity, Balls, Follow host and Restart every are saved in the setup; Run is not.
+  // Gravity, Balls, Follow host, Restart every and (B2.3) the note length and velocity
+  // parameters are saved in the setup; Run is not.
   const auto json = setup_to_json(getSetup());
   destData.replaceAll(json.data(), static_cast<size_t>(json.size()));
 }
@@ -233,6 +305,7 @@ void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes
   normalise(restored);
   setParam(*run_param_, 0.0f);
   pushTransportToParams(restored.follow_host, restored.restart_bars);
+  pushNotesToParams(restored.notes);
   if (!pushSetupToParams(restored.gravity, restored.line_count)) {
     report.notes.push_back("gravity " + std::to_string(restored.gravity) +
                            " outside the Gravity parameter's range: clamped");
@@ -258,6 +331,7 @@ LiveSetup BounceAudioProcessor::getSetup() const {
   // The parameters may have moved since (host automation, generic editor).
   copy.follow_host = follow_param_->get();
   copy.restart_bars = restart_bars_from_index(restart_param_->getIndex());
+  copy.notes = noteShapeFromParams();
   const double g = static_cast<double>(gravity_param_->get());
   copy.gravity = g;
   for (auto& b : copy.balls) {

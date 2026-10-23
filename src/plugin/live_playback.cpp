@@ -301,6 +301,14 @@ std::string setup_to_json(const LiveSetup& setup) {
     out << "], \"range_octaves\": " << m.range_octaves << ", \"transpose\": " << m.transpose
         << ", \"field_half_width\": " << fmt_num(m.field_half_width) << "},\n";
   }
+  {
+    const NoteShape& n = setup.notes;
+    out << "  \"notes\": {\"length\": \"" << length_mode_name(n.length)
+        << "\", \"length_ms\": " << fmt_num(n.length_ms)
+        << ", \"air_percent\": " << fmt_num(n.air_percent)
+        << ", \"velocity_min\": " << n.velocity_min << ", \"velocity_max\": " << n.velocity_max
+        << ", \"velocity_curve\": " << fmt_num(n.velocity_curve) << "},\n";
+  }
   out << "  \"curve\": {\n";
   out << "    \"family\": \"piecewise-bezier\",\n";
   out << "    \"segments\": [\n";
@@ -779,6 +787,42 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     out.pitch = sanitized(m);
   }
 
+  // B2.3: note length and velocity. Versions 1–4 have none: the defaults (NoteShape{}).
+  if (const JsonValue* p = root.get("notes")) {
+    NoteShape n = out.notes;
+    if (p->kind != JsonValue::Kind::Object) {
+      note("notes unusable: default length and velocity kept");
+    } else {
+      if (const JsonValue* v = p->get("length")) {
+        if (v->kind != JsonValue::Kind::String || !length_mode_from_name(v->text, n.length)) {
+          note("notes.length unusable (fixed, next_hit or air_time): default kept");
+        }
+      }
+      auto real_in = [&](const char* key, double lo, double hi, double& field) {
+        if (const JsonValue* v = p->get(key)) {
+          double d = 0.0;
+          if (finite_number(v, d) && d >= lo && d <= hi) {
+            field = d;
+          } else {
+            note(std::string("notes.") + key + " unusable: default kept");
+          }
+        }
+      };
+      real_in("length_ms", kMinLengthMs, kMaxLengthMs, n.length_ms);
+      real_in("air_percent", kMinAirPercent, kMaxAirPercent, n.air_percent);
+      real_in("velocity_curve", kMinVelocityCurve, kMaxVelocityCurve, n.velocity_curve);
+      if (const JsonValue* v = p->get("velocity_min");
+          v != nullptr && !int_number(v, kMinVelocityParam, 127, n.velocity_min)) {
+        note("notes.velocity_min unusable (1 to 127): default kept");
+      }
+      if (const JsonValue* v = p->get("velocity_max");
+          v != nullptr && !int_number(v, kMinVelocityParam, 127, n.velocity_max)) {
+        note("notes.velocity_max unusable (1 to 127): default kept");
+      }
+    }
+    out.notes = sanitized(n);
+  }
+
   if (const JsonValue* curve = root.get("curve")) {
     const JsonValue* family = curve->get("family");
     const JsonValue* segs = curve->get("segments");
@@ -917,6 +961,7 @@ void LivePlayback::reset(const LiveSetup& setup) {
     b.init.g = setup_.gravity;
   }
   pitch_map_ = sanitized(setup_.pitch); // B2.2: the audio thread plays it as it is
+  note_shape_ = sanitized(setup_.notes); // B2.3
   restart();
 }
 
@@ -1141,6 +1186,35 @@ int LivePlayback::presolve(int max_solves) {
     ++done;
   }
   return done;
+}
+
+void LivePlayback::diag_next_hits(std::span<double> out) const {
+  const int n = std::min(diag_count_, static_cast<int>(out.size()));
+  // Walking back from the last event: per ball, the next hit after the one being looked at.
+  std::array<double, kMaxLiveBalls> next{};
+  for (int b = 0; b < ball_count_; ++b) {
+    const auto& rt = balls_[static_cast<std::size_t>(b)];
+    const bool known = !rt.active.settled && !rt.flight_only && rt.step_valid &&
+                       rt.step.found && rt.step.accepted;
+    next[static_cast<std::size_t>(b)] = known ? rt.active.abs_time + rt.step.t : kNoNextHit;
+  }
+  for (int i = diag_count_ - 1; i >= 0; --i) {
+    const auto& ev = diag_events_[static_cast<std::size_t>(i)];
+    int b = 0;
+    while (b < ball_count_ && balls_[static_cast<std::size_t>(b)].active.ball_id != ev.ball_id) {
+      ++b;
+    }
+    if (b == ball_count_) {
+      if (i < n) {
+        out[static_cast<std::size_t>(i)] = kNoNextHit;
+      }
+      continue;
+    }
+    if (i < n) {
+      out[static_cast<std::size_t>(i)] = next[static_cast<std::size_t>(b)];
+    }
+    next[static_cast<std::size_t>(b)] = ev.t;
+  }
 }
 
 int LivePlayback::advance_to(double t_abs) {
