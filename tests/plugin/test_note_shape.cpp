@@ -478,3 +478,34 @@ TEST_CASE("B2.3 note length and velocity are saved with the setup (version 5)") 
   CHECK(report.notes.size() == 5); // velocity_min 0 is clamped to 1, not refused
   CHECK(out.notes == NoteShape{});
 }
+
+TEST_CASE("B2.4 deferred: Bounce sends on one MIDI channel, channel 1") {
+  // B2.4 (channel per ball, CC) is Later (the user: "just one for now"). Until
+  // then every event the audio thread sends is on JUCE channel 0, which processBlock sends as
+  // MIDI channel 1: note-ons, note-offs from lengths, retriggers (D39), stops and restarts.
+  long events = 0;
+  for (const auto mode : {LengthMode::Fixed, LengthMode::NextHit, LengthMode::AirTime}) {
+    const auto setup = make_bowl(100, 9.0);
+    RtEngine engine(setup);
+    Params p;
+    p.v.ball_count = 100;
+    p.v.notes.length = mode;
+    engine.bind_params(&p);
+    Driver d{engine};
+    p.v.run = true;
+    d.run(static_cast<long long>(6.0 * kSr), 128);
+    p.v.run = false; // the stop's note-offs
+    d.run(1024, 128);
+    p.v.run = true;
+    d.run(static_cast<long long>(2.0 * kSr), 128);
+    engine.load(make_bowl(9, 8.0), true); // the notes ended by a new setup
+    d.run(static_cast<long long>(2.0 * kSr), 128);
+    for (const auto& a : d.got) {
+      CHECK(a.e.channel == bounce::plugin::kDefaultMidiChannel);
+    }
+    events += static_cast<long>(d.got.size());
+  }
+  CHECK(bounce::plugin::kDefaultMidiChannel == 0); // JUCE 0 = MIDI channel 1
+  CHECK(events > 1000);
+  MESSAGE(events << " MIDI events, all on channel 1");
+}
