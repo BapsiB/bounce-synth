@@ -221,6 +221,81 @@ int clamp_line_count(int n) {
   return n < kMinLiveBalls ? kMinLiveBalls : (n > kMaxLiveBalls ? kMaxLiveBalls : n);
 }
 
+LockReference tempo_lock_reference(const LiveSetup& setup) {
+  using bounce::core::curve::Vec2;
+  LockReference out{};
+  // The ball line's height at the centre.
+  const Vec2 a = setup.line_p0;
+  const Vec2 b = setup.line_p1;
+  double top = 0.0;
+  if (a.x == b.x) {
+    top = 0.5 * (a.y + b.y);
+  } else {
+    const double u = (kFixedCenterX - a.x) / (b.x - a.x);
+    top = (1.0 - u) * a.y + u * b.y;
+  }
+  if (!std::isfinite(top)) {
+    return out;
+  }
+  // The highest point of the curve at x = 0 below it.
+  double best = -std::numeric_limits<double>::infinity();
+  auto consider = [&](const bounce::core::curve::CompiledBezierSegment& seg, double s) {
+    if (!(s >= 0.0 && s <= 1.0)) {
+      return;
+    }
+    const double y = bounce::core::curve::eval(seg, s).y;
+    if (std::isfinite(y) && y < top && y > best) {
+      best = y;
+    }
+  };
+  for (const auto& seg : setup.curve.segments) {
+    if (seg.kind != bounce::core::curve::BezierKind::Quadratic) {
+      continue; // the live editor makes quadratic segments only
+    }
+    const double x0 = seg.control[0].x - kFixedCenterX;
+    const double x1 = seg.control[1].x - kFixedCenterX;
+    const double x2 = seg.control[2].x - kFixedCenterX;
+    // x(s) = (x0 − 2·x1 + x2)·s² + 2·(x1 − x0)·s + x0 = 0
+    const double qa = x0 - 2.0 * x1 + x2;
+    const double qb = 2.0 * (x1 - x0);
+    const double qc = x0;
+    if (x0 == 0.0) {
+      consider(seg, 0.0);
+    }
+    if (x2 == 0.0) {
+      consider(seg, 1.0);
+    }
+    if (qa == 0.0) {
+      if (qb != 0.0) {
+        consider(seg, -qc / qb);
+      } else if (qc == 0.0) {
+        consider(seg, 0.0); // the segment lies on the centre line: its ends
+        consider(seg, 1.0);
+      }
+      continue;
+    }
+    const double disc = qb * qb - 4.0 * qa * qc;
+    if (disc < 0.0) {
+      continue;
+    }
+    // The stable pair of roots.
+    const double r = std::sqrt(disc);
+    const double q = -0.5 * (qb + (qb >= 0.0 ? r : -r));
+    if (q != 0.0) {
+      consider(seg, q / qa);
+      consider(seg, qc / q);
+    } else {
+      consider(seg, 0.0);
+    }
+  }
+  const double h = top - best;
+  if (std::isfinite(h) && h > 1e-9) {
+    out.height = h;
+    out.problem = LockProblem::None;
+  }
+  return out;
+}
+
 LiveBallSpec line_ball(const LiveSetup& setup, int i, int n) {
   const double t = (n == 1) ? 0.5 : static_cast<double>(i) / static_cast<double>(n - 1);
   LiveBallSpec ball{};
@@ -308,6 +383,13 @@ std::string setup_to_json(const LiveSetup& setup) {
         << ", \"air_percent\": " << fmt_num(n.air_percent)
         << ", \"velocity_min\": " << n.velocity_min << ", \"velocity_max\": " << n.velocity_max
         << ", \"velocity_curve\": " << fmt_num(n.velocity_curve) << "},\n";
+  }
+  {
+    const TempoSettings t = sanitized(setup.tempo);
+    out << "  \"tempo\": {\"lock\": " << (t.lock ? "true" : "false")
+        << ", \"fall_beats\": " << fmt_num(t.fall_beats) << ", \"bpm\": " << fmt_num(t.bpm)
+        << ", \"quantize\": \"" << kGridChoices[static_cast<std::size_t>(t.quantize)].name
+        << "\", \"swing\": " << fmt_num(t.swing) << "},\n";
   }
   out << "  \"curve\": {\n";
   out << "    \"family\": \"piecewise-bezier\",\n";
@@ -823,6 +905,52 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     out.notes = sanitized(n);
   }
 
+  // B2.6: Tempo lock and quantize. Versions 1–5 have none: the defaults (both off).
+  if (const JsonValue* p = root.get("tempo")) {
+    TempoSettings t = out.tempo;
+    if (p->kind != JsonValue::Kind::Object) {
+      note("tempo unusable: default tempo settings kept");
+    } else {
+      if (const JsonValue* v = p->get("lock")) {
+        if (v->kind == JsonValue::Kind::Bool) {
+          t.lock = v->boolean;
+        } else {
+          note("tempo.lock unusable: default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("fall_beats")) {
+        double d = 0.0;
+        if (finite_number(v, d) && fall_index(d) >= 0) {
+          t.fall_beats = d;
+        } else {
+          note("tempo.fall_beats unusable (0.25, 0.5, 1, 2 or 4): default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("bpm")) {
+        double d = 0.0;
+        if (finite_number(v, d) && d >= kMinTempoBpm && d <= kMaxTempoBpm) {
+          t.bpm = d;
+        } else {
+          note("tempo.bpm unusable (20 to 300): default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("quantize")) {
+        if (v->kind != JsonValue::Kind::String || !grid_from_name(v->text, t.quantize)) {
+          note("tempo.quantize unusable: default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("swing")) {
+        double d = 0.0;
+        if (finite_number(v, d) && d >= kMinSwingPercent && d <= kMaxSwingPercent) {
+          t.swing = d;
+        } else {
+          note("tempo.swing unusable (50 to 75): default kept");
+        }
+      }
+    }
+    out.tempo = sanitized(t);
+  }
+
   if (const JsonValue* curve = root.get("curve")) {
     const JsonValue* family = curve->get("family");
     const JsonValue* segs = curve->get("segments");
@@ -962,6 +1090,7 @@ void LivePlayback::reset(const LiveSetup& setup) {
   }
   pitch_map_ = sanitized(setup_.pitch); // B2.2: the audio thread plays it as it is
   note_shape_ = sanitized(setup_.notes); // B2.3
+  lock_ref_ = tempo_lock_reference(setup_); // B2.6
   restart();
 }
 

@@ -30,6 +30,9 @@ struct HostPosition {
   bool playing = false;
   double ppq = 0.0;          // quarter notes at the block's first sample
   double bpm = 120.0;        // tempo at the block's first sample
+  // B2.6: the host gave a tempo (also without a song position): Tempo lock and quantize
+  // use it, else the Tempo parameter. has_position implies it.
+  bool has_tempo = false;
   bool has_bar_start = false;
   double bar_start_ppq = 0.0; // where the bar holding `ppq` starts
   int ts_numerator = 4;
@@ -46,6 +49,9 @@ struct TransportCue {
   int sample = 0;
   CueKind kind = CueKind::Start;
   CueReason reason = CueReason::Transport;
+  // B2.6: the host's song position (quarter notes) at `sample`, for a Start or Restart the
+  // host caused: the quantize grid's origin. 0 for the starts Run causes.
+  double ppq = 0.0;
 };
 
 // More cues than this in one block (an N-bar section shorter than a block) are dropped:

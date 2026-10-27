@@ -219,7 +219,8 @@ struct LoopRun {
   long sounding_at_end = 0;
 };
 
-LoopRun loop_run() {
+// B2.6: `tempo`: the same run with Tempo lock on (Fall 2 beats), Quantize 1/16, Swing 60 %.
+LoopRun loop_run(bool tempo) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 448;
   constexpr double kBpm = 120.0;
@@ -234,6 +235,14 @@ LoopRun loop_run() {
   proc.setSetup(bowl_setup(proc.getSetup(), 40));
   auto* restart = proc.parameters().getParameter(bounce::plugin::param_id::kRestartBars);
   restart->setValueNotifyingHost(restart->convertTo0to1(2.0f)); // index 2: "2 bars"
+  if (tempo) {
+    auto& ps = proc.parameters();
+    ps.getParameter(bounce::plugin::param_id::kTempoLock)->setValueNotifyingHost(1.0f);
+    auto* quantize = ps.getParameter(bounce::plugin::param_id::kQuantize);
+    quantize->setValueNotifyingHost(quantize->convertTo0to1(3.0f)); // index 3: "1/16"
+    auto* swing = ps.getParameter(bounce::plugin::param_id::kSwing);
+    swing->setValueNotifyingHost(swing->convertTo0to1(60.0f));
+  }
   FakePlayHead head;
   proc.setPlayHead(&head);
   juce::AudioBuffer<float> buffer(0, kBlock);
@@ -309,9 +318,9 @@ LoopRun loop_run() {
   }
   r.sounding_at_end = r.midi.note_on - r.midi.note_off;
   r.restarts = proc.pullDisplay().restarts;
-  std::printf("rt_check: host loop bars 5-8, restart 2 bars, 60 s + stop alloc=%ld lock=%ld "
+  std::printf("rt_check: host loop bars 5-8, restart 2 bars, %s60 s + stop alloc=%ld lock=%ld "
               "io=%ld note_on=%ld note_off=%ld hash=%llx restarts=%llu passes_alike=%s (%d)\n",
-              bounce_rt_trap_alloc_hits(), bounce_rt_trap_lock_hits(), bounce_rt_trap_io_hits(),
+              tempo ? "tempo lock + 1/16 swing 60 %, " : "", bounce_rt_trap_alloc_hits(), bounce_rt_trap_lock_hits(), bounce_rt_trap_io_hits(),
               r.midi.note_on, r.midi.note_off, static_cast<unsigned long long>(r.midi.hash),
               static_cast<unsigned long long>(r.restarts), r.passes_alike ? "yes" : "NO",
               r.passes + 1);
@@ -319,11 +328,12 @@ LoopRun loop_run() {
   return r;
 }
 
-bool host_transport() {
-  const auto a = loop_run();
-  const auto b = loop_run();
+bool host_transport(bool tempo) {
+  const auto a = loop_run(tempo);
+  const auto b = loop_run(tempo);
   const bool same = a.midi.hash == b.midi.hash && a.midi.note_on == b.midi.note_on;
-  std::printf("rt_check: host loop replay %s\n", same ? "SAME" : "DIFFER");
+  std::printf("rt_check: host loop replay %s%s\n", tempo ? "(tempo) " : "",
+              same ? "SAME" : "DIFFER");
   // The start, then a restart on every 2-bar line (192000 samples) the host played through:
   // it plays every block that starts before 60 s, so up to sample 6429 × 448 = 2880192,
   // and the line at exactly 60 s falls inside the last playing block: 16 in all.
@@ -361,7 +371,8 @@ int main() {
 
   const bool state_ok = state_round_trip();
   const bool automation_ok = host_automation();
-  const bool transport_ok = host_transport();
+  const bool transport_ok = host_transport(false);
+  const bool tempo_ok = host_transport(true); // B2.6
 
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
@@ -452,7 +463,7 @@ int main() {
   print_hits("processBlock while the editor side works");
   std::printf("rt_check: editor_calls=%d blocks=%ld\n", calls.load(), blocks2);
 
-  const bool ok = state_ok && automation_ok && transport_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
+  const bool ok = state_ok && automation_ok && transport_ok && tempo_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
                   proc.midiEventsDropped() == 0;
   std::printf("rt_check: %s\n", ok ? "OK" : "FAIL");
   return ok ? 0 : 1;

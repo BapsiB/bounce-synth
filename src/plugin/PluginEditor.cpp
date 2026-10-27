@@ -69,6 +69,47 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     addAndMakeVisible(restart_box_);
   }
 
+  // B2.6: tempo. Attachments fill the combo boxes' items from the parameters' choices.
+  using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+  lock_btn_.setTitle("Tempo lock");
+  lock_btn_.setTooltip("Gravity from the tempo: a ball dropped from the ball line at the centre "
+                       "falls for the Fall's beats, and the balls follow tempo changes");
+  lock_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+      proc_.parameters(), param_id::kTempoLock, lock_btn_);
+  fall_label_.setText("Fall", juce::dontSendNotification);
+  fall_box_.setTitle("Fall");
+  for (std::size_t i = 0; i < kFallChoices.size(); ++i) {
+    fall_box_.addItem(juce::String(std::string(kFallChoices[i].label)), static_cast<int>(i) + 1);
+  }
+  fall_attachment_ =
+      std::make_unique<ComboAttachment>(proc_.parameters(), param_id::kFall, fall_box_);
+  tempo_label_.setText("Tempo", juce::dontSendNotification);
+  tempo_slider_.setTitle("Tempo");
+  tempo_slider_.setTooltip("Used when the host gives no tempo (the Standalone app)");
+  tempo_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
+  tempo_attachment_ =
+      std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kTempo, tempo_slider_);
+  tempo_slider_.setNumDecimalPlacesToDisplay(1);
+  quantize_label_.setText("Quantize", juce::dontSendNotification);
+  quantize_box_.setTitle("Quantize");
+  for (std::size_t i = 0; i < kGridChoices.size(); ++i) {
+    quantize_box_.addItem(juce::String(std::string(kGridChoices[i].label)),
+                          static_cast<int>(i) + 1);
+  }
+  quantize_attachment_ =
+      std::make_unique<ComboAttachment>(proc_.parameters(), param_id::kQuantize, quantize_box_);
+  swing_label_.setText("Swing", juce::dontSendNotification);
+  swing_slider_.setTitle("Swing");
+  swing_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
+  swing_attachment_ =
+      std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kSwing, swing_slider_);
+  swing_slider_.setNumDecimalPlacesToDisplay(1);
+  for (juce::Component* c : std::initializer_list<juce::Component*>{
+           &lock_btn_, &fall_label_, &fall_box_, &tempo_label_, &tempo_slider_, &quantize_label_,
+           &quantize_box_, &swing_label_, &swing_slider_}) {
+    addAndMakeVisible(c);
+  }
+
   status_label_.setJustificationType(juce::Justification::centredLeft);
   status_label_.setText(
       "Edit: drag line ends / Bézier. Balls N=1..100 on line (individual ball drag off).",
@@ -86,7 +127,7 @@ BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
 }
 
 juce::Rectangle<int> BounceAudioProcessorEditor::canvasBounds() const {
-  return getLocalBounds().withTrimmedTop(56).withTrimmedBottom(28).reduced(8);
+  return getLocalBounds().withTrimmedTop(92).withTrimmedBottom(28).reduced(8);
 }
 
 void BounceAudioProcessorEditor::worldToScreen(double wx, double wy, float& sx, float& sy) const {
@@ -415,6 +456,22 @@ void BounceAudioProcessorEditor::resized() {
     restart_box_.setBounds(top.removeFromLeft(90).withSizeKeepingCentre(90, 24));
   }
 
+  // B2.6: the tempo row.
+  auto row = getLocalBounds().withTrimmedTop(48).removeFromTop(40).reduced(8, 6);
+  lock_btn_.setBounds(row.removeFromLeft(110));
+  row.removeFromLeft(4);
+  fall_label_.setBounds(row.removeFromLeft(34));
+  fall_box_.setBounds(row.removeFromLeft(96).withSizeKeepingCentre(96, 24));
+  row.removeFromLeft(16);
+  tempo_label_.setBounds(row.removeFromLeft(50));
+  tempo_slider_.setBounds(row.removeFromLeft(200));
+  row.removeFromLeft(16);
+  quantize_label_.setBounds(row.removeFromLeft(64));
+  quantize_box_.setBounds(row.removeFromLeft(84).withSizeKeepingCentre(84, 24));
+  row.removeFromLeft(16);
+  swing_label_.setBounds(row.removeFromLeft(46));
+  swing_slider_.setBounds(row.removeFromLeft(170));
+
   auto bottom = getLocalBounds().removeFromBottom(26).reduced(8, 2);
   status_label_.setBounds(bottom);
 }
@@ -507,13 +564,23 @@ void BounceAudioProcessorEditor::timerCallback() {
       transport += ", restart every " + juce::String(bars) + (bars == 1 ? " bar" : " bars");
     }
   }
+  // B2.6: the tempo in use; while the lock is on, the gravity it sets (or why it cannot).
+  juce::String tempo = "  " + juce::String(shown.bpm, 1) + " BPM" +
+                       (shown.bpm_from_host ? " (host)" : "");
+  if (shown.lock_on) {
+    tempo += shown.lock_active
+                 ? "  locked: g=" + juce::String(shown.gravity, 2)
+                 : "  lock off: no line under the ball line at the centre";
+  }
+  tempo_slider_.setEnabled(!shown.bpm_from_host);
+  gravity_slider_.setEnabled(!shown.lock_active);
   play_btn_.setEnabled(!shown.host_in_charge);
   pause_btn_.setEnabled(!shown.host_in_charge);
   status_label_.setText(
       "t=" + juce::String(shown.play_time, 3) + "s  collisions=" +
           juce::String(shown.collision_count) + "  N=" + juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
-          "  g=" + juce::String(edit_setup_.gravity, 2) +
-          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + transport + waiting,
+          (shown.lock_active ? juce::String() : "  g=" + juce::String(edit_setup_.gravity, 2)) +
+          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + tempo + transport + waiting,
       juce::dontSendNotification);
   repaint();
 }

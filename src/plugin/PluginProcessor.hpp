@@ -27,6 +27,11 @@ inline constexpr const char* kAirPercent = "air_percent";       // B2.3
 inline constexpr const char* kVelocityMin = "velocity_min";     // B2.3
 inline constexpr const char* kVelocityMax = "velocity_max";     // B2.3
 inline constexpr const char* kVelocityCurve = "velocity_curve"; // B2.3
+inline constexpr const char* kTempoLock = "tempo_lock";         // B2.6
+inline constexpr const char* kFall = "fall_beats";              // B2.6
+inline constexpr const char* kTempo = "tempo_bpm";              // B2.6
+inline constexpr const char* kQuantize = "quantize";            // B2.6
+inline constexpr const char* kSwing = "swing";                  // B2.6
 } // namespace param_id
 inline constexpr float kGravityMin = 1.0f;
 inline constexpr float kGravityMax = 30.0f;
@@ -138,6 +143,9 @@ private:
   // only loads atomics: the audio thread calls it.
   NoteShape noteShapeFromParams() const noexcept;
   void pushNotesToParams(const NoteShape& notes);
+  // B2.6: Tempo lock, Fall, Tempo, Quantize, Swing; the same pattern.
+  TempoSettings tempoFromParams() const noexcept;
+  void pushTempoToParams(const TempoSettings& tempo);
   static void setParam(juce::RangedAudioParameter& p, float value);
 
   juce::AudioProcessorValueTreeState params_;
@@ -152,6 +160,11 @@ private:
   juce::AudioParameterInt* vel_min_param_ = nullptr;
   juce::AudioParameterInt* vel_max_param_ = nullptr;
   juce::AudioParameterFloat* vel_curve_param_ = nullptr;
+  juce::AudioParameterBool* lock_param_ = nullptr; // B2.6
+  juce::AudioParameterChoice* fall_param_ = nullptr;
+  juce::AudioParameterFloat* tempo_param_ = nullptr;
+  juce::AudioParameterChoice* quantize_param_ = nullptr;
+  juce::AudioParameterFloat* swing_param_ = nullptr;
   std::unique_ptr<ParamSource> param_source_;
 
   // Message-side copy of the setup (editor and host state). The audio thread never

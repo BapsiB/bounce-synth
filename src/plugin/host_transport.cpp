@@ -90,7 +90,7 @@ void HostFollower::plan(const HostPosition& pos, int n_samples, double sample_ra
 
   bool cue_at_0 = false;
   if (!known_ || !playing_) {
-    cues.push({0, CueKind::Start, CueReason::Transport});
+    cues.push({0, CueKind::Start, CueReason::Transport, ppq_at(g, 0, wrap, loop_len)});
     cue_at_0 = true;
   } else {
     // Where this block should start, allowing the tempo to have changed anywhere in the
@@ -103,12 +103,13 @@ void HostFollower::plan(const HostPosition& pos, int n_samples, double sample_ra
     if (!(pos.ppq >= lo && pos.ppq <= hi)) {
       const bool to_loop_start = pos.looping &&
                                  std::abs(pos.ppq - pos.loop_start_ppq) <= kJumpToleranceQuarters;
-      cues.push({0, CueKind::Restart, to_loop_start ? CueReason::Loop : CueReason::Jump});
+      cues.push({0, CueKind::Restart, to_loop_start ? CueReason::Loop : CueReason::Jump,
+                 ppq_at(g, 0, wrap, loop_len)});
       cue_at_0 = true;
     }
   }
   if (wrap == 0) {
-    cues.push({0, CueKind::Restart, CueReason::Loop});
+    cues.push({0, CueKind::Restart, CueReason::Loop, ppq_at(g, 0, wrap, loop_len)});
     cue_at_0 = true;
   }
 
@@ -120,7 +121,7 @@ void HostFollower::plan(const HostPosition& pos, int n_samples, double sample_ra
     if (!cue_at_0) {
       const std::int64_t s0 = section_of(g, ppq_at(g, 0, wrap, loop_len));
       if (s0 > section_) {
-        cues.push({0, CueKind::Restart, CueReason::Bars});
+        cues.push({0, CueKind::Restart, CueReason::Bars, ppq_at(g, 0, wrap, loop_len)});
         section_ = s0;
       }
     }
@@ -134,7 +135,7 @@ void HostFollower::plan(const HostPosition& pos, int n_samples, double sample_ra
         continue;
       }
       if (r == 1) {
-        cues.push({a, CueKind::Restart, CueReason::Loop});
+        cues.push({a, CueKind::Restart, CueReason::Loop, ppq_at(g, a, wrap, loop_len)});
         section_ = section_of(g, ppq_at(g, a, wrap, loop_len));
       }
       const double base = ppq_at(g, 0, (wrap >= 0 && a >= wrap) ? 0 : -1, loop_len);
@@ -163,12 +164,12 @@ void HostFollower::plan(const HostPosition& pos, int n_samples, double sample_ra
         if (sec <= section_) {
           break;
         }
-        cues.push({s, CueKind::Restart, CueReason::Bars});
+        cues.push({s, CueKind::Restart, CueReason::Bars, ppq_at(g, s, wrap, loop_len)});
         section_ = sec;
       }
     }
   } else if (wrap > 0) {
-    cues.push({wrap, CueKind::Restart, CueReason::Loop});
+    cues.push({wrap, CueKind::Restart, CueReason::Loop, ppq_at(g, wrap, wrap, loop_len)});
   }
 
   const double ppq0 = ppq_at(g, 0, wrap, loop_len);

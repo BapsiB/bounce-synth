@@ -12,6 +12,7 @@
 #include "bounce/events/collision_event.hpp"
 #include "note_shape.hpp"
 #include "pitch_map.hpp"
+#include "tempo.hpp"
 
 #include <array>
 #include <cmath>
@@ -52,6 +53,8 @@ struct LiveSetup {
   PitchMap pitch{};
   // B2.3: note length and velocity (note_shape.hpp). Host parameters, saved with the setup.
   NoteShape notes{};
+  // B2.6: Tempo lock and output quantize (tempo.hpp). Host parameters, saved with the setup.
+  TempoSettings tempo{};
 };
 
 struct LiveBallPose {
@@ -113,6 +116,9 @@ public:
   const PitchMap& pitch_map() const { return pitch_map_; }
   // B2.3: the setup's note length and velocity, sanitized when the setup was copied in.
   const NoteShape& note_shape() const { return note_shape_; }
+  // B2.6: the Tempo lock's reference fall in this setup (tempo_lock_reference()), measured
+  // when the setup was copied in.
+  const LockReference& lock_reference() const { return lock_ref_; }
   // True until the clock first moves forward from t = 0.
   bool at_start() const { return sim_time_ == 0.0 && event_count_ == 0; }
   // Solves every ball's first contact now (the work advance_to would otherwise do on
@@ -214,6 +220,7 @@ private:
   LiveSetup setup_{};
   PitchMap pitch_map_{};
   NoteShape note_shape_{};
+  LockReference lock_ref_{};
   double gravity_now_ = 0.0;
   CollisionSearchFn search_ = nullptr;
   bool cache_steps_ = true;
@@ -243,6 +250,12 @@ void recompute_domain(LiveSetup& setup);
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
 void regenerate_line_balls(LiveSetup& setup);
 int clamp_line_count(int n);
+// B2.6: the Tempo lock's reference fall (tempo.hpp): a drop from rest from the ball line at
+// the centre (x = 0) to the line below. The ball line's height at x = 0 is read on the line
+// through P0 and P1, extended past its ends when it stops short of the centre (a vertical
+// ball line: its midpoint's height). The line below is the highest point of the curve at
+// x = 0 under that height. NoLineBelow when the curve has none.
+LockReference tempo_lock_reference(const LiveSetup& setup);
 // Ball i of n on the ball line P0→P1, at rest (what regenerate_line_balls writes).
 LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 // The saved setup (B1.2): the plugin's host state and the fixtures' format.
@@ -259,13 +272,17 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      "velocity_curve": −1…1}. A state of version 1–4 has none and loads with the
 //      defaults (Fixed 100 ms, velocity 1…127 linear: the C-003-T1 sound, velocities at most
 //      one step apart).
+//   6  B2.6: "tempo": {"lock": bool, "fall_beats": 0.25|0.5|1|2|4, "bpm": 20…300,
+//      "quantize": "off"|"1/4"|"1/8"|"1/16"|"1/32"|"1/4t"|"1/8t"|"1/16t", "swing": 50…75}.
+//      A state of version 1–5 has none and loads with the defaults (lock off, quantize off:
+//      as it sounded).
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 5;
+inline constexpr int kSetupSchemaVersion = 6;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

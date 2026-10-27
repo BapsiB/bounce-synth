@@ -86,12 +86,27 @@ private:
   juce::Label restart_label_;
   juce::ComboBox restart_box_;
   bool show_transport_ = true;
+  // B2.6: Tempo lock, Fall, Tempo (used when the host gives none), Quantize, Swing.
+  juce::ToggleButton lock_btn_{"Tempo lock"};
+  juce::Label fall_label_;
+  juce::ComboBox fall_box_;
+  juce::Label tempo_label_;
+  juce::Slider tempo_slider_;
+  juce::Label quantize_label_;
+  juce::ComboBox quantize_box_;
+  juce::Label swing_label_;
+  juce::Slider swing_slider_;
   // B1.3: the sliders are the host parameters (after the sliders: destroyed first).
   using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
   std::unique_ptr<SliderAttachment> gravity_attachment_;
   std::unique_ptr<SliderAttachment> balls_attachment_;
   std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> follow_attachment_;
   std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> restart_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> lock_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fall_attachment_;
+  std::unique_ptr<SliderAttachment> tempo_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> quantize_attachment_;
+  std::unique_ptr<SliderAttachment> swing_attachment_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };

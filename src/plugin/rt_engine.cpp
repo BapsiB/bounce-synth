@@ -4,6 +4,7 @@
 #include "fp_env.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace bounce::plugin {
 
@@ -183,9 +184,26 @@ void RtEngine::end_notes(RtProgram& p, int sample, MidiEmitBuffer& out) noexcept
     st.silence(k);
   }
   st.reset();
+  p.quant.clear(); // B2.6: notes waiting for their grid line never started
 }
 
-void RtEngine::start_from_params(const RtParamValues& v, int sample, MidiEmitBuffer& out) noexcept {
+TempoSettings RtEngine::tempo_settings() const noexcept {
+  return params_ != nullptr ? values_.tempo : TempoSettings{};
+}
+
+bool RtEngine::lock_active(const RtProgram& p) const noexcept {
+  return tempo_settings().lock && p.playback.lock_reference().ok();
+}
+
+double RtEngine::gravity_for(const RtProgram& p, double free_g) const noexcept {
+  if (!lock_active(p)) {
+    return free_g;
+  }
+  return lock_gravity(p.playback.lock_reference().height, tempo_settings().fall_beats);
+}
+
+void RtEngine::start_from_params(const RtParamValues& v, int sample, double ppq,
+                                 MidiEmitBuffer& out) noexcept {
   end_notes(*live_, sample, out);
   if (staged_ != nullptr) {
     RtProgram* replaced = live_;
@@ -198,9 +216,9 @@ void RtEngine::start_from_params(const RtParamValues& v, int sample, MidiEmitBuf
     staged_ = nullptr;
   }
   RtProgram& p = *live_;
-  p.playback.restart_with(v.gravity, v.ball_count);
+  p.playback.restart_with(gravity_for(p, v.gravity), v.ball_count);
   p.notes.reset();
-  p.rewind();
+  p.rewind(ppq);
   running_ = true;
 }
 
@@ -236,7 +254,7 @@ void RtEngine::apply_cue(const TransportCue& cue, MidiEmitBuffer& out) noexcept 
     running_ = false;
     return;
   }
-  start_from_params(values_, cue.sample, out);
+  start_from_params(values_, cue.sample, cue.ppq, out);
   if (host_in_charge_) {
     ++host_restarts_;
     last_restart_ = cue.reason;
@@ -246,11 +264,12 @@ void RtEngine::apply_cue(const TransportCue& cue, MidiEmitBuffer& out) noexcept 
 void RtEngine::apply_param_values() noexcept {
   const RtParamValues& v = values_;
   auto& pb = live_->playback;
+  const double g = gravity_for(*live_, v.gravity); // B2.6: the locked gravity, when locked
   if (running_) {
-    pb.set_gravity(v.gravity);
+    pb.set_gravity(g);
   } else if (pb.at_start() && live_->play_time == 0.0 &&
-             (v.gravity != pb.start_gravity() || clamp_line_count(v.ball_count) != pb.ball_count())) {
-    pb.restart_with(v.gravity, v.ball_count);
+             (g != pb.start_gravity() || clamp_line_count(v.ball_count) != pb.ball_count())) {
+    pb.restart_with(g, v.ball_count);
   }
 }
 
@@ -259,12 +278,27 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
     return;
   }
   RtProgram& p = *live_;
-  if (p.rate != sample_rate) {
-    // A new sample rate: count from here (play_time keeps its value).
+  // B2.6: the physics clock's speed and the beat grid. Locked, physics time is half-beats
+  // (BPM / 120 physics seconds per second); free, it is seconds.
+  const TempoSettings tempo = tempo_settings();
+  const bool locked = lock_active(p);
+  const double scale = locked ? lock_time_scale(bpm_) : 1.0;
+  const double beats_per_t = locked ? kLockReferenceBpm / 60.0 : bpm_ / 60.0;
+  if (p.rate != sample_rate || p.scale != scale) {
+    // A new sample rate or clock speed: count from here (play_time keeps its value).
     p.base_time = p.play_time;
     p.samples = 0;
     p.rate = sample_rate;
+    p.scale = scale;
   }
+  if (!p.clock_set) {
+    p.clock = BeatClock{p.play_time, p.start_ppq, beats_per_t};
+    p.clock_set = true;
+  } else if (p.clock.beats_per_t != beats_per_t) {
+    p.clock.rebase(p.play_time, beats_per_t);
+  }
+  // Samples per physics second (sample_rate itself when the clock runs at 1).
+  const double rate = sample_rate / scale;
   const int n = to - from;
   // The segment's samples are [first, first + n) counted from the program's start. Its
   // events are those whose nearest sample is one of them: times in
@@ -272,23 +306,47 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   const double first = static_cast<double>(p.samples);
   p.samples += n;
   const double last = static_cast<double>(p.samples);
-  const double origin_t = p.base_time + first / sample_rate;
+  const double origin_t = p.base_time + first / rate;
   // The window starts where the last one ended (the same arithmetic in steady state, and
   // no gap after a change of sample rate).
   const double lo_t = p.horizon;
-  const double hi_t = p.base_time + (last - 0.5) / sample_rate;
+  const double hi_t = p.base_time + (last - 0.5) / rate;
   p.horizon = hi_t;
   p.playback.clear_diag_events();
   p.playback.advance_to(hi_t);
   p.playback.diag_next_hits(p.next_hits); // B2.3: for Next hit and Air time lengths
   // B2.2: the setup's pitch mapping. B2.3: the note shape of the parameters when bound
   // (read at the block's start), else the setup's.
-  const NoteShape& shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
+  NoteShape shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
+  if (scale != 1.0) {
+    shape.length_ms *= scale; // B2.6: a Fixed length stays in milliseconds of real time
+  }
   const auto events = p.playback.diag_events();
-  emit_midi_for_span(origin_t, lo_t, hi_t, n, sample_rate, events, p.notes, segment_out_,
-                     p.playback.pitch_map(), shape,
-                     std::span<const double>(p.next_hits.data(), events.size()));
-  const double t1 = p.base_time + last / sample_rate;
+  const double step = grid_step_beats(tempo.quantize);
+  if (step > 0.0 || !p.quant.empty()) {
+    // B2.6: each hit waits for its grid line (none when quantize was just turned off: the
+    // hits already waiting keep their order and go first).
+    for (std::size_t i = 0; i < events.size(); ++i) {
+      const double q = quantize_time(p.clock, events[i].t, step, tempo.swing);
+      p.quant.push(events[i], q, p.next_hits[i]);
+    }
+    const int due = p.quant.pop_due(hi_t, lo_t, p.due, p.due_next);
+    for (int i = 0; i < due; ++i) {
+      double& nx = p.due_next[static_cast<std::size_t>(i)];
+      nx = std::isfinite(nx) ? quantize_time(p.clock, nx, step, tempo.swing) : kNoNextHit;
+    }
+    emit_midi_for_span(
+        origin_t, lo_t, hi_t, n, rate,
+        std::span<const bounce::core::events::CollisionEvent>(p.due.data(),
+                                                              static_cast<std::size_t>(due)),
+        p.notes, segment_out_, p.playback.pitch_map(), shape,
+        std::span<const double>(p.due_next.data(), static_cast<std::size_t>(due)));
+  } else {
+    emit_midi_for_span(origin_t, lo_t, hi_t, n, rate, events, p.notes, segment_out_,
+                       p.playback.pitch_map(), shape,
+                       std::span<const double>(p.next_hits.data(), events.size()));
+  }
+  const double t1 = p.base_time + last / rate;
   for (const MidiEmit& e : segment_out_) {
     MidiEmit shifted = e;
     shifted.sample_offset += from;
@@ -313,6 +371,10 @@ void RtEngine::process(int n_samples, double sample_rate, MidiEmitBuffer& out,
     // After pick_up: sees every parameter set before the command was sent.
     plan_params(n_samples, sample_rate, host);
   }
+  // B2.6: the block's tempo: the host's when it gives one, else the Tempo parameter's.
+  bpm_from_host_ = host != nullptr && (host->has_tempo || host->has_position) &&
+                   std::isfinite(host->bpm) && host->bpm > 0.0;
+  bpm_ = bpm_from_host_ ? std::clamp(host->bpm, 1.0, 1000.0) : tempo_settings().bpm;
   // Cues at the block's first sample, then the parameters' block-start effects, then the
   // block in segments split at the later cues.
   int ci = 0;
@@ -344,6 +406,14 @@ void RtEngine::write_display() noexcept {
   d.host_bar = follower_.bar_number();
   d.restarts = host_restarts_;
   d.last_restart = last_restart_;
+  const TempoSettings tempo = tempo_settings();
+  d.bpm = bpm_;
+  d.bpm_from_host = bpm_from_host_;
+  d.lock_on = tempo.lock;
+  d.lock_active = lock_active(p);
+  d.lock_problem = p.playback.lock_reference().problem;
+  d.gravity = p.playback.gravity_now();
+  d.quantize = tempo.quantize;
   d.play_time = p.play_time;
   d.collision_count = p.playback.event_count();
   d.ball_count = p.playback.ball_count();
