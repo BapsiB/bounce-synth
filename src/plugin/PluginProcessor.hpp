@@ -32,6 +32,11 @@ inline constexpr const char* kFall = "fall_beats";              // B2.6
 inline constexpr const char* kTempo = "tempo_bpm";              // B2.6
 inline constexpr const char* kQuantize = "quantize";            // B2.6
 inline constexpr const char* kSwing = "swing";                  // B2.6
+inline constexpr const char* kPitchSource = "pitch_source";     // B2.7
+inline constexpr const char* kRoot = "root";                    // B2.7
+inline constexpr const char* kScale = "scale";                  // B2.7
+inline constexpr const char* kRange = "range_octaves";          // B2.7
+inline constexpr const char* kTranspose = "transpose";          // B2.7
 } // namespace param_id
 inline constexpr float kGravityMin = 1.0f;
 inline constexpr float kGravityMax = 30.0f;
@@ -111,6 +116,9 @@ public:
   const DisplaySnapshot& display() const { return display_; }
   // True when the display shows the program the latest command asked for.
   bool displayIsCurrent() const { return display_.serial == rt_->last_serial(); }
+  // B2.7: the mapping in use now: the setup's, with the Pitch parameters (the zones the
+  // editor draws).
+  PitchMap pitchMap() const;
   // Bumped when the host restores a state, so an open editor reloads its copy.
   std::uint64_t setupSerial() const { return setup_serial_.load(); }
   // What the last setStateInformation found (version, refusal, fields defaulted).
@@ -146,6 +154,9 @@ private:
   // B2.6: Tempo lock, Fall, Tempo, Quantize, Swing; the same pattern.
   TempoSettings tempoFromParams() const noexcept;
   void pushTempoToParams(const TempoSettings& tempo);
+  // B2.7: Pitch source, Root, Scale, Range, Transpose; the same pattern.
+  PitchParams pitchFromParams() const noexcept;
+  void pushPitchToParams(const PitchMap& pitch);
   static void setParam(juce::RangedAudioParameter& p, float value);
 
   juce::AudioProcessorValueTreeState params_;
@@ -165,6 +176,11 @@ private:
   juce::AudioParameterFloat* tempo_param_ = nullptr;
   juce::AudioParameterChoice* quantize_param_ = nullptr;
   juce::AudioParameterFloat* swing_param_ = nullptr;
+  juce::AudioParameterChoice* source_param_ = nullptr; // B2.7
+  juce::AudioParameterInt* root_param_ = nullptr;
+  juce::AudioParameterChoice* scale_param_ = nullptr;
+  juce::AudioParameterInt* range_param_ = nullptr;
+  juce::AudioParameterInt* transpose_param_ = nullptr;
   std::unique_ptr<ParamSource> param_source_;
 
   // Message-side copy of the setup (editor and host state). The audio thread never

@@ -253,3 +253,88 @@ TEST_CASE("B2.2 note names") {
   CHECK(std::string(note_name(-5).c_str()) == "C-1");
   CHECK(std::string(note_name(200).c_str()) == "G9");
 }
+
+namespace {
+struct PitchParamsSource final : bounce::plugin::RtParamSource {
+  bounce::plugin::RtParamValues v{};
+  bounce::plugin::RtParamValues read() const noexcept override { return v; }
+};
+
+// Runs `setup` bound to `src` from Run on, changing the source's pitch at `switch_s`.
+std::vector<MidiEmit> play_bound(const LiveSetup& setup, PitchParamsSource& src,
+                                 const bounce::plugin::PitchParams& after, double switch_s,
+                                 double seconds, int n) {
+  static MidiEmitBuffer out;
+  RtEngine engine(setup);
+  engine.load(setup, false);
+  engine.bind_params(&src);
+  src.v.run = true;
+  src.v.gravity = setup.gravity;
+  src.v.ball_count = setup.line_count;
+  src.v.notes = setup.notes;
+  const auto before = src.v.pitch;
+  std::vector<MidiEmit> all;
+  const int blocks = static_cast<int>(seconds * 48000.0 / n);
+  for (int b = 0; b < blocks; ++b) {
+    if (static_cast<double>(b) * n / 48000.0 >= switch_s) {
+      src.v.pitch = after;
+    }
+    engine.process(n, 48000.0, out);
+    all.insert(all.end(), out.begin(), out.end());
+  }
+  src.v.pitch = before;
+  return all;
+}
+} // namespace
+
+TEST_CASE("B2.7 Pitch parameters change the notes from the next hit, while running") {
+  // Six balls over the zones of the default mapping (Position, C3 major, 2 octaves).
+  LiveSetup s = flat_line();
+  s.balls.clear();
+  for (int i = 0; i < 6; ++i) {
+    bounce::plugin::LiveBallSpec b{};
+    b.ball_id = i;
+    b.init.x0 = -5.0 + 2.0 * i;
+    b.init.y0 = 2.0 + 0.4 * i;
+    b.init.g = s.gravity;
+    s.balls.push_back(b);
+  }
+  s.line_count = 6;
+  const auto expected_before = play(s, 3.0, 64, 48000.0);
+
+  PitchParamsSource src;
+  src.v.has_pitch = true;
+  src.v.pitch = bounce::plugin::pitch_params_of(s.pitch);
+  auto up = src.v.pitch;
+  up.transpose = 12;
+  const double sw = 1.5;
+  const auto a = play_bound(s, src, up, sw, 3.0, 64);
+  const auto b = play_bound(s, src, up, sw, 3.0, 64);
+  CHECK(same_emits(a, b)); // the same automation replays bit for bit
+  CHECK(offs_match_ons(a));
+
+  // The bound run equals the setup's own until the switch, then the same hits an octave up.
+  REQUIRE(a.size() == expected_before.size());
+  int ons_after = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    CHECK(a[i].ball_id == expected_before[i].ball_id);
+    CHECK(same_bits(a[i].t, expected_before[i].t));
+    if (a[i].kind == MidiEmitKind::NoteOn) {
+      const bool late = a[i].t >= sw;
+      CHECK(a[i].pitch == expected_before[i].pitch + (late ? 12 : 0));
+      ons_after += late ? 1 : 0;
+    }
+  }
+  CHECK(ons_after > 0);
+  MESSAGE("6 balls, 3 s, Transpose 0 → +12 at 1.5 s: " << ons_after
+                                                        << " note-ons after, each 12 up");
+
+  // Source Classic over a Position setup: the C-003-T1 rule, from the switch.
+  auto classic = src.v.pitch;
+  classic.source = PitchSource::Classic;
+  for (const auto& e : play_bound(s, src, classic, 0.0, 2.0, 64)) {
+    if (e.kind == MidiEmitKind::NoteOn) {
+      CHECK(e.pitch == 60 + e.ball_id % 24);
+    }
+  }
+}

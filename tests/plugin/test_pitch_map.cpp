@@ -303,3 +303,46 @@ TEST_CASE("B2.1 the mapping is saved with the setup (version 4)") {
     CHECK(out.pitch == PitchMap{});
   }
 }
+
+TEST_CASE("B2.7 typed notes: numbers and names, in note_name's numbering") {
+  using bounce::plugin::note_name;
+  using bounce::plugin::parse_note;
+  int n = -1;
+  CHECK((parse_note("48", n) && n == 48));
+  CHECK((parse_note(" 0 ", n) && n == 0));
+  CHECK((parse_note("127", n) && n == 127));
+  CHECK((parse_note("C3", n) && n == 48));
+  CHECK((parse_note("c4", n) && n == 60));
+  CHECK((parse_note("F#4", n) && n == 66));
+  CHECK((parse_note("Bb2", n) && n == 46));
+  CHECK((parse_note("C-1", n) && n == 0));
+  CHECK((parse_note("G9", n) && n == 127));
+  for (const char* bad : {"", "128", "-1", "H3", "C", "G#9", "C-2", "C3x", "12345", "#3"}) {
+    CHECK_FALSE(parse_note(bad, n));
+  }
+  // Every name note_name writes reads back as its note.
+  for (int k = 0; k < 128; ++k) {
+    CHECK((parse_note(note_name(k).c_str(), n) && n == k));
+  }
+}
+
+TEST_CASE("B2.7 the Pitch parameters over a setup's mapping") {
+  using bounce::plugin::PitchParams;
+  using bounce::plugin::pitch_params_of;
+  using bounce::plugin::with_pitch_params;
+  PitchMap m{};
+  m.scale = ScaleKind::Custom;
+  m.custom_mask = 0b0000'1001'0001; // 0 4 7
+  m.field_half_width = 4.5;
+  const PitchParams p{PitchSource::Position, 60, ScaleKind::Minor, 3, -5};
+  const PitchMap r = with_pitch_params(m, p);
+  CHECK(pitch_params_of(r) == p);
+  CHECK(r.custom_mask == m.custom_mask);   // kept from the setup
+  CHECK(r.field_half_width == 4.5);        // kept from the setup
+  // Out-of-range values come back sanitized, as the setup reader does.
+  const PitchMap s = with_pitch_params(m, {PitchSource::Classic, 300, ScaleKind::Major, 9, 99});
+  CHECK(s.root == 127);
+  CHECK(s.range_octaves == 4);
+  CHECK(s.transpose == 24);
+  CHECK(s.source == PitchSource::Classic);
+}

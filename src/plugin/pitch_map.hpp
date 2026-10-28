@@ -144,6 +144,32 @@ inline PitchMap sanitized(PitchMap m) {
   return m;
 }
 
+// B2.7: the part of the mapping the host parameters hold (Pitch source, Root, Scale, Range,
+// Transpose). The custom scale's mask and the field's half-width stay in the setup only.
+struct PitchParams {
+  PitchSource source = PitchSource::Position;
+  int root = kDefaultPitchRoot;
+  ScaleKind scale = ScaleKind::Major;
+  int range_octaves = 2;
+  int transpose = 0;
+
+  bool operator==(const PitchParams&) const = default;
+};
+
+inline PitchParams pitch_params_of(const PitchMap& m) {
+  return {m.source, m.root, m.scale, m.range_octaves, m.transpose};
+}
+
+// `m` with the parameters' fields, sanitized. No allocation (the audio thread calls it).
+inline PitchMap with_pitch_params(PitchMap m, const PitchParams& p) {
+  m.source = p.source;
+  m.root = p.root;
+  m.scale = p.scale;
+  m.range_octaves = p.range_octaves;
+  m.transpose = p.transpose;
+  return sanitized(m);
+}
+
 // N: the number of zones from the centre to the edge.
 inline int zone_count(const PitchMap& m) {
   const int range = std::clamp(m.range_octaves, kMinRangeOctaves, kMaxRangeOctaves);
@@ -248,6 +274,71 @@ inline NoteName note_name(int note) {
   out.text[i++] = static_cast<char>('0' + (octave < 0 ? -octave : octave));
   out.text[i] = '\0';
   return out;
+}
+
+// B2.7: a note typed as a number ("48") or a name in note_name's numbering ("C3", "f#4",
+// "Bb2", "C-1"). Returns false for anything else. No allocation.
+inline bool parse_note(std::string_view text, int& out) {
+  while (!text.empty() && text.front() == ' ') {
+    text.remove_prefix(1);
+  }
+  while (!text.empty() && text.back() == ' ') {
+    text.remove_suffix(1);
+  }
+  if (text.empty()) {
+    return false;
+  }
+  auto parse_int = [](std::string_view t, int& v) {
+    bool neg = false;
+    if (!t.empty() && (t.front() == '-' || t.front() == '+')) {
+      neg = t.front() == '-';
+      t.remove_prefix(1);
+    }
+    if (t.empty() || t.size() > 4) {
+      return false;
+    }
+    int x = 0;
+    for (const char c : t) {
+      if (c < '0' || c > '9') {
+        return false;
+      }
+      x = x * 10 + (c - '0');
+    }
+    v = neg ? -x : x;
+    return true;
+  };
+  int v = 0;
+  if (parse_int(text, v)) {
+    if (v < 0 || v > 127) {
+      return false;
+    }
+    out = v;
+    return true;
+  }
+  static constexpr std::array<int, 7> kPc{9, 11, 0, 2, 4, 5, 7}; // A B C D E F G
+  const char letter = static_cast<char>(text.front() | 0x20);
+  if (letter < 'a' || letter > 'g') {
+    return false;
+  }
+  int pc = kPc[static_cast<std::size_t>(letter - 'a')];
+  text.remove_prefix(1);
+  if (!text.empty() && text.front() == '#') {
+    ++pc;
+    text.remove_prefix(1);
+  } else if (!text.empty() && text.front() == 'b') {
+    --pc;
+    text.remove_prefix(1);
+  }
+  int octave = 0;
+  if (!parse_int(text, octave)) {
+    return false;
+  }
+  const int note = (octave + 1) * 12 + pc;
+  if (note < 0 || note > 127) {
+    return false;
+  }
+  out = note;
+  return true;
 }
 
 // The note a collision plays. In the live path (LivePlayback) `ev.s` is the contact's x.

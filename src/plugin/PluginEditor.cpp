@@ -90,24 +90,72 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   tempo_attachment_ =
       std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kTempo, tempo_slider_);
   tempo_slider_.setNumDecimalPlacesToDisplay(1);
-  quantize_label_.setText("Quantize", juce::dontSendNotification);
-  quantize_box_.setTitle("Quantize");
-  for (std::size_t i = 0; i < kGridChoices.size(); ++i) {
-    quantize_box_.addItem(juce::String(std::string(kGridChoices[i].label)),
-                          static_cast<int>(i) + 1);
-  }
-  quantize_attachment_ =
-      std::make_unique<ComboAttachment>(proc_.parameters(), param_id::kQuantize, quantize_box_);
-  swing_label_.setText("Swing", juce::dontSendNotification);
-  swing_slider_.setTitle("Swing");
-  swing_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
-  swing_attachment_ =
-      std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kSwing, swing_slider_);
-  swing_slider_.setNumDecimalPlacesToDisplay(1);
   for (juce::Component* c : std::initializer_list<juce::Component*>{
-           &lock_btn_, &fall_label_, &fall_box_, &tempo_label_, &tempo_slider_, &quantize_label_,
-           &quantize_box_, &swing_label_, &swing_slider_}) {
+           &lock_btn_, &fall_label_, &fall_box_, &tempo_label_, &tempo_slider_}) {
     addAndMakeVisible(c);
+  }
+
+  // B2.7: the mapping panel. Every control is a host parameter, reachable by Tab and moved
+  // by the arrow keys (Return opens a combo box's list).
+  for (auto* h : {&pitch_header_, &notes_header_, &rhythm_header_}) {
+    h->setFont(juce::FontOptions(13.0f, juce::Font::bold));
+    h->setColour(juce::Label::textColourId, juce::Colour(0xffd0d8e4));
+    addAndMakeVisible(h);
+  }
+  pitch_header_.setText("Pitch", juce::dontSendNotification);
+  notes_header_.setText("Notes", juce::dontSendNotification);
+  rhythm_header_.setText("Rhythm", juce::dontSendNotification);
+  setUpPanelBox(source_label_, source_box_, "Source", param_id::kPitchSource, source_attachment_,
+                "Position: the note follows where a ball lands (the bands). Classic: each ball "
+                "has its own note");
+  setUpPanelSlider(root_label_, root_slider_, "Root", param_id::kRoot, root_attachment_,
+                   "The note at the centre; type a number or a name (C3, F#4)");
+  setUpPanelBox(scale_label_, scale_box_, "Scale", param_id::kScale, scale_attachment_,
+                "The notes from the centre outward; Custom is the setup's own (all twelve unless "
+                "the setup says otherwise)");
+  setUpPanelSlider(range_label_, range_slider_, "Range", param_id::kRange, range_attachment_,
+                   "Octaves from the centre to the field's edge");
+  setUpPanelSlider(transpose_label_, transpose_slider_, "Transpose", param_id::kTranspose,
+                   transpose_attachment_, "Semitones added to every Position note");
+  setUpPanelBox(length_mode_label_, length_mode_box_, "Length", param_id::kNoteLength,
+                length_mode_attachment_,
+                "Fixed: the time below. Until next hit: to the ball's next hit. Air time: a "
+                "share of the flight to its next hit");
+  setUpPanelSlider(length_ms_label_, length_ms_slider_, "Fixed", param_id::kLengthMs,
+                   length_ms_attachment_,
+                   "Fixed note length; also used when a ball's next hit is not known");
+  setUpPanelSlider(air_label_, air_slider_, "Air share", param_id::kAirPercent, air_attachment_,
+                   "Air time: the share of the flight a note lasts");
+  setUpPanelSlider(vel_min_label_, vel_min_slider_, "Vel min", param_id::kVelocityMin,
+                   vel_min_attachment_, "Velocity of the softest hit");
+  setUpPanelSlider(vel_max_label_, vel_max_slider_, "Vel max", param_id::kVelocityMax,
+                   vel_max_attachment_, "Velocity of the hardest hit");
+  setUpPanelSlider(vel_curve_label_, vel_curve_slider_, "Vel curve", param_id::kVelocityCurve,
+                   vel_curve_attachment_, "0: linear; above 0 favours loud hits, below soft ones");
+  setUpPanelBox(quantize_label_, quantize_box_, "Quantize", param_id::kQuantize,
+                quantize_attachment_, "Delay each note to the next line of the host's beat grid");
+  setUpPanelSlider(swing_label_, swing_slider_, "Swing", param_id::kSwing, swing_attachment_,
+                   "Where every second grid line falls in its pair (50 %: straight)");
+  length_ms_slider_.setNumDecimalPlacesToDisplay(0);
+  air_slider_.setNumDecimalPlacesToDisplay(0);
+  vel_curve_slider_.setNumDecimalPlacesToDisplay(2);
+  swing_slider_.setNumDecimalPlacesToDisplay(1);
+
+  // Keyboard: Tab runs through the toolbars, then the panel from top to bottom.
+  setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+  for (auto* sl : {&gravity_slider_, &balls_slider_, &tempo_slider_}) {
+    sl->setWantsKeyboardFocus(true);
+  }
+  {
+    int order = 1;
+    for (juce::Component* c : std::initializer_list<juce::Component*>{
+             &play_btn_, &pause_btn_, &reset_btn_, &gravity_slider_, &balls_slider_,
+             &follow_btn_, &restart_box_, &lock_btn_, &fall_box_, &tempo_slider_, &source_box_,
+             &root_slider_, &scale_box_, &range_slider_, &transpose_slider_, &length_mode_box_,
+             &length_ms_slider_, &air_slider_, &vel_min_slider_, &vel_max_slider_,
+             &vel_curve_slider_, &quantize_box_, &swing_slider_}) {
+      c->setExplicitFocusOrder(order++);
+    }
   }
 
   status_label_.setJustificationType(juce::Justification::centredLeft);
@@ -115,7 +163,7 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
       "Edit: drag line ends / Bézier. Balls N=1..100 on line (individual ball drag off).",
       juce::dontSendNotification);
 
-  setSize(960, 620);
+  setSize(1220, 660);
   startTimerHz(60);
 }
 
@@ -126,8 +174,59 @@ BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
   stopTimer();
 }
 
+namespace {
+constexpr int kPanelWidth = 250; // B2.7
+}
+
 juce::Rectangle<int> BounceAudioProcessorEditor::canvasBounds() const {
-  return getLocalBounds().withTrimmedTop(92).withTrimmedBottom(28).reduced(8);
+  return getLocalBounds()
+      .withTrimmedTop(92)
+      .withTrimmedBottom(28)
+      .withTrimmedRight(kPanelWidth)
+      .reduced(8);
+}
+
+juce::Rectangle<int> BounceAudioProcessorEditor::panelBounds() const {
+  return getLocalBounds()
+      .withTrimmedTop(92)
+      .withTrimmedBottom(28)
+      .removeFromRight(kPanelWidth)
+      .reduced(8);
+}
+
+void BounceAudioProcessorEditor::setUpPanelSlider(
+    juce::Label& label, juce::Slider& slider, const char* name, const char* param,
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& attachment,
+    const char* tooltip) {
+  label.setText(name, juce::dontSendNotification);
+  label.attachToComponent(&slider, true);
+  slider.setSliderStyle(juce::Slider::LinearHorizontal);
+  slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
+  slider.setTitle(name);
+  slider.setTooltip(tooltip);
+  slider.setWantsKeyboardFocus(true);
+  attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+      proc_.parameters(), param, slider);
+  addAndMakeVisible(slider);
+}
+
+void BounceAudioProcessorEditor::setUpPanelBox(
+    juce::Label& label, juce::ComboBox& box, const char* name, const char* param,
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& attachment,
+    const char* tooltip) {
+  label.setText(name, juce::dontSendNotification);
+  label.attachToComponent(&box, true);
+  box.setTitle(name);
+  box.setTooltip(tooltip);
+  if (box.getNumItems() == 0) {
+    if (auto* choice =
+            dynamic_cast<juce::AudioParameterChoice*>(proc_.parameters().getParameter(param))) {
+      box.addItemList(choice->choices, 1);
+    }
+  }
+  attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+      proc_.parameters(), param, box);
+  addAndMakeVisible(box);
 }
 
 void BounceAudioProcessorEditor::worldToScreen(double wx, double wy, float& sx, float& sy) const {
@@ -166,6 +265,7 @@ double BounceAudioProcessorEditor::maybeSnapX(double wx) const {
 }
 
 void BounceAudioProcessorEditor::syncFromParameters() {
+  edit_setup_.pitch = proc_.pitchMap(); // B2.7: the zones follow the Pitch parameters
   const double g = proc_.gravity();
   if (edit_setup_.gravity != g) {
     edit_setup_.gravity = g;
@@ -465,12 +565,36 @@ void BounceAudioProcessorEditor::resized() {
   row.removeFromLeft(16);
   tempo_label_.setBounds(row.removeFromLeft(50));
   tempo_slider_.setBounds(row.removeFromLeft(200));
-  row.removeFromLeft(16);
-  quantize_label_.setBounds(row.removeFromLeft(64));
-  quantize_box_.setBounds(row.removeFromLeft(84).withSizeKeepingCentre(84, 24));
-  row.removeFromLeft(16);
-  swing_label_.setBounds(row.removeFromLeft(46));
-  swing_slider_.setBounds(row.removeFromLeft(170));
+
+  // B2.7: the mapping panel; each label sits left of its control (attachToComponent).
+  auto panel = panelBounds();
+  constexpr int kLabelW = 72;
+  constexpr int kRowH = 28;
+  auto header = [&](juce::Label& h) {
+    h.setBounds(panel.removeFromTop(22));
+  };
+  auto line = [&](juce::Component& c) {
+    auto r = panel.removeFromTop(kRowH).withTrimmedLeft(kLabelW).reduced(0, 2);
+    c.setBounds(r);
+  };
+  header(pitch_header_);
+  line(source_box_);
+  line(root_slider_);
+  line(scale_box_);
+  line(range_slider_);
+  line(transpose_slider_);
+  panel.removeFromTop(10);
+  header(notes_header_);
+  line(length_mode_box_);
+  line(length_ms_slider_);
+  line(air_slider_);
+  line(vel_min_slider_);
+  line(vel_max_slider_);
+  line(vel_curve_slider_);
+  panel.removeFromTop(10);
+  header(rhythm_header_);
+  line(quantize_box_);
+  line(swing_slider_);
 
   auto bottom = getLocalBounds().removeFromBottom(26).reduced(8, 2);
   status_label_.setBounds(bottom);
@@ -571,6 +695,21 @@ void BounceAudioProcessorEditor::timerCallback() {
     tempo += shown.lock_active
                  ? "  locked: g=" + juce::String(shown.gravity, 2)
                  : "  lock off: no line under the ball line at the centre";
+  }
+  // B2.7: what does not apply now is greyed (it keeps its value): Root, Scale, Range and
+  // Transpose in Classic; Air share outside Air time; Swing without a quantize grid.
+  {
+    const PitchMap pm = proc_.pitchMap();
+    const bool position = pm.source == PitchSource::Position;
+    for (juce::Component* c : std::initializer_list<juce::Component*>{
+             &root_slider_, &scale_box_, &range_slider_, &transpose_slider_}) {
+      c->setEnabled(position);
+    }
+    const auto* mode = proc_.parameters().getParameter(param_id::kNoteLength);
+    air_slider_.setEnabled(mode != nullptr &&
+                           static_cast<int>(std::lround(mode->convertFrom0to1(
+                               mode->getValue()))) == static_cast<int>(LengthMode::AirTime));
+    swing_slider_.setEnabled(quantize_box_.getSelectedItemIndex() > 0);
   }
   tempo_slider_.setEnabled(!shown.bpm_from_host);
   gravity_slider_.setEnabled(!shown.lock_active);

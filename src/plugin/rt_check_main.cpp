@@ -74,6 +74,7 @@ bool state_round_trip() {
   for (int balls : {1, 10, 100}) {
     juce::MemoryBlock state;
     MidiRun a;
+    bounce::plugin::PitchMap pitch{};
     {
       bounce::plugin::BounceAudioProcessor saved;
       saved.setRateAndBufferSizeDetails(kSr, kBlock);
@@ -84,6 +85,18 @@ bool state_round_trip() {
         b.init.g = setup.gravity;
       }
       saved.setSetup(setup);
+      if (balls == 10) {
+        // B2.7: the Pitch parameters are saved with the setup and come back as parameters.
+        auto set = [&](const char* id, float v) {
+          auto* p = saved.parameters().getParameter(id);
+          p->setValueNotifyingHost(p->convertTo0to1(v));
+        };
+        set(bounce::plugin::param_id::kRoot, 55.0f);
+        set(bounce::plugin::param_id::kScale, 3.0f); // Dorian
+        set(bounce::plugin::param_id::kRange, 3.0f);
+        set(bounce::plugin::param_id::kTranspose, -3.0f);
+      }
+      pitch = saved.pitchMap();
       saved.getStateInformation(state);
       saved.play();
       a = run_midi(saved, kSr, kBlock, 60.0);
@@ -99,12 +112,15 @@ bool state_round_trip() {
     const auto b = run_midi(restored, kSr, kBlock, 60.0);
     const bool same = a.note_on == b.note_on && a.note_off == b.note_off && a.hash == b.hash &&
                       state == again && report.error.empty() && report.notes.empty() &&
-                      restored.setupSerial() == 1;
+                      restored.setupSerial() == 1 && restored.pitchMap() == pitch &&
+                      (balls != 10 || (pitch.root == 55 && pitch.transpose == -3));
     std::printf("rt_check: state balls=%d bytes=%zu version=%d 60 s note_on=%ld/%ld "
-                "hash=%llx/%llx state_again=%s %s\n",
+                "hash=%llx/%llx state_again=%s pitch root=%d scale=%d range=%d transpose=%d %s\n",
                 balls, state.getSize(), report.version, a.note_on, b.note_on,
                 static_cast<unsigned long long>(a.hash), static_cast<unsigned long long>(b.hash),
-                state == again ? "same" : "DIFFERENT", same ? "SAME" : "DIFFER");
+                state == again ? "same" : "DIFFERENT", restored.pitchMap().root,
+                static_cast<int>(restored.pitchMap().scale), restored.pitchMap().range_octaves,
+                restored.pitchMap().transpose, same ? "SAME" : "DIFFER");
     ok = ok && same && a.note_on > 0;
   }
   // Not a setup: the current one stays.

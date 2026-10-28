@@ -315,8 +315,12 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   p.playback.clear_diag_events();
   p.playback.advance_to(hi_t);
   p.playback.diag_next_hits(p.next_hits); // B2.3: for Next hit and Air time lengths
-  // B2.2: the setup's pitch mapping. B2.3: the note shape of the parameters when bound
-  // (read at the block's start), else the setup's.
+  // B2.2: the setup's pitch mapping; B2.7: with the parameters' Pitch fields when bound.
+  // B2.3: the note shape of the parameters when bound (read at the block's start), else
+  // the setup's.
+  const PitchMap pitch = params_ != nullptr && values_.has_pitch
+                             ? with_pitch_params(p.playback.pitch_map(), values_.pitch)
+                             : p.playback.pitch_map();
   NoteShape shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
   if (scale != 1.0) {
     shape.length_ms *= scale; // B2.6: a Fixed length stays in milliseconds of real time
@@ -339,11 +343,11 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
         origin_t, lo_t, hi_t, n, rate,
         std::span<const bounce::core::events::CollisionEvent>(p.due.data(),
                                                               static_cast<std::size_t>(due)),
-        p.notes, segment_out_, p.playback.pitch_map(), shape,
+        p.notes, segment_out_, pitch, shape,
         std::span<const double>(p.due_next.data(), static_cast<std::size_t>(due)));
   } else {
     emit_midi_for_span(origin_t, lo_t, hi_t, n, rate, events, p.notes, segment_out_,
-                       p.playback.pitch_map(), shape,
+                       pitch, shape,
                        std::span<const double>(p.next_hits.data(), events.size()));
   }
   const double t1 = p.base_time + last / rate;

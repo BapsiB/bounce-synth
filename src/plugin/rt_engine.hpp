@@ -97,6 +97,10 @@ struct RtParamValues {
   NoteShape notes{};
   // B2.6: Tempo lock, Fall, Tempo (when the host gives none), Quantize, Swing.
   TempoSettings tempo{};
+  // B2.7: Pitch source, Root, Scale, Range, Transpose, over the setup's mapping for the
+  // hits of this block. Off (the setup's own mapping) unless the source sets it.
+  bool has_pitch = false;
+  PitchParams pitch{};
 };
 
 // Where process() reads the host parameters from. read() runs on the audio thread: it must

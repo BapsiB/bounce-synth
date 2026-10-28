@@ -51,6 +51,17 @@ private:
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
   juce::Rectangle<int> canvasBounds() const;
+  juce::Rectangle<int> panelBounds() const; // B2.7
+  // B2.7: one labelled slider or combo box on a host parameter, keyboard-focusable.
+  void setUpPanelSlider(juce::Label& label, juce::Slider& slider, const char* name,
+                        const char* param, std::unique_ptr<
+                            juce::AudioProcessorValueTreeState::SliderAttachment>& attachment,
+                        const char* tooltip);
+  void setUpPanelBox(juce::Label& label, juce::ComboBox& box, const char* name,
+                     const char* param,
+                     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>&
+                         attachment,
+                     const char* tooltip);
   // Fixed x=0 center (decision 26) + 6-px snap thresholds.
   double curveCenterX() const;
   double snapThresholdWorldX() const;
@@ -92,6 +103,33 @@ private:
   juce::ComboBox fall_box_;
   juce::Label tempo_label_;
   juce::Slider tempo_slider_;
+  // B2.7: the mapping panel, right of the canvas: Pitch, Notes (Dynamics), Rhythm. Plain
+  // JUCE controls on the host parameters; styled in B5.7.
+  juce::Label pitch_header_;
+  juce::Label source_label_;
+  juce::ComboBox source_box_;
+  juce::Label root_label_;
+  juce::Slider root_slider_;
+  juce::Label scale_label_;
+  juce::ComboBox scale_box_;
+  juce::Label range_label_;
+  juce::Slider range_slider_;
+  juce::Label transpose_label_;
+  juce::Slider transpose_slider_;
+  juce::Label notes_header_;
+  juce::Label length_mode_label_;
+  juce::ComboBox length_mode_box_;
+  juce::Label length_ms_label_;
+  juce::Slider length_ms_slider_;
+  juce::Label air_label_;
+  juce::Slider air_slider_;
+  juce::Label vel_min_label_;
+  juce::Slider vel_min_slider_;
+  juce::Label vel_max_label_;
+  juce::Slider vel_max_slider_;
+  juce::Label vel_curve_label_;
+  juce::Slider vel_curve_slider_;
+  juce::Label rhythm_header_;
   juce::Label quantize_label_;
   juce::ComboBox quantize_box_;
   juce::Label swing_label_;
@@ -107,6 +145,17 @@ private:
   std::unique_ptr<SliderAttachment> tempo_attachment_;
   std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> quantize_attachment_;
   std::unique_ptr<SliderAttachment> swing_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> source_attachment_;
+  std::unique_ptr<SliderAttachment> root_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> scale_attachment_;
+  std::unique_ptr<SliderAttachment> range_attachment_;
+  std::unique_ptr<SliderAttachment> transpose_attachment_;
+  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> length_mode_attachment_;
+  std::unique_ptr<SliderAttachment> length_ms_attachment_;
+  std::unique_ptr<SliderAttachment> air_attachment_;
+  std::unique_ptr<SliderAttachment> vel_min_attachment_;
+  std::unique_ptr<SliderAttachment> vel_max_attachment_;
+  std::unique_ptr<SliderAttachment> vel_curve_attachment_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };
