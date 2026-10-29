@@ -1,0 +1,48 @@
+/* Bounce style studies (B5.1). The type and the rules follow cuicui-instruments2/website/site.css.
+   No remote font: IM Fell English is used if it is installed, else Georgia (D35 decides the font). */
+body { --paper: #fff; --text: #18211b; --accent: #4c6b3c; --faint: #7a827c;
+  margin: 0; background: var(--paper); color: var(--text); font: 19px/1.4 'IM Fell English', Georgia, serif; }
+body[data-paper=dark] { --paper: #151a16; --text: #ddd6c3; --accent: #9cba86; --faint: #8a8f86; }
+a { color: var(--text); text-underline-offset: 5px; }
+a:hover { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+header { padding: 32px clamp(20px, 4vw, 48px) 16px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 40px; }
+h1 { margin: 0; font-size: 46px; line-height: 1; font-weight: 400; }
+header p { margin: 0; font-size: 22px; font-style: italic; }
+main { padding: 8px clamp(20px, 4vw, 48px) 32px; }
+h2 { margin: 28px 0 4px; font-size: 30px; font-weight: 400; }
+.notes { max-width: 46em; }
+.notes li { margin: 4px 0; }
+footer { padding: 24px clamp(20px, 4vw, 48px) 40px; display: flex; flex-wrap: wrap; gap: 8px 32px; font-style: italic; }
+
+/* the plugin's canvas: a framed sheet of paper */
+.sheets { display: flex; flex-wrap: wrap; gap: 24px; }
+.sheet figcaption { margin-top: 6px; font-style: italic; font-size: 17px; }
+.window { position: relative; border: 1px solid var(--text); background: var(--paper); overflow: hidden; touch-action: none; }
+.window canvas { position: absolute; left: 0; top: 0; }
+.handles { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.handles circle { pointer-events: all; cursor: grab; fill: var(--paper); stroke: var(--text); stroke-width: 1.2; opacity: 0.55; }
+.handles circle:hover, .handles circle:focus { opacity: 1; stroke: var(--accent); outline: none; }
+.handles circle:focus-visible { stroke-width: 2.4; }
+.handles .cage { fill: none; stroke: var(--faint); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0; transition: opacity 0.2s; }
+.handles:hover .cage, .handles.editing .cage, .handles:focus-within .cage { opacity: 0.7; }
+.labels span { position: absolute; bottom: 4px; transform: translateX(-50%); font-size: 12px; font-style: italic; color: var(--faint); pointer-events: none; }
+.labels span.root { color: var(--text); }
+
+/* controls in the same ink: underlined italic words; a pressed one wears a thin frame, like the site's beta badge */
+#controls { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 28px; margin: 12px 0 0; }
+.group { display: inline-flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+.group .name { font-style: italic; color: var(--faint); margin-right: 2px; }
+#controls button { font: inherit; font-style: italic; color: inherit; background: none; border: 1px solid transparent; border-radius: 3px; padding: 1px 7px 2px; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; text-decoration-color: var(--faint); }
+#controls button:hover { color: var(--accent); }
+#controls button[aria-pressed=true] { text-decoration: none; border-color: currentColor; }
+#controls output { min-width: 1.4em; text-align: center; }
+#info { margin: 8px 0 0; font-style: italic; color: var(--faint); min-height: 1.4em; }
+#stats { position: fixed; left: 12px; bottom: 12px; z-index: 9; margin: 0; padding: 6px 10px; background: var(--paper); border: 1px solid var(--text); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre; pointer-events: none; }
+kbd { font: inherit; font-style: normal; border: 1px solid var(--faint); border-radius: 3px; padding: 0 5px; }
+
+/* the index */
+.studies { list-style: none; padding: 0; margin: 0; max-width: 46em; }
+.studies li { margin: 0 0 22px; }
+.studies a { font-size: 30px; }
