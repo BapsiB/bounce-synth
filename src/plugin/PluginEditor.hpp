@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "InkCanvas.hpp"
 #include "PluginProcessor.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
 
 namespace bounce::plugin {
 
@@ -15,10 +18,17 @@ public:
   ~BounceAudioProcessorEditor() override;
 
   void paint(juce::Graphics&) override;
+  // B5.2: the guides, zones and handles, over the ink canvas.
+  void paintOverChildren(juce::Graphics&) override;
   void resized() override;
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
+
+  // B5.2: one frame of the ink canvas (the line and the balls as they are now). Called at
+  // each vertical blank of the display; public so a tool can drive it without a window.
+  InkCanvas::FrameStats inkFrame();
+  InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
 
 private:
   void timerCallback() override;
@@ -46,6 +56,10 @@ private:
   };
 
   void paintPitchZones(juce::Graphics& g) const; // B2.2
+  // B5.2: the paper's ink at `alpha` (0 … 1), for what is drawn over the canvas.
+  juce::Colour overlayInk(float alpha) const;
+  // B5.2: the zones, the centre guide and the frame (cached in static_overlay_).
+  void paintStaticOverlay(juce::Graphics& g) const;
   void worldToScreen(double wx, double wy, float& sx, float& sy) const;
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
@@ -69,6 +83,28 @@ private:
   double maybeSnapX(double wx) const;
 
   BounceAudioProcessor& proc_;
+  // B5.2: the paper (behind every other child; clicks go through to the editor).
+  InkCanvas ink_canvas_;
+  std::array<ink::BallSpot, kMaxLiveBalls> spots_{};
+  // What the overlays were last drawn for: they are repainted when it changes.
+  bool overlay_playing_ = false;
+  PitchMap overlay_pitch_{};
+  // What static_overlay_ was drawn for; drawn again when any of it changes.
+  struct StaticOverlayKey {
+    PitchMap pitch{};
+    ink::Paper paper = ink::Paper::White;
+    int width = 0;
+    int height = 0;
+    double density = 0.0;
+    bool operator==(const StaticOverlayKey&) const = default;
+  };
+  StaticOverlayKey static_overlay_key_{};
+  juce::Image static_overlay_;
+  // The ink's cost on this thread (stamping, tiles, painting), over the last frames.
+  int ink_frames_ = 0;
+  double ink_ms_sum_ = 0.0;
+  double ink_ms_worst_ = 0.0;
+  juce::String ink_stats_;
   LiveSetup edit_setup_;
   std::uint64_t seen_setup_serial_ = 0; // processor's setupSerial() edit_setup_ came from
   Viewport vp_{};
@@ -103,6 +139,9 @@ private:
   juce::ComboBox fall_box_;
   juce::Label tempo_label_;
   juce::Slider tempo_slider_;
+  // B5.2: white or dark paper (D33). Not saved yet: B5.7 styles it and saves it with the
+  // editor's state.
+  juce::ToggleButton paper_btn_{"Dark paper"};
   // B2.7: the mapping panel, right of the canvas: Pitch, Notes (Dynamics), Rhythm. Plain
   // JUCE controls on the host parameters; styled in B5.7.
   juce::Label pitch_header_;
@@ -156,6 +195,8 @@ private:
   std::unique_ptr<SliderAttachment> vel_min_attachment_;
   std::unique_ptr<SliderAttachment> vel_max_attachment_;
   std::unique_ptr<SliderAttachment> vel_curve_attachment_;
+  // B5.2: last, so it stops calling inkFrame() before anything else goes.
+  juce::VBlankAttachment vblank_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };

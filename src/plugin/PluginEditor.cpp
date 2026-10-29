@@ -9,7 +9,17 @@ namespace bounce::plugin {
 namespace {
 constexpr float kHitPx = 12.0f;
 constexpr float kCenterSnapPx = 6.0f; // screen pixels → world X via viewport
+
+// B5.2: the house accent (study.css), for the ball line and the snap guides.
+juce::Colour accent_for(ink::Paper p) {
+  return p == ink::Paper::Dark ? juce::Colour(0xff9cba86) : juce::Colour(0xff4c6b3c);
 }
+
+juce::Colour paper_colour(ink::Paper p) {
+  const auto& c = ink::paper_style(p).paper;
+  return juce::Colour(c.r, c.g, c.b);
+}
+} // namespace
 
 BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     : AudioProcessorEditor(&p), proc_(p) {
@@ -23,6 +33,7 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     proc_.setSetup(edit_setup_);
   }
 
+  addAndMakeVisible(ink_canvas_); // first: behind every other child
   addAndMakeVisible(play_btn_);
   addAndMakeVisible(pause_btn_);
   addAndMakeVisible(reset_btn_);
@@ -95,6 +106,15 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     addAndMakeVisible(c);
   }
 
+  // B5.2: the paper (D33), white by default. Not saved yet: B5.7 saves it.
+  paper_btn_.setTitle("Dark paper");
+  paper_btn_.setTooltip("Light ink on dark paper, for dark hosts (not saved yet)");
+  paper_btn_.onClick = [this] {
+    ink_canvas_.setPaper(paper_btn_.getToggleState() ? ink::Paper::Dark : ink::Paper::White);
+    repaint(canvasBounds()); // the overlays change ink too; the tiles follow at the next frame
+  };
+  addAndMakeVisible(paper_btn_);
+
   // B2.7: the mapping panel. Every control is a host parameter, reachable by Tab and moved
   // by the arrow keys (Return opens a combo box's list).
   for (auto* h : {&pitch_header_, &notes_header_, &rhythm_header_}) {
@@ -150,7 +170,8 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &play_btn_, &pause_btn_, &reset_btn_, &gravity_slider_, &balls_slider_,
-             &follow_btn_, &restart_box_, &lock_btn_, &fall_box_, &tempo_slider_, &source_box_,
+             &follow_btn_, &restart_box_, &lock_btn_, &fall_box_, &tempo_slider_, &paper_btn_,
+             &source_box_,
              &root_slider_, &scale_box_, &range_slider_, &transpose_slider_, &length_mode_box_,
              &length_ms_slider_, &air_slider_, &vel_min_slider_, &vel_max_slider_,
              &vel_curve_slider_, &quantize_box_, &swing_slider_}) {
@@ -164,7 +185,12 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
       juce::dontSendNotification);
 
   setSize(1220, 660);
-  startTimerHz(60);
+  // B5.2: the timer keeps the status line and the controls; the canvas moves at the
+  // display's vertical blank, and only when something on it moved.
+  overlay_playing_ = proc_.isPlaying();
+  overlay_pitch_ = edit_setup_.pitch;
+  startTimerHz(30);
+  vblank_ = juce::VBlankAttachment(this, [this](double) { inkFrame(); });
 }
 
 BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
@@ -358,29 +384,52 @@ void BounceAudioProcessorEditor::applyDrag(HandleId id, double wx, double wy) {
 }
 
 void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
+  // The canvas is the ink canvas (an opaque child); the overlays come after the children.
   g.fillAll(juce::Colour(0xff1a1d24));
+}
 
+juce::Colour BounceAudioProcessorEditor::overlayInk(float alpha) const {
+  const auto& c = ink::paper_style(ink_canvas_.paper()).ink;
+  return juce::Colour(c.r, c.g, c.b).withAlpha(alpha);
+}
+
+// B5.2: what is drawn over the paper, in the paper's ink: the zones, the centre guide, the
+// snap guides, the handles while editing, and the canvas's frame. The line and the balls are
+// grains in the ink canvas.
+void BounceAudioProcessorEditor::paintOverChildren(juce::Graphics& g) {
   const auto canvas = canvasBounds();
-  g.setColour(juce::Colour(0xff101218));
-  g.fillRect(canvas);
-  g.setColour(juce::Colour(0xff2a3140));
-  g.drawRect(canvas, 1);
+  if (!g.clipRegionIntersects(canvas)) {
+    return; // a control repainted elsewhere
+  }
+  const juce::Graphics::ScopedSaveState saved(g);
+  g.reduceClipRegion(canvas);
+  const auto paper = ink_canvas_.paper();
+  const auto accent = accent_for(paper);
 
-  paintPitchZones(g);
-
-  // Center-X align guide (thin vertical clip at fixed world x=0).
+  // What changes only with the Pitch settings, the paper or the size (the zones and their
+  // names, the centre guide, the frame) is drawn once into an image at the canvas's density;
+  // each frame then costs one blit, not dozens of fills and texts.
   {
-    const double xc = curveCenterX();
-    float sx = 0.0f, sy_unused = 0.0f;
-    worldToScreen(xc, 0.0, sx, sy_unused);
-    g.setColour(juce::Colour(0x66a8b4c8));
-    g.drawLine(sx, static_cast<float>(canvas.getY()), sx,
-               static_cast<float>(canvas.getBottom()), 1.0f);
+    const double k = ink_canvas_.density();
+    const StaticOverlayKey key{edit_setup_.pitch, paper, canvas.getWidth(), canvas.getHeight(), k};
+    if (!static_overlay_.isValid() || !(key == static_overlay_key_)) {
+      static_overlay_key_ = key;
+      static_overlay_ = juce::Image(juce::Image::ARGB,
+                                    std::max(1, static_cast<int>(std::lround(canvas.getWidth() * k))),
+                                    std::max(1, static_cast<int>(std::lround(canvas.getHeight() * k))),
+                                    true, juce::NativeImageType());
+      juce::Graphics og(static_overlay_);
+      og.addTransform(juce::AffineTransform::translation(static_cast<float>(-canvas.getX()),
+                                                         static_cast<float>(-canvas.getY()))
+                          .scaled(static_cast<float>(k)));
+      paintStaticOverlay(og);
+    }
+    g.drawImage(static_overlay_, canvas.toFloat());
   }
 
   // Optional peer-snap feedback guides (C-004-T4).
   if (peer_snap_active_) {
-    g.setColour(juce::Colour(0x4488ffaa));
+    g.setColour(accent.withAlpha(0.6f));
     if (peer_snap_show_y_) {
       float sx0 = 0.0f, sy = 0.0f, sx1 = 0.0f, sy_unused = 0.0f;
       worldToScreen(vp_.x_min, peer_snap_guide_y_, sx0, sy);
@@ -395,81 +444,103 @@ void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
     }
   }
 
-  // Curve polyline sample.
-  g.setColour(juce::Colour(0xff7ec8ff));
-  juce::Path curve_path;
-  bool started = false;
-  for (const auto& seg : edit_setup_.curve.segments) {
-    for (int i = 0; i <= 48; ++i) {
-      const double s = static_cast<double>(i) / 48.0;
-      const auto p = bounce::core::curve::eval(seg, s);
-      float sx = 0.0f, sy = 0.0f;
-      worldToScreen(p.x, p.y, sx, sy);
-      if (!started) {
-        curve_path.startNewSubPath(sx, sy);
-        started = true;
-      } else {
-        curve_path.lineTo(sx, sy);
-      }
-    }
-  }
-  g.strokePath(curve_path, juce::PathStrokeType(2.0f));
-
-  // Handles (edit mode).
+  // Handles (edit mode): paper-filled rings, as in the style studies. The ball line and its
+  // ends in the accent and larger; the line's Bézier handles in ink.
   if (!proc_.isPlaying()) {
-    // Ball line segment + endpoint handles.
+    const auto ring = [&](float x, float y, float r, juce::Colour c, float w) {
+      g.setColour(paper_colour(paper));
+      g.fillEllipse(x - r, y - r, 2.0f * r, 2.0f * r);
+      g.setColour(c);
+      g.drawEllipse(x - r, y - r, 2.0f * r, 2.0f * r, w);
+    };
     {
       float x0, y0, x1, y1;
       worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
       worldToScreen(edit_setup_.line_p1.x, edit_setup_.line_p1.y, x1, y1);
-      g.setColour(juce::Colour(0xaae8a0ff));
-      g.drawLine(x0, y0, x1, y1, 1.5f);
-      g.setColour(juce::Colour(0xffe8a0ff));
-      g.fillEllipse(x0 - 6.0f, y0 - 6.0f, 12.0f, 12.0f);
-      g.fillEllipse(x1 - 6.0f, y1 - 6.0f, 12.0f, 12.0f);
+      g.setColour(accent.withAlpha(0.7f));
+      const float dashes[] = {4.0f, 3.0f};
+      g.drawDashedLine(juce::Line<float>(x0, y0, x1, y1), dashes, 2, 1.2f);
+      ring(x0, y0, 6.0f, accent, 1.8f);
+      ring(x1, y1, 6.0f, accent, 1.8f);
     }
-
-    g.setColour(juce::Colour(0xffffc14a));
     for (const auto& seg : edit_setup_.curve.segments) {
-      for (int c = 0; c < 3; ++c) {
-        float sx = 0.0f, sy = 0.0f;
-        worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
-                      seg.control[static_cast<std::size_t>(c)].y, sx, sy);
-        g.fillEllipse(sx - 5.0f, sy - 5.0f, 10.0f, 10.0f);
-      }
       // Control polygon.
       float x0, y0, x1, y1, x2, y2;
       worldToScreen(seg.control[0].x, seg.control[0].y, x0, y0);
       worldToScreen(seg.control[1].x, seg.control[1].y, x1, y1);
       worldToScreen(seg.control[2].x, seg.control[2].y, x2, y2);
-      g.setColour(juce::Colour(0x66ffc14a));
+      g.setColour(overlayInk(0.25f));
       g.drawLine(x0, y0, x1, y1, 1.0f);
       g.drawLine(x1, y1, x2, y2, 1.0f);
-      g.setColour(juce::Colour(0xffffc14a));
+    }
+    for (const auto& seg : edit_setup_.curve.segments) {
+      for (int c = 0; c < 3; ++c) {
+        float sx = 0.0f, sy = 0.0f;
+        worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
+                      seg.control[static_cast<std::size_t>(c)].y, sx, sy);
+        ring(sx, sy, 5.0f, overlayInk(0.8f), 1.2f);
+      }
     }
   }
 
-  // Balls: poses come from the audio thread's latest snapshot (B1.1). Until it shows
-  // the program Play just started, draw the start positions.
-  const auto& shown = proc_.display();
-  const bool live = proc_.isPlaying() && proc_.displayIsCurrent();
-  const int nballs = live ? shown.ball_count : static_cast<int>(edit_setup_.balls.size());
-  for (int i = 0; i < nballs; ++i) {
-    float sx = 0.0f, sy = 0.0f;
-    if (live) {
-      const auto& pose = shown.poses[static_cast<std::size_t>(i)];
-      worldToScreen(pose.pos.x, pose.pos.y, sx, sy);
-      g.setColour(pose.settled ? juce::Colour(0xff888888) : juce::Colour(0xff6dff9a));
-    } else {
-      worldToScreen(edit_setup_.balls[static_cast<std::size_t>(i)].init.x0,
-                    edit_setup_.balls[static_cast<std::size_t>(i)].init.y0, sx, sy);
-      g.setColour(juce::Colour(0xff6dff9a));
-    }
-    g.fillEllipse(sx - 8.0f, sy - 8.0f, 16.0f, 16.0f);
-  }
 }
 
-// B2.2: the Position zones (PITCH_MAP.md), plain until B5.6. Mirrored bands about x = 0,
+// B5.2: the overlays that stay put while the balls run, drawn into static_overlay_.
+void BounceAudioProcessorEditor::paintStaticOverlay(juce::Graphics& g) const {
+  const auto canvas = canvasBounds();
+  paintPitchZones(g);
+
+  // Center-X align guide (thin vertical clip at fixed world x=0).
+  {
+    const double xc = curveCenterX();
+    float sx = 0.0f, sy_unused = 0.0f;
+    worldToScreen(xc, 0.0, sx, sy_unused);
+    g.setColour(overlayInk(0.3f));
+    g.drawLine(sx, static_cast<float>(canvas.getY()), sx,
+               static_cast<float>(canvas.getBottom()), 1.0f);
+  }
+
+  g.setColour(overlayInk(0.5f));
+  g.drawRect(canvas, 1);
+}
+
+// B5.2: the ink canvas's frame: the balls where the audio thread last put them (B1.1), or
+// their start positions until it shows the program Play just started, and the line.
+InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame() {
+  const auto& shown = proc_.pullDisplay();
+  const bool live = proc_.isPlaying() && proc_.displayIsCurrent();
+  const int n = std::clamp(live ? shown.ball_count : static_cast<int>(edit_setup_.balls.size()),
+                           0, static_cast<int>(spots_.size()));
+  for (int i = 0; i < n; ++i) {
+    auto& spot = spots_[static_cast<std::size_t>(i)];
+    if (live) {
+      const auto& pose = shown.poses[static_cast<std::size_t>(i)];
+      spot = {pose.pos.x, pose.pos.y, pose.settled};
+    } else {
+      const auto& init = edit_setup_.balls[static_cast<std::size_t>(i)].init;
+      spot = {init.x0, init.y0, false};
+    }
+  }
+  const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
+  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n);
+  if (st.changed) {
+    // This thread's share of a frame: stamping, the tiles, and the last paint of the image.
+    const double ms = st.update_ms + st.flush_ms + ink_canvas_.lastPaintMs();
+    ink_ms_sum_ += ms;
+    ink_ms_worst_ = std::max(ink_ms_worst_, ms);
+    if (++ink_frames_ == 60) {
+      ink_stats_ = "  ink " + juce::String(ink_ms_sum_ / ink_frames_, 2) + " ms/frame (worst " +
+                   juce::String(ink_ms_worst_, 2) + ", " + juce::String(ink_canvas_.density(), 2) +
+                   "x)";
+      ink_frames_ = 0;
+      ink_ms_sum_ = 0.0;
+      ink_ms_worst_ = 0.0;
+    }
+  }
+  return st;
+}
+
+// B2.2: the Position zones (PITCH_MAP.md), plain until B5.6 (in the paper's ink since B5.2). Mirrored bands about x = 0,
 // zone z from zone_lower_bound(z) to zone_lower_bound(z + 1) on each side (the same edges the
 // audio thread uses); the top zone runs on past the field's edge, as it sounds. Bands
 // alternate in shade, octaves of the Root are marked by a stronger edge, and each band's
@@ -499,7 +570,7 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
     const double hi = z + 1 < n ? zone_lower_bound(w, n, z + 1)
                                 : std::max({w, std::abs(vp_.x_min), std::abs(vp_.x_max)});
     const bool octave = z % k == 0;
-    const auto fill = juce::Colour(z % 2 == 0 ? 0x10a8b4c8u : 0x06a8b4c8u);
+    const auto fill = overlayInk(z % 2 == 0 ? 0.063f : 0.024f);
     const auto name = note_name(zone_pitch(m, z));
     const juce::String label(name.c_str());
 
@@ -519,12 +590,12 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
       if (z > 0) {
         // The band's inner edge (where its note starts), stronger at the Root's octaves.
         const float edge = side == 0 ? x0 : x1;
-        g.setColour(juce::Colour(octave ? 0x40a8b4c8u : 0x1aa8b4c8u));
+        g.setColour(overlayInk(octave ? 0.25f : 0.1f));
         g.drawLine(edge, top, edge, bottom, 1.0f);
       }
       const float text_w = static_cast<float>(label.length()) * 7.0f + 4.0f;
       if (x1 - x0 >= text_w || (octave && text_w <= 40.0f)) {
-        g.setColour(juce::Colour(octave ? 0xccd0d8e4u : 0x88a8b4c8u));
+        g.setColour(overlayInk(octave ? 0.8f : 0.53f));
         const float box_w = std::max(x1 - x0, text_w);
         g.drawText(label,
                    juce::Rectangle<float>(0.5f * (x0 + x1 - box_w), bottom - label_h, box_w,
@@ -565,6 +636,10 @@ void BounceAudioProcessorEditor::resized() {
   row.removeFromLeft(16);
   tempo_label_.setBounds(row.removeFromLeft(50));
   tempo_slider_.setBounds(row.removeFromLeft(200));
+  row.removeFromLeft(24);
+  paper_btn_.setBounds(row.removeFromLeft(110)); // B5.2
+
+  ink_canvas_.setBounds(canvasBounds()); // B5.2
 
   // B2.7: the mapping panel; each label sits left of its control (attachToComponent).
   auto panel = panelBounds();
@@ -648,7 +723,7 @@ void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
                                   << (snap.snapped_y ? " same_y" : ""));
   }
   applyDrag(drag_, wx, wy);
-  repaint();
+  repaint(canvasBounds()); // the handles and guides; the line's grains follow at the next frame
 }
 
 void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
@@ -656,6 +731,7 @@ void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
+  repaint(canvasBounds());
 }
 
 void BounceAudioProcessorEditor::timerCallback() {
@@ -665,8 +741,16 @@ void BounceAudioProcessorEditor::timerCallback() {
     edit_setup_ = proc_.getSetup();
     drag_ = {};
     peer_snap_active_ = false;
+    repaint(canvasBounds());
   }
   syncFromParameters();
+  // B5.2: the overlays are repainted when what they show changes (the handles come and go
+  // with play; the zones follow the Pitch settings). The canvas repaints its own tiles.
+  if (proc_.isPlaying() != overlay_playing_ || !(edit_setup_.pitch == overlay_pitch_)) {
+    overlay_playing_ = proc_.isPlaying();
+    overlay_pitch_ = edit_setup_.pitch;
+    repaint(canvasBounds());
+  }
   playing_local_ = proc_.isPlaying();
   const auto& shown = proc_.pullDisplay();
 
@@ -719,9 +803,9 @@ void BounceAudioProcessorEditor::timerCallback() {
       "t=" + juce::String(shown.play_time, 3) + "s  collisions=" +
           juce::String(shown.collision_count) + "  N=" + juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
           (shown.lock_active ? juce::String() : "  g=" + juce::String(edit_setup_.gravity, 2)) +
-          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + tempo + transport + waiting,
+          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + tempo + transport + waiting +
+          ink_stats_,
       juce::dontSendNotification);
-  repaint();
 }
 
 void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {

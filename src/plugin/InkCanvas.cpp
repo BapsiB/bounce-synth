@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "InkCanvas.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace bounce::plugin {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double ms_since(Clock::time_point t0) {
+  return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+}
+
+} // namespace
+
+InkCanvas::InkCanvas() {
+  setOpaque(true);
+  setInterceptsMouseClicks(false, false); // the editor hit-tests the handles
+  setTitle("Paper");
+  setDescription("The line and the balls, drawn in grains of ink");
+  // The ink buffer writes 0xAARRGGBB words; that must be how JUCE lays out a pixel here.
+  jassert(juce::PixelARGB(0x12, 0x34, 0x56, 0x78).getNativeARGB() == 0x12345678u);
+}
+
+void InkCanvas::setPaper(ink::Paper paper) {
+  if (paper == paper_) {
+    return;
+  }
+  paper_ = paper;
+  buffer_.mark_all(); // the next frame sends every tile through the new table
+}
+
+void InkCanvas::setFixedDensity(double density) {
+  fixed_density_ = std::isfinite(density) && density > 0.0 ? density : 0.0;
+  needs_rebuild_ = true;
+}
+
+double InkCanvas::wantedDensity() const {
+  if (fixed_density_ > 0.0) {
+    return fixed_density_;
+  }
+  double k = 1.0;
+  if (isShowing()) {
+    if (const auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(
+            getScreenBounds())) {
+      k = d->scale;
+    }
+  }
+  k *= juce::Component::getApproximateScaleFactorForComponent(this);
+  // Quarter steps, so a scale that wobbles in its last digits does not rebuild the paper.
+  return std::clamp(std::round(k * 4.0) / 4.0, 1.0, 4.0);
+}
+
+void InkCanvas::rebuild(double density) {
+  buffer_.resize(getWidth(), getHeight(), density);
+  scene_.forget();
+  image_ = buffer_.device_width() > 0 && buffer_.device_height() > 0
+               ? juce::Image(juce::Image::ARGB, buffer_.device_width(), buffer_.device_height(),
+                             false, juce::NativeImageType())
+               : juce::Image();
+  needs_rebuild_ = false;
+}
+
+void InkCanvas::resized() { needs_rebuild_ = true; }
+
+InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
+                                       const bounce::core::curve::CompiledPiecewiseBezier& line,
+                                       const ink::BallSpot* balls, int count) {
+  FrameStats st;
+  repaint_.clear();
+  const double k = wantedDensity();
+  if (needs_rebuild_ || k != buffer_.density() || getWidth() != buffer_.width() ||
+      getHeight() != buffer_.height()) {
+    rebuild(k); // allocates: only when the size or the display changes
+  }
+  if (!image_.isValid()) {
+    return st;
+  }
+
+  auto t0 = Clock::now();
+  buffer_.reset_stamps();
+  ink::View view = world;
+  view.width = getWidth();
+  view.height = getHeight();
+  scene_.update(buffer_, view, line, balls, count);
+  st.stamps = buffer_.stamps();
+  st.patches = buffer_.patches();
+  st.update_ms = ms_since(t0);
+
+  if (buffer_.dirty_tiles() == 0) {
+    return st; // nothing moved: no pixel, no repaint
+  }
+  t0 = Clock::now();
+  {
+    juce::Image::BitmapData bits(image_, juce::Image::BitmapData::writeOnly);
+    jassert(bits.pixelFormat == juce::Image::ARGB && bits.pixelStride == 4);
+    st.tiles = buffer_.flush(reinterpret_cast<std::uint32_t*>(bits.data), bits.lineStride / 4,
+                             ink::lut(paper_));
+  }
+  // The tiles in logical px (rounded outward), merged where they touch.
+  for (int i = 0; i < buffer_.flushed_count(); ++i) {
+    const ink::PixelRect r = buffer_.flushed(i);
+    const int x0 = static_cast<int>(std::floor(r.x / k));
+    const int y0 = static_cast<int>(std::floor(r.y / k));
+    const int x1 = static_cast<int>(std::ceil((r.x + r.w) / k));
+    const int y1 = static_cast<int>(std::ceil((r.y + r.h) / k));
+    repaint_.add(juce::Rectangle<int>(x0, y0, x1 - x0, y1 - y0));
+  }
+  for (const auto& r : repaint_) {
+    repaint(r);
+  }
+  st.flush_ms = ms_since(t0);
+  st.changed = true;
+  return st;
+}
+
+void InkCanvas::paint(juce::Graphics& g) {
+  const auto t0 = Clock::now();
+  if (!image_.isValid()) {
+    const auto& p = ink::paper_style(paper_).paper;
+    g.fillAll(juce::Colour(p.r, p.g, p.b));
+  } else {
+    // One image pixel on one device pixel (the image is at the display's density).
+    g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+    g.drawImage(image_, getLocalBounds().toFloat());
+  }
+  paint_ms_ = ms_since(t0);
+}
+
+} // namespace bounce::plugin

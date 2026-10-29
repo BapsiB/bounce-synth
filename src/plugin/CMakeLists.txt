@@ -43,6 +43,8 @@ target_sources(BouncePlugin
     PluginProcessor.hpp
     PluginEditor.cpp
     PluginEditor.hpp
+    InkCanvas.cpp
+    InkCanvas.hpp
     live_playback.cpp
     live_playback.hpp
     collision_midi.hpp
@@ -73,6 +75,7 @@ target_compile_definitions(BouncePlugin
 target_link_libraries(BouncePlugin
   PRIVATE
     bounce-core
+    bounce-plugin-ink
     juce::juce_audio_utils
     juce::juce_audio_processors
     juce::juce_gui_basics
@@ -96,6 +99,16 @@ add_library(bounce-plugin-live STATIC
 target_include_directories(bounce-plugin-live PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bounce-plugin-live PUBLIC bounce-core)
 bounce_apply_fp_determinism(bounce-plugin-live)
+
+# B5.2: the ink buffer and the scene drawn in it (JUCE-free; the editor's InkCanvas holds
+# them). Display only: nothing here reaches the MIDI.
+add_library(bounce-plugin-ink STATIC
+  ink_buffer.cpp
+  ink_scene.cpp
+)
+target_include_directories(bounce-plugin-ink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(bounce-plugin-ink PUBLIC bounce-core)
+bounce_apply_fp_determinism(bounce-plugin-ink)
 
 # Real-time trap (B1.1): a dylib that interposes malloc/free/locks/I-O and counts the
 # calls made by one armed thread. macOS only (dyld __interpose); a stub elsewhere.
@@ -140,8 +153,9 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_position_play.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_note_shape.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_tempo.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_ink.cpp
 )
-target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live doctest::doctest)
+target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)
 target_compile_definitions(bounce-plugin-tests PRIVATE BOUNCE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 bounce_apply_fp_determinism(bounce-plugin-tests)
@@ -157,6 +171,7 @@ if(APPLE)
       rt_check_main.cpp
       PluginProcessor.cpp
       PluginEditor.cpp
+      InkCanvas.cpp
   )
   target_include_directories(bounce-plugin-rt-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(bounce-plugin-rt-check
@@ -168,6 +183,7 @@ if(APPLE)
   target_link_libraries(bounce-plugin-rt-check
     PRIVATE
       bounce-plugin-live
+      bounce-plugin-ink
       bounce-rt-trap
       juce::juce_audio_utils
       juce::juce_audio_processors
@@ -177,4 +193,36 @@ if(APPLE)
   )
   bounce_apply_fp_determinism(bounce-plugin-rt-check)
   add_test(NAME bounce-plugin-rt-check COMMAND bounce-plugin-rt-check)
+endif()
+
+# B5.2: what a frame of the ink canvas costs (the real processor and editor, no window,
+# 100 balls, a fixed density). Not a ctest: timings depend on the machine; run it by hand,
+# numbers go into the journal.
+if(APPLE)
+  juce_add_console_app(bounce-ink-bench PRODUCT_NAME "bounce-ink-bench")
+  target_sources(bounce-ink-bench
+    PRIVATE
+      ink_bench_main.cpp
+      PluginProcessor.cpp
+      PluginEditor.cpp
+      InkCanvas.cpp
+  )
+  target_include_directories(bounce-ink-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_definitions(bounce-ink-bench
+    PRIVATE
+      JUCE_WEB_BROWSER=0
+      JUCE_USE_CURL=0
+      JUCE_STRICT_REFCOUNTEDPOINTER=1
+  )
+  target_link_libraries(bounce-ink-bench
+    PRIVATE
+      bounce-plugin-live
+      bounce-plugin-ink
+      juce::juce_audio_utils
+      juce::juce_audio_processors
+      juce::juce_gui_basics
+      juce::juce_gui_extra
+      juce::juce_recommended_config_flags
+  )
+  bounce_apply_fp_determinism(bounce-ink-bench)
 endif()

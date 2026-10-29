@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+// B5.2 (D34 (a)): the editor's paper. An opaque component holding the ink buffer
+// (ink_buffer.hpp) at the display's density and a juce::Image of the same size. Each frame
+// the scene (ink_scene.hpp) lifts and stamps what moved, the dirty 64 px tiles go through
+// the paper's lookup table into the image, and only those tiles are repainted: a frame where
+// nothing moved costs no pixel and no repaint. The editor draws its guides and handles over
+// it (paintOverChildren); clicks go through to the editor.
+
+#include "ink_buffer.hpp"
+#include "ink_scene.hpp"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+namespace bounce::plugin {
+
+class InkCanvas final : public juce::Component {
+public:
+  InkCanvas();
+
+  // D33: white (the house style) or dark paper. Redraws every tile.
+  void setPaper(ink::Paper paper);
+  ink::Paper paper() const noexcept { return paper_; }
+
+  // Device px per logical px. 0 (the default) follows the display the canvas is on (2 on a
+  // Retina screen); tools fix it to measure at a given density.
+  void setFixedDensity(double density);
+  double density() const noexcept { return buffer_.density(); }
+
+  struct FrameStats {
+    bool changed = false; // anything stamped or flushed
+    long stamps = 0;      // grains stamped or lifted
+    long patches = 0;     // pebbles added or taken away (as pre-stamped patches)
+    int tiles = 0;        // 64 px tiles sent to the image (and repainted)
+    double update_ms = 0.0; // lifting and stamping
+    double flush_ms = 0.0;  // tiles through the lookup table into the image, repaint asked
+  };
+
+  // One frame: brings the paper up to date with the line and the balls (world units, mapped
+  // as `world` maps them onto this component's size) and asks to repaint the changed tiles.
+  FrameStats frame(const ink::View& world, const bounce::core::curve::CompiledPiecewiseBezier& line,
+                   const ink::BallSpot* balls, int count);
+
+  // Time the last paint() took on this thread (drawing the image).
+  double lastPaintMs() const noexcept { return paint_ms_; }
+  // The tiles the last frame asked to repaint, in this component's coordinates.
+  const juce::RectangleList<int>& lastRepaint() const noexcept { return repaint_; }
+
+  const ink::InkBuffer& buffer() const noexcept { return buffer_; }
+
+  void paint(juce::Graphics&) override;
+  void resized() override;
+
+private:
+  double wantedDensity() const;
+  void rebuild(double density);
+
+  ink::InkBuffer buffer_;
+  ink::Scene scene_;
+  juce::Image image_;
+  ink::Paper paper_ = ink::Paper::White;
+  double fixed_density_ = 0.0;
+  bool needs_rebuild_ = true;
+  double paint_ms_ = 0.0;
+  juce::RectangleList<int> repaint_;
+
+  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(InkCanvas)
+};
+
+} // namespace bounce::plugin
