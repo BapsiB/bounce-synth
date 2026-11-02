@@ -135,6 +135,24 @@ struct DisplaySnapshot {
   int quantize = 0;         // index into kGridChoices
 };
 
+// B5.4: one hit, for the editor's dust and struck spots (display only: nothing of the MIDI
+// depends on it). World units; t in the program's physics seconds.
+struct HitMark {
+  std::uint64_t serial = 0; // the program that struck
+  double t = 0.0;
+  float x = 0.0f;           // the contact point
+  float y = 0.0f;
+  float nx = 0.0f;          // the line's unit normal there, towards the side the ball leaves on
+  float ny = 1.0f;
+  float speed = 0.0f;       // the impact speed (normal component), world units per second
+  int ball = 0;
+  int seq = 0;              // the program's count of hits before this one
+};
+
+// Hits the audio thread hands the editor between two of its frames. When the editor does
+// not drain them (closed, or slower than the hits) the newest are dropped.
+inline constexpr std::size_t kHitRing = 1024;
+
 class RtEngine {
 public:
   // Installs an idle program for `setup` (before the audio thread starts).
@@ -184,6 +202,11 @@ public:
   // Copies the newest display snapshot into `out`; false if none newer was written.
   bool read_display(DisplaySnapshot& out);
   std::uint64_t last_serial() const { return serial_.load(std::memory_order_acquire); }
+  // B5.4: takes up to `max` of the hits written since the last call, oldest first; returns
+  // how many. One reader at a time (the editor's frame).
+  int read_hits(HitMark* out, int max);
+  // Hits the audio thread could not hand over (the ring was full).
+  std::uint64_t hits_dropped() const { return hits_dropped_.load(std::memory_order_relaxed); }
 
   // --- audio side ---
   // One block: applies the newest command, advances the running program to the block's
@@ -231,6 +254,8 @@ private:
   // anyway and leaves the mailbox alone while the ring is full.
   SpscRing<Command*, 16> retired_;
   TripleBuffer<DisplaySnapshot> display_;
+  SpscRing<HitMark, kHitRing> hits_;          // B5.4: audio thread → editor
+  std::atomic<std::uint64_t> hits_dropped_{0};
 
   // Audio side.
   RtProgram* live_ = nullptr;

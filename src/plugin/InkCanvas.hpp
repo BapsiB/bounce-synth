@@ -35,6 +35,9 @@ public:
     int tiles = 0;        // 64 px tiles sent to the image (and repainted)
     int raking = 0;       // B5.3: grains of the bank still on their way to their places
     int rake_moves = 0;   // B5.3: grains of the bank raked this frame
+    int strikes = 0;      // B5.4: hits drawn this frame
+    int dust = 0;         // B5.4: dust in flight
+    int resting = 0;      // B5.4: grains resting from hits (spots, landed dust)
     double update_ms = 0.0; // lifting and stamping
     double flush_ms = 0.0;  // tiles through the lookup table into the image, repaint asked
   };
@@ -43,8 +46,10 @@ public:
   // and the balls (world units, mapped as `world` maps them onto this component's size) and
   // asks to repaint the changed tiles. After an edit of the line, its grains are raked to
   // their new places over the next frames (B5.3); `calm` (reduced motion) makes them jump.
+  // B5.4: `strikes`, the hits since the last frame, throw dust and darken their spots.
   FrameStats frame(const ink::View& world, const bounce::core::curve::CompiledPiecewiseBezier& line,
-                   const ink::BallSpot* balls, int count, double now, bool calm = false);
+                   const ink::BallSpot* balls, int count, double now, bool calm = false,
+                   const ink::Strike* strikes = nullptr, int n_strikes = 0);
 
   // Time the last paint() took on this thread (drawing the image).
   double lastPaintMs() const noexcept { return paint_ms_; }

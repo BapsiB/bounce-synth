@@ -15,8 +15,16 @@
 // (size, density) or a first draw puts every grain in place at once.
 //
 // Each ball is a stroked circle drawn in grains (D33 amended; it was study 1's
-// stippled pebble), still called a pebble here. B5.4 adds the dust on impact and the struck
-// spots. A pebble is stamped once into a patch (ink_buffer.hpp) and moved as a whole, in
+// stippled pebble), still called a pebble here.
+//
+// B5.4: what a hit leaves (study 1, `hit`): a puff of dust thrown off the line along its
+// normal, more grains and higher the harder the hit, each landing on the bank where its
+// flight meets it; and the struck spot darkening, grains packed just under the surface over
+// a stretch as wide as the hit was hard. What lands and what packs stays a few seconds,
+// then lifts away grain by grain (5 to 9 s for a spot, 3 to 7 s for dust), so a spot
+// relaxes back into the bank. How hard is measured against the speed of a drop of
+// kStrikeRefDrop world units under the hit's gravity, so a setup looks the same at any
+// gravity or tempo. A pebble is stamped once into a patch (ink_buffer.hpp) and moved as a whole, in
 // whole device pixels: 100 balls cost about 1 600 additions each per move instead of 370
 // grain stamps.
 
@@ -25,6 +33,7 @@
 #include "bounce/curve/bezier.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace bounce::plugin::ink {
@@ -69,6 +78,29 @@ private:
 double noise(double x, double y) noexcept;
 double patchy(double x, double y) noexcept;
 
+// B5.4: one hit, as the editor hands it over (world units; y up).
+struct Strike {
+  double x = 0.0;  // the contact point
+  double y = 0.0;
+  double nx = 0.0; // the line's unit normal there, towards the side the ball leaves on
+  double ny = 1.0;
+  double speed = 0.0;    // impact speed (normal component), world units per second
+  double gravity = 11.0; // world units per second², for the dust's flight
+  std::uint32_t seed = 0; // the same hit throws the same dust
+};
+
+// B5.4 (study 1's values): grains of dust a full-strength hit throws, and grains packed
+// into its spot; a hit at the speed of a fall of kStrikeRefDrop world units is full strength.
+inline constexpr int kDustPerHit = 40;
+inline constexpr int kSpotPerHit = 60;
+inline constexpr double kStrikeRefDrop = 6.5;
+// The struck spot's heap rises this many canvas px above the surface at full strength.
+inline constexpr double kSpotHeight = 4.0;
+// At most this much dust in flight, and this many grains resting (landed dust and packed
+// spots) at once: past them the oldest resting grains lift early and new dust is not thrown.
+inline constexpr int kMaxDustFlying = 5000;
+inline constexpr int kMaxResting = 80000;
+
 inline constexpr double kPebbleRadius = 8.5;  // canvas px, a ball's outer edge
 inline constexpr double kSettledShare = 0.45; // ink of a settled ball's circle
 
@@ -93,9 +125,12 @@ public:
   // `calm` (reduced motion): raked grains jump to their places instead of sliding.
   // Allocates only the first time a ball index is used (its pebble's grains); resampling
   // the line may allocate once for a line with more segments than any before.
+  // B5.4: `strikes` are the hits since the last update (their dust is thrown at `now`);
+  // with `calm` the dust lands at once instead of flying.
   void update(InkBuffer& buffer, const View& view,
               const bounce::core::curve::CompiledPiecewiseBezier& line, const BallSpot* balls,
-              int count, double now, bool calm = false);
+              int count, double now, bool calm = false, const Strike* strikes = nullptr,
+              int n_strikes = 0);
 
   int line_grains() const noexcept { return static_cast<int>(line_spec_.size()); }
   int pebble_grains(int ball) const;
@@ -103,6 +138,11 @@ public:
   int raking() const noexcept { return n_moving_; }
   // Grains of the bank lifted and stamped again by the last update().
   int last_rake_moves() const noexcept { return last_moves_; }
+  // B5.4: dust in flight; grains resting from hits (spots and landed dust).
+  int dust_flying() const noexcept { return n_dust_; }
+  int resting() const noexcept { return rest_live_; }
+  // Strength 0 … 1 of a hit (how hard, against a fall of kStrikeRefDrop).
+  static double strength(double speed, double gravity) noexcept;
 
 private:
   struct LineGrain {
@@ -122,7 +162,25 @@ private:
     int ax = 0, ay = 0;   // where (device px)
   };
 
+  // B5.4: a grain of dust in flight (canvas px, seconds), and where and when it lands.
+  struct Dust {
+    float x0, y0, vx, vy, g; // start, velocity, gravity (px/s²)
+    float s;
+    double t0, tl;           // thrown at; lands (or leaves the paper) after tl seconds
+    float lx, ly;            // where it lands (NaN: off the paper)
+    float stay;              // seconds it rests once landed
+    float x, y;              // where it is stamped (NaN: not yet)
+  };
+
   void place_line(const View& view, const bounce::core::curve::CompiledPiecewiseBezier& line);
+  // B5.4.
+  void strike(InkBuffer& buffer, const View& view, const Strike& h, double now, bool calm);
+  void fly_dust(InkBuffer& buffer, double now);
+  void rest(InkBuffer& buffer, float x, float y, float s, double until);
+  void lift_resting(InkBuffer& buffer, double now);
+  void drop_hits(InkBuffer& buffer) noexcept; // lifts all dust and resting grains
+  // The top of the line at canvas x (px), or +inf where there is none.
+  double surface_at(double x) const noexcept;
   void stamp_line(InkBuffer& buffer, int sign) const noexcept;
   void rake(InkBuffer& buffer, double now, bool calm) noexcept;
   static void make_pebble(Pebble& p, int ball);
@@ -142,6 +200,18 @@ private:
   // The line sampled in canvas px: points, unit normals (pointing up, out of it), length.
   std::vector<double> px_, py_, nx_, ny_, len_;
   std::vector<Pebble> pebbles_;
+  // B5.4: the top of the line per canvas column (px; +inf where none), for the dust to land.
+  std::vector<float> surface_;
+  std::vector<Dust> dust_;  // kMaxDustFlying; n_dust_ in flight
+  int n_dust_ = 0;
+  // Resting grains, a ring of kMaxResting, oldest at rest_head_. Each lifts at its own
+  // time (its side set to -1); the ring's head moves past those lifted.
+  std::vector<float> rest_x_, rest_y_, rest_s_;
+  std::vector<double> rest_until_;
+  int rest_head_ = 0;
+  int rest_len_ = 0;   // slots in use, lifted ones included
+  int rest_live_ = 0;  // grains on the paper
+  double rest_next_ = std::numeric_limits<double>::infinity(); // the soonest lift
 };
 
 } // namespace bounce::plugin::ink

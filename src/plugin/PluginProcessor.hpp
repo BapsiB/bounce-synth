@@ -114,6 +114,9 @@ public:
   // programs the audio thread has retired. Call from the editor's timer.
   const DisplaySnapshot& pullDisplay();
   const DisplaySnapshot& display() const { return display_; }
+  // B5.4: the hits since the last call (up to `max`, oldest first), for the dust and the
+  // struck spots. Message thread.
+  int pullHits(HitMark* out, int max) { return rt_->read_hits(out, max); }
   // True when the display shows the program the latest command asked for.
   bool displayIsCurrent() const { return display_.serial == rt_->last_serial(); }
   // B2.7: the mapping in use now: the setup's, with the Pitch parameters (the zones the

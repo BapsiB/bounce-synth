@@ -87,6 +87,9 @@ private:
   // B5.2: the paper (behind every other child; clicks go through to the editor).
   InkCanvas ink_canvas_;
   std::array<ink::BallSpot, kMaxLiveBalls> spots_{};
+  // B5.4: the hits pulled from the processor this frame, and those drawn.
+  std::array<HitMark, kHitRing> hit_marks_{};
+  std::array<ink::Strike, kHitRing> strikes_{};
   // What the overlays were last drawn for: they are repainted when it changes.
   bool overlay_playing_ = false;
   PitchMap overlay_pitch_{};

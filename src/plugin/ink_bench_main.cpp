@@ -10,9 +10,13 @@
 //   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
 //   bounce-ink-bench --window <file.png>      (or --window-dark: on dark paper)
 //   bounce-ink-bench --only-drag              (the slow drag alone for 60 s, to profile it)
+//   bounce-ink-bench --hits-ab 1 [...]        (B5.4: each play scenario also run with its hits
+//                                              taken away before the editor sees them)
 // B5.3: the drags rake the line's sand bank; after each, frames run until it has settled
 // (`settle`), and the drag events themselves (mouseDrag, which hands the setup to the
 // processor) are timed apart from the frames.
+// B5.4: in the play scenarios every hit throws dust and darkens its spot; the hits per
+// second, the dust in flight and the resting grains are reported.
 // --window puts the editor in a real window for 3 s, with a thread calling processBlock as an
 // audio thread would, and nothing else driving it: the canvas must be built at the display's
 // density by its vertical-blank frames alone. Then the editor is drawn at that density into
@@ -28,6 +32,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -62,11 +67,13 @@ struct Options {
   double fps = 60.0;
   double scale = 1.0; // editor size, 1 = 1220 x 660
   bool drag_only = false; // --only-drag: the drag scenario alone, for 60 s (to profile it)
+  bool hits_ab = false;   // --hits-ab 1: the play scenarios again without hits (B5.4)
 };
 
 struct Series {
   std::vector<double> update, flush, paint, total;
   std::vector<double> stamps, patches, tiles, image, cpu, rake;
+  std::vector<double> strikes, dust, resting; // B5.4
   int idle = 0; // frames with nothing to do
 
   void add(const bounce::plugin::InkCanvas::FrameStats& st, double paint_ms, double image_ms,
@@ -75,6 +82,9 @@ struct Series {
     cpu.push_back(cpu_ms);
     patches.push_back(static_cast<double>(st.patches));
     rake.push_back(static_cast<double>(st.rake_moves));
+    strikes.push_back(static_cast<double>(st.strikes));
+    dust.push_back(static_cast<double>(st.dust));
+    resting.push_back(static_cast<double>(st.resting));
     if (!st.changed) {
       ++idle;
     }
@@ -123,6 +133,17 @@ void report(const char* name, const Series& s, const Options& o) {
               mean(s.paint), pct(s.paint, 1.0), mean(s.image), pct(s.image, 1.0), mean(s.stamps), pct(s.stamps, 1.0), mean(s.patches),
               pct(s.patches, 1.0), mean(s.rake), pct(s.rake, 1.0),
               mean(s.tiles), pct(s.tiles, 1.0), o.density, o.fps);
+  double hits = 0.0;
+  for (double x : s.strikes) {
+    hits += x;
+  }
+  if (hits > 0.0) { // B5.4
+    std::printf("ink_bench: %-10s   hits %.0f (%.1f/s; max %.0f in a frame) | dust in flight mean "
+                "%.0f max %.0f | resting grains mean %.0f max %.0f\n",
+                name, hits, hits * o.fps / static_cast<double>(s.strikes.size()),
+                pct(s.strikes, 1.0), mean(s.dust), pct(s.dust, 1.0), mean(s.resting),
+                pct(s.resting, 1.0));
+  }
 }
 
 // The editor painted into `target` (the editor at `k` device px per px), clipped to the
@@ -155,7 +176,7 @@ LiveSetup with_balls(LiveSetup s, int balls, bool bowl) {
 }
 
 // 100 balls playing for `o.seconds`.
-Series play(const Options& o, bool bowl) {
+Series play(const Options& o, bool bowl, bool hits = true) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
   BounceAudioProcessor proc;
@@ -187,6 +208,11 @@ Series play(const Options& o, bool bowl) {
       proc.processBlock(buffer, midi);
       midi.clear();
       samples_due -= kBlock;
+    }
+    if (!hits) {
+      static std::array<bounce::plugin::HitMark, bounce::plugin::kHitRing> drop;
+      while (proc.pullHits(drop.data(), static_cast<int>(drop.size())) > 0) {
+      }
     }
     const double c0 = thread_cpu_ms();
     const auto st = ed.inkFrame(static_cast<double>(f + 1) / o.fps);
@@ -372,6 +398,8 @@ int main(int argc, char** argv) {
       o.fps = v;
     } else if (std::strcmp(argv[i], "--scale") == 0) {
       o.scale = v;
+    } else if (std::strcmp(argv[i], "--hits-ab") == 0) {
+      o.hits_ab = v != 0.0;
     }
   }
   // An app's message thread runs at this priority (and so on the performance cores); a
@@ -386,8 +414,14 @@ int main(int argc, char** argv) {
   }
   const Series line = play(o, false);
   report("play", line, o);
+  if (o.hits_ab) {
+    report("play-0hit", play(o, false, false), o);
+  }
   const Series bowl = play(o, true);
   report("play-bowl", bowl, o);
+  if (o.hits_ab) {
+    report("bowl-0hit", play(o, true, false), o);
+  }
   // The B5.2 drag (up to 6 px a frame), then a fast one (up to 70 px a frame).
   const EditRun slow = edit(o, 120.0f, 0.05f);
   report("drag", slow.drag, o);

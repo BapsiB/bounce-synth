@@ -70,7 +70,7 @@ void InkCanvas::resized() { needs_rebuild_ = true; }
 InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
                                        const bounce::core::curve::CompiledPiecewiseBezier& line,
                                        const ink::BallSpot* balls, int count, double now,
-                                       bool calm) {
+                                       bool calm, const ink::Strike* strikes, int n_strikes) {
   FrameStats st;
   repaint_.clear();
   const double k = wantedDensity();
@@ -87,7 +87,10 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   ink::View view = world;
   view.width = getWidth();
   view.height = getHeight();
-  scene_.update(buffer_, view, line, balls, count, now, calm);
+  scene_.update(buffer_, view, line, balls, count, now, calm, strikes, n_strikes);
+  st.strikes = std::max(0, n_strikes);
+  st.dust = scene_.dust_flying();
+  st.resting = scene_.resting();
   st.raking = scene_.raking();
   st.rake_moves = scene_.last_rake_moves();
   st.stamps = buffer_.stamps();

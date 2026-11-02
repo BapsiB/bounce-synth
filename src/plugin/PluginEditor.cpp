@@ -529,8 +529,30 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
       spot = {init.x0, init.y0, false};
     }
   }
+  // B5.4: the hits since the last frame. Only those of the program shown, and recent
+  // (a closed editor leaves a backlog, or the hits of a run that has since restarted).
+  int n_strikes = 0;
+  for (;;) {
+    const int got = proc_.pullHits(hit_marks_.data(), static_cast<int>(hit_marks_.size()));
+    for (int i = 0; i < got; ++i) {
+      const HitMark& h = hit_marks_[static_cast<std::size_t>(i)];
+      if (!live || h.serial != shown.serial || !(std::abs(h.t - shown.play_time) <= 0.5) ||
+          n_strikes >= static_cast<int>(strikes_.size())) {
+        continue;
+      }
+      const auto seed = static_cast<std::uint32_t>(h.seq) * 2654435761u ^
+                        static_cast<std::uint32_t>(h.ball) * 40503u ^
+                        static_cast<std::uint32_t>(h.serial);
+      strikes_[static_cast<std::size_t>(n_strikes++)] = {h.x, h.y, h.nx, h.ny, h.speed,
+                                                          shown.gravity, seed};
+    }
+    if (got < static_cast<int>(hit_marks_.size())) {
+      break;
+    }
+  }
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
-  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now);
+  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, false,
+                                    strikes_.data(), n_strikes);
   if (st.changed) {
     // This thread's share of a frame: stamping, the tiles, and the last paint of the image.
     const double ms = st.update_ms + st.flush_ms + ink_canvas_.lastPaintMs();

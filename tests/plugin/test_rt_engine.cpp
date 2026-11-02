@@ -344,3 +344,67 @@ TEST_CASE("B1.1 the physics keeps subnormals even when the host flushes them") {
   CHECK(ea.size() > 100);
   CHECK(same_emits(ea, eb));
 }
+
+// B5.4: every hit reaches the editor once, where it struck (on the line, the normal turned
+// to the ball's side) and how hard; handing them over changes nothing of the MIDI.
+TEST_CASE("B5.4 RtEngine hands each hit to the editor: on the line, facing the ball") {
+  using bounce::plugin::HitMark;
+  using bounce::plugin::kHitRing;
+  const auto setup = bounce::plugin::test::make_bowl(60, 9.0);
+  RtEngine engine(setup);
+  RtEngine quiet(setup); // its hits are never read
+  const auto serial = engine.load(setup, true);
+  quiet.load(setup, true);
+  MidiEmitBuffer out;
+  DisplaySnapshot d;
+  std::vector<HitMark> hits;
+  std::vector<MidiEmit> ea, eb;
+  std::array<HitMark, 64> got{};
+  for (int i = 0; i < 2000; ++i) { // ≈ 21 s
+    engine.process(512, 48000.0, out);
+    ea.insert(ea.end(), out.begin(), out.end());
+    quiet.process(512, 48000.0, out);
+    eb.insert(eb.end(), out.begin(), out.end());
+    for (int n; (n = engine.read_hits(got.data(), static_cast<int>(got.size()))) > 0;) {
+      hits.insert(hits.end(), got.begin(), got.begin() + n);
+    }
+  }
+  REQUIRE(engine.read_display(d));
+  MESSAGE(hits.size() << " hits handed over; " << quiet.hits_dropped()
+                      << " dropped by the engine nobody read");
+  CHECK(hits.size() > kHitRing);
+  CHECK(static_cast<int>(hits.size()) == d.collision_count);
+  CHECK(engine.hits_dropped() == 0);
+  CHECK(quiet.hits_dropped() == static_cast<std::uint64_t>(d.collision_count) - kHitRing);
+  CHECK(same_emits(ea, eb)); // read or not, the same MIDI
+
+  const auto& segs = setup.curve.segments;
+  for (std::size_t i = 0; i < hits.size(); ++i) {
+    const HitMark& h = hits[i];
+    CHECK(h.serial == serial);
+    CHECK(h.seq == static_cast<int>(i));
+    CHECK(h.t <= d.play_time);
+    if (i > 0) {
+      CHECK(h.t >= hits[i - 1].t);
+    }
+    CHECK(h.speed > 0.0f);
+    CHECK(std::hypot(h.nx, h.ny) == doctest::Approx(1.0).epsilon(1e-5));
+    CHECK(h.ny > 0.0f); // a bowl is struck from above
+    // On the line: find the point of the segment at the hit's x (x runs one way along each).
+    bool on = false;
+    for (const auto& seg : segs) {
+      double lo = 0.0, hi = 1.0;
+      const double xa = bounce::core::curve::eval(seg, 0.0).x;
+      const double xb = bounce::core::curve::eval(seg, 1.0).x;
+      if (h.x < std::min(xa, xb) - 1e-9 || h.x > std::max(xa, xb) + 1e-9) {
+        continue;
+      }
+      for (int it = 0; it < 80; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        ((bounce::core::curve::eval(seg, mid).x < h.x) == (xa < xb) ? lo : hi) = mid;
+      }
+      on = on || std::abs(bounce::core::curve::eval(seg, lo).y - h.y) < 1e-5;
+    }
+    CHECK(on);
+  }
+}

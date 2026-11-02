@@ -315,6 +315,25 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   p.playback.clear_diag_events();
   p.playback.advance_to(hi_t);
   p.playback.diag_next_hits(p.next_hits); // B2.3: for Next hit and Air time lengths
+  {
+    // B5.4: every hit to the editor, where it struck and how hard (display only).
+    const auto evs = p.playback.diag_events();
+    const auto pts = p.playback.diag_hit_points();
+    for (std::size_t i = 0; i < evs.size(); ++i) {
+      const HitMark m{live_serial_,
+                      evs[i].t,
+                      static_cast<float>(pts[i].x),
+                      static_cast<float>(pts[i].y),
+                      static_cast<float>(pts[i].nx),
+                      static_cast<float>(pts[i].ny),
+                      static_cast<float>(evs[i].impact_speed),
+                      evs[i].ball_id,
+                      evs[i].seq};
+      if (!hits_.push(m)) {
+        hits_dropped_.fetch_add(1, std::memory_order_relaxed);
+      }
+    }
+  }
   // B2.2: the setup's pitch mapping; B2.7: with the parameters' Pitch fields when bound.
   // B2.3: the note shape of the parameters when bound (read at the block's start), else
   // the setup's.
@@ -398,6 +417,14 @@ void RtEngine::process(int n_samples, double sample_rate, MidiEmitBuffer& out,
   }
   advance(from, n_samples, sample_rate, out);
   write_display();
+}
+
+int RtEngine::read_hits(HitMark* out, int max) {
+  int n = 0;
+  while (n < max && hits_.pop(out[n])) {
+    ++n;
+  }
+  return n;
 }
 
 void RtEngine::write_display() noexcept {

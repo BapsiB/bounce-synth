@@ -57,6 +57,16 @@ struct LiveSetup {
   TempoSettings tempo{};
 };
 
+// B5.4: where a hit struck, for the editor's dust and struck spots: the contact point
+// (x is the event's s) and the line's unit normal there, turned towards the side the
+// ball leaves on.
+struct LiveHitPoint {
+  double x = 0.0;
+  double y = 0.0;
+  double nx = 0.0;
+  double ny = 1.0;
+};
+
 struct LiveBallPose {
   bounce::core::curve::Vec2 pos{};
   bool settled = false;
@@ -159,6 +169,10 @@ public:
   std::span<const bounce::core::events::CollisionEvent> diag_events() const {
     return {diag_events_.data(), static_cast<std::size_t>(diag_count_)};
   }
+  // B5.4: for each event of diag_events(), where it struck (LiveHitPoint).
+  std::span<const LiveHitPoint> diag_hit_points() const {
+    return {diag_points_.data(), static_cast<std::size_t>(diag_count_)};
+  }
   // Events not recorded since the last clear because the buffer was full.
   int diag_dropped() const { return diag_dropped_; }
   // B2.3: for each event of diag_events(), the time of the same ball's next hit: a later
@@ -231,6 +245,7 @@ private:
   bool ready_ = false;
   bounce::core::events::CollisionEvent last_event_{};
   std::array<bounce::core::events::CollisionEvent, kMaxStepsPerAdvance> diag_events_{};
+  std::array<LiveHitPoint, kMaxStepsPerAdvance> diag_points_{};
   int diag_count_ = 0;
   int diag_dropped_ = 0;
   long presolve_hits_ = 0;

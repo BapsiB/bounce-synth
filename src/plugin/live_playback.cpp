@@ -1436,6 +1436,11 @@ int LivePlayback::advance_to(double t_abs) {
 
     last_event_ = event;
     if (diag_count_ < kMaxStepsPerAdvance) {
+      // B5.4: the normal turned towards the side the ball leaves on (display only).
+      const double out = n.nx * reflected.vx + n.ny * reflected.vy;
+      const double side = out < 0.0 ? -1.0 : 1.0;
+      diag_points_[static_cast<std::size_t>(diag_count_)] = {chosen_step.x, chosen_step.y,
+                                                             n.nx * side, n.ny * side};
       diag_events_[static_cast<std::size_t>(diag_count_++)] = event;
     } else {
       ++diag_dropped_;

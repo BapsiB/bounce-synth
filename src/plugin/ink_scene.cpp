@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace bounce::plugin::ink {
 
@@ -102,10 +103,21 @@ Scene::Scene() {
   is_moving_.assign(n, 0);
   moving_.assign(n, 0);
   moved_.assign(n, 0);
+  // B5.4: room for the dust and the resting grains, made once.
+  dust_.assign(static_cast<std::size_t>(kMaxDustFlying), Dust{});
+  rest_x_.assign(static_cast<std::size_t>(kMaxResting), 0.0f);
+  rest_y_.assign(static_cast<std::size_t>(kMaxResting), 0.0f);
+  rest_s_.assign(static_cast<std::size_t>(kMaxResting), 0.0f);
+  rest_until_.assign(static_cast<std::size_t>(kMaxResting), 0.0);
 }
 
 void Scene::forget() noexcept {
   line_drawn_ = false;
+  n_dust_ = 0; // the buffer was cleared: nothing to lift
+  rest_head_ = 0;
+  rest_len_ = 0;
+  rest_live_ = 0;
+  rest_next_ = std::numeric_limits<double>::infinity();
   for (auto& p : pebbles_) {
     p.drawn = false;
   }
@@ -144,6 +156,23 @@ void Scene::place_line(const View& view, const curve::CompiledPiecewiseBezier& l
       py_.push_back(y);
       nx_.push_back(l > 0.0 ? ty / l : 0.0);
       ny_.push_back(l > 0.0 ? -tx / l : -1.0);
+    }
+  }
+  // B5.4: the top of the line per column, where dust lands.
+  const int columns = std::max(0, static_cast<int>(std::ceil(view.width))) + 1;
+  surface_.assign(static_cast<std::size_t>(columns), std::numeric_limits<float>::infinity());
+  for (std::size_t i = 0; i + 1 < px_.size(); ++i) {
+    const double x0 = px_[i], y0 = py_[i], x1 = px_[i + 1], y1 = py_[i + 1];
+    if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) {
+      continue;
+    }
+    const double lo = std::max(0.0, std::ceil(std::min(x0, x1)));
+    const double hi = std::min(static_cast<double>(columns - 1), std::floor(std::max(x0, x1)));
+    for (double c = lo; c <= hi; c += 1.0) {
+      const double v = x1 != x0 ? (c - x0) / (x1 - x0) : 0.0;
+      const double y = x1 != x0 ? y0 + (y1 - y0) * v : std::min(y0, y1);
+      float& top = surface_[static_cast<std::size_t>(c)];
+      top = std::min(top, static_cast<float>(y));
     }
   }
   const std::size_t n = line_spec_.size();
@@ -241,6 +270,213 @@ void Scene::rake(InkBuffer& buffer, double now, bool calm) noexcept {
   last_moves_ = moves;
 }
 
+double Scene::strength(double speed, double gravity) noexcept {
+  const double g = std::isfinite(gravity) && gravity > 0.0 ? gravity : 11.0;
+  if (!(speed > 0.0)) {
+    return 0.0; // NaN too
+  }
+  return std::min(1.0, speed / std::sqrt(2.0 * g * kStrikeRefDrop));
+}
+
+double Scene::surface_at(double x) const noexcept {
+  const double c = std::round(x);
+  if (!(c >= 0.0) || c >= static_cast<double>(surface_.size())) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return surface_[static_cast<std::size_t>(c)];
+}
+
+void Scene::rest(InkBuffer& buffer, float x, float y, float s, double until) {
+  const auto cap = static_cast<int>(rest_x_.size());
+  if (rest_len_ == cap) {
+    // Full: the oldest lifts early.
+    const auto h = static_cast<std::size_t>(rest_head_);
+    if (rest_s_[h] >= 0.0f) {
+      buffer.stamp(rest_x_[h], rest_y_[h], rest_s_[h], -1);
+      --rest_live_;
+    }
+    rest_head_ = (rest_head_ + 1) % cap;
+    --rest_len_;
+  }
+  const auto i = static_cast<std::size_t>((rest_head_ + rest_len_) % cap);
+  rest_x_[i] = x;
+  rest_y_[i] = y;
+  rest_s_[i] = s;
+  rest_until_[i] = until;
+  ++rest_len_;
+  ++rest_live_;
+  rest_next_ = std::min(rest_next_, until);
+  buffer.stamp(x, y, s, 1);
+}
+
+// Each resting grain lifts when its own time is up, so a spot fades grain by grain (5 to
+// 9 s); the grains are looked at only on a frame where one is due.
+void Scene::lift_resting(InkBuffer& buffer, double now) {
+  if (!(now >= rest_next_)) {
+    return;
+  }
+  const auto cap = static_cast<int>(rest_x_.size());
+  double next = std::numeric_limits<double>::infinity();
+  for (int k = 0; k < rest_len_; ++k) {
+    const auto i = static_cast<std::size_t>((rest_head_ + k) % cap);
+    if (rest_s_[i] < 0.0f) {
+      continue; // lifted already
+    }
+    if (rest_until_[i] <= now) {
+      buffer.stamp(rest_x_[i], rest_y_[i], rest_s_[i], -1);
+      rest_s_[i] = -1.0f;
+      --rest_live_;
+    } else {
+      next = std::min(next, rest_until_[i]);
+    }
+  }
+  rest_next_ = next;
+  while (rest_len_ > 0 && rest_s_[static_cast<std::size_t>(rest_head_)] < 0.0f) {
+    rest_head_ = (rest_head_ + 1) % cap;
+    --rest_len_;
+  }
+}
+
+void Scene::drop_hits(InkBuffer& buffer) noexcept {
+  for (int i = 0; i < n_dust_; ++i) {
+    const Dust& d = dust_[static_cast<std::size_t>(i)];
+    buffer.stamp(d.x, d.y, d.s, -1); // refused for NaN, as its stamp was
+  }
+  n_dust_ = 0;
+  const auto cap = static_cast<int>(rest_x_.size());
+  for (int k = 0; k < rest_len_; ++k) {
+    const auto i = static_cast<std::size_t>((rest_head_ + k) % cap);
+    if (rest_s_[i] >= 0.0f) {
+      buffer.stamp(rest_x_[i], rest_y_[i], rest_s_[i], -1);
+    }
+  }
+  rest_head_ = 0;
+  rest_len_ = 0;
+  rest_live_ = 0;
+  rest_next_ = std::numeric_limits<double>::infinity();
+}
+
+// Study 1's hit (tools/style-studies/study.js, Scene.hit), in canvas px: the spot packed
+// under the surface, then the puff of dust thrown along the normal, as hard as the hit, each
+// grain's landing worked out once on the line as it is now.
+void Scene::strike(InkBuffer& buffer, const View& view, const Strike& h, double now, bool calm) {
+  if (!std::isfinite(h.x) || !std::isfinite(h.y) || !std::isfinite(h.nx) ||
+      !std::isfinite(h.ny) || !std::isfinite(now) || view.width <= 0.0 || view.height <= 0.0) {
+    return;
+  }
+  const double kx = view.width / (view.x_max - view.x_min);
+  const double ky = view.height / (view.y_max - view.y_min);
+  const double X = view.sx(h.x);
+  const double Y = view.sy(h.y);
+  if (!(std::abs(X) < 1.0e6) || !(std::abs(Y) < 1.0e6)) {
+    return;
+  }
+  // The normal on the paper (y down): normals map by the inverse scale.
+  double nx = h.nx / kx;
+  double ny = -h.ny / ky;
+  const double nl = std::hypot(nx, ny);
+  if (nl > 0.0) {
+    nx /= nl;
+    ny /= nl;
+  } else {
+    nx = 0.0;
+    ny = -1.0;
+  }
+  const double tx = -ny;
+  const double ty = nx;
+  const double sp = strength(h.speed, h.gravity);
+  const double g = std::isfinite(h.gravity) && h.gravity > 0.0 ? h.gravity : 11.0;
+  Rng r(h.seed);
+  auto gauss = [&r] { return (r.next() + r.next() + r.next() - 1.5) * 2.0; };
+
+  // The struck spot darkens: grains packed across the surface, a low heap on the line's
+  // edge (study 1 packed them only under it, where the bank is already full ink and they
+  // did not show), as wide and as high as the hit was hard; it relaxes grain by grain in
+  // 5 to 9 s.
+  const int m = static_cast<int>(std::lround(kSpotPerHit * (0.35 + 0.65 * sp)));
+  const double w = 3.0 + 5.0 * sp;            // px along the line (the heap's half width ≈ 1.8 w)
+  const double high = kSpotHeight * (0.3 + 0.7 * sp); // px above the surface at its middle
+  for (int i = 0; i < m; ++i) {
+    const double a = gauss() * w * 0.6;
+    const double top = high * std::max(0.0, 1.0 - std::abs(a) / (1.8 * w));
+    const double d = 1.5 - r.next() * (1.5 + top); // from 1.5 px under to `top` above
+    const double gs = 0.8 + r.next() * 0.6;
+    rest(buffer, static_cast<float>(X + tx * a - nx * d), static_cast<float>(Y + ty * a - ny * d),
+         static_cast<float>(gs), now + 5.0 + r.next() * 4.0);
+  }
+
+  // A puff of dust thrown along the normal, as hard as the hit.
+  const int n = static_cast<int>(
+      std::lround(kDustPerHit * (0.15 + 0.85 * sp) * (0.7 + 0.6 * r.next())));
+  const double speed = std::isfinite(h.speed) ? std::max(0.0, h.speed) : 0.0;
+  const double gpx = g * ky;
+  const double up = std::atan2(ny, nx);
+  for (int i = 0; i < n; ++i) {
+    const double ang = up + gauss() * 0.6;
+    const double u = speed * ky * (0.06 + 0.3 * std::pow(r.next(), 1.6));
+    Dust d{};
+    d.x0 = static_cast<float>(X + nx * 1.5);
+    d.y0 = static_cast<float>(Y + ny * 1.5);
+    d.vx = static_cast<float>(std::cos(ang) * u);
+    d.vy = static_cast<float>(std::sin(ang) * u);
+    d.g = static_cast<float>(gpx);
+    d.s = static_cast<float>(0.5 + r.next() * 0.6);
+    d.t0 = now;
+    d.tl = 3.0; // still in the air after 3 s: it goes
+    d.lx = std::nanf("");
+    d.ly = std::nanf("");
+    d.stay = static_cast<float>(3.0 + r.next() * 4.0);
+    d.x = std::nanf("");
+    d.y = std::nanf("");
+    for (double t = 1.0 / 240.0; t < 3.0; t += 1.0 / 240.0) {
+      const double x = d.x0 + d.vx * t;
+      const double y = d.y0 + d.vy * t + 0.5 * gpx * t * t;
+      if (y > view.height + 4.0 || x < -4.0 || x > view.width + 4.0) {
+        d.tl = t; // off the paper
+        break;
+      }
+      const double f = surface_at(x);
+      if (t > 0.02 && y >= f) {
+        d.tl = t;
+        d.lx = static_cast<float>(x);
+        d.ly = static_cast<float>(f + r.next() * 2.2);
+        break;
+      }
+    }
+    if (calm) {
+      if (std::isfinite(d.lx)) {
+        rest(buffer, d.lx, d.ly, d.s, now + d.stay); // no flight: it lies where it would land
+      }
+      continue;
+    }
+    if (n_dust_ < static_cast<int>(dust_.size())) {
+      dust_[static_cast<std::size_t>(n_dust_++)] = d;
+    }
+  }
+}
+
+// The dust in flight: each grain lifted and stamped further along its arc; one that has
+// landed rests there, one that left the paper goes.
+void Scene::fly_dust(InkBuffer& buffer, double now) {
+  int k = 0;
+  for (int i = 0; i < n_dust_; ++i) {
+    Dust d = dust_[static_cast<std::size_t>(i)];
+    buffer.stamp(d.x, d.y, d.s, -1); // refused for NaN (not yet stamped)
+    const double t = std::max(0.0, now - d.t0);
+    if (t >= d.tl) {
+      if (std::isfinite(d.lx)) {
+        rest(buffer, d.lx, d.ly, d.s, now + d.stay);
+      }
+      continue;
+    }
+    d.x = static_cast<float>(d.x0 + d.vx * t);
+    d.y = static_cast<float>(d.y0 + d.vy * t + 0.5 * d.g * t * t);
+    buffer.stamp(d.x, d.y, d.s, 1);
+    dust_[static_cast<std::size_t>(k++)] = d;
+  }
+  n_dust_ = k;
+}
+
 // Each ball is a stroked circle in ink (D33 amended: "balls should be stroked
 // circles, not those dots"): fine grains laid round the circle, a little scattered across it
 // so the stroke reads as drawn with a pen, about 1.4 px wide. Seeded by the ball's index.
@@ -262,9 +498,13 @@ void Scene::make_pebble(Pebble& p, int ball) {
 }
 
 void Scene::update(InkBuffer& buffer, const View& view, const curve::CompiledPiecewiseBezier& line,
-                   const BallSpot* balls, int count, double now, bool calm) {
+                   const BallSpot* balls, int count, double now, bool calm,
+                   const Strike* strikes, int n_strikes) {
   last_moves_ = 0;
   const bool new_view = !line_drawn_ || !(view == line_view_);
+  if (new_view) {
+    drop_hits(buffer); // in the old view's pixels (nothing after forget())
+  }
   if (new_view || !same_curve(line, line_curve_)) {
     line_curve_ = line;
     line_view_ = view;
@@ -296,6 +536,15 @@ void Scene::update(InkBuffer& buffer, const View& view, const curve::CompiledPie
     rake(buffer, now, calm);
   }
   last_now_ = now;
+
+  // B5.4: what the hits leave: new spots and dust, the dust's flight, the spots relaxing.
+  for (int i = 0; strikes != nullptr && i < n_strikes; ++i) {
+    strike(buffer, view, strikes[i], now, calm);
+  }
+  if (n_dust_ > 0) {
+    fly_dust(buffer, now);
+  }
+  lift_resting(buffer, now);
 
   count = std::max(0, count);
   if (static_cast<int>(pebbles_.size()) < count) {

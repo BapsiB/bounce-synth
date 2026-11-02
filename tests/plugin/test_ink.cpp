@@ -6,6 +6,7 @@
 // B5.3: the line is a sand bank, raked (eased) to a new shape: a frame never moves more than
 // kRakeMovesPerFrame of its grains, however fast the line changes, and once the grains have
 // arrived the paper equals one drawn afresh.
+// B5.4: hits leave spots and dust, as hard as they were, and relax back to the fresh drawing.
 #include "ink_buffer.hpp"
 #include "ink_scene.hpp"
 #include "live_playback.hpp"
@@ -511,5 +512,256 @@ TEST_CASE("B5.3 ink bank: reduced motion jumps; odd clocks and a line with no pl
   CHECK(all_zero(fx.b));
   fx.setup.curve = good;
   CHECK(settle(fx.scene, fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t) > 0);
+  CHECK(fx.b.counts() == fx.fresh());
+}
+
+// B5.4: what a hit leaves on the paper. A hit packs grains into its spot just under the
+// surface and throws a puff of dust along the normal, more and higher the harder it is; the
+// dust lands on the bank; every grain lifts again within seconds, leaving the paper exactly
+// as a fresh drawing; however many hits come, the dust and resting grains stay capped.
+namespace {
+
+using bounce::plugin::ink::kMaxDustFlying;
+using bounce::plugin::ink::kMaxResting;
+using bounce::plugin::ink::Strike;
+
+// A hit at the default line's lowest point (x = 0, y = 0.5), straight down.
+Strike bottom_hit(double speed, std::uint32_t seed = 1) {
+  return {0.0, 0.5, 0.0, 1.0, speed, 11.0, seed};
+}
+
+struct HitFixture : BankFixture {
+  // One frame 1/60 s later with `n` strikes; returns the grains stamped or lifted.
+  long strike(const Strike* s, int n, bool calm = false) {
+    b.reset_stamps();
+    scene.update(b, v, setup.curve, balls.data(), 100, t += 1.0 / 60.0, calm, s, n);
+    return b.stamps();
+  }
+  // Frames until no dust flies and nothing rests (at most `seconds`); false if not.
+  bool relax(double seconds = 12.0) {
+    for (int f = 0; f < static_cast<int>(seconds * 60.0); ++f) {
+      frame();
+      if (scene.dust_flying() == 0 && scene.resting() == 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+  // Ink beyond the fresh drawing, per device pixel (negative: less).
+  std::vector<int> extra() const {
+    const auto f = fresh();
+    std::vector<int> d(f.size());
+    for (std::size_t i = 0; i < f.size(); ++i) {
+      d[i] = static_cast<int>(b.counts()[i]) - static_cast<int>(f[i]);
+    }
+    return d;
+  }
+};
+
+struct Spread {
+  long ink = 0;      // extra ink in all
+  long spot = 0;     // extra ink within 14 px of the hit point
+  double width = 0;  // canvas px between the leftmost and rightmost extra ink
+  double height = 0; // canvas px from the hit point up to the highest extra ink
+};
+
+Spread spread(const HitFixture& fx) {
+  const auto d = fx.extra();
+  const double k = fx.b.density();
+  const double hx = fx.v.sx(0.0) * k;
+  const double hy = fx.v.sy(0.5) * k;
+  Spread s;
+  int x0 = fx.b.device_width(), x1 = -1, ytop = fx.b.device_height();
+  for (int py = 0; py < fx.b.device_height(); ++py) {
+    for (int px = 0; px < fx.b.device_width(); ++px) {
+      const int e = d[static_cast<std::size_t>(py) * static_cast<std::size_t>(fx.b.device_width()) +
+                      static_cast<std::size_t>(px)];
+      if (e <= 0) {
+        continue;
+      }
+      s.ink += e;
+      if (std::hypot(px - hx, py - hy) < 14.0 * k) {
+        s.spot += e;
+      }
+      x0 = std::min(x0, px);
+      x1 = std::max(x1, px);
+      ytop = std::min(ytop, py);
+    }
+  }
+  s.width = x1 >= x0 ? (x1 - x0) / k : 0.0;
+  s.height = std::max(0.0, (hy - ytop) / k);
+  return s;
+}
+
+} // namespace
+
+TEST_CASE("B5.4 ink hits: a spot darkens where the ball struck, dust flies as hard as the hit") {
+  // A soft hit (a fall of about 0.2 units) and a hard one (a fall of 6.5).
+  HitFixture soft, hard;
+  const Strike s = bottom_hit(2.0, 5);
+  const Strike h = bottom_hit(12.0, 5);
+  CHECK(Scene::strength(2.0, 11.0) < 0.2);
+  CHECK(Scene::strength(12.0, 11.0) == 1.0);
+  // The same fall at another gravity is as hard (the speed scales with its root).
+  CHECK(Scene::strength(2.0 * std::sqrt(3.0), 33.0) == doctest::Approx(Scene::strength(2.0, 11.0)));
+  soft.strike(&s, 1);
+  hard.strike(&h, 1);
+  MESSAGE("soft hit: " << soft.scene.dust_flying() << " dust, " << soft.scene.resting()
+                       << " in the spot; hard hit: " << hard.scene.dust_flying() << " dust, "
+                       << hard.scene.resting() << " in the spot");
+  CHECK(soft.scene.resting() > 0);
+  CHECK(hard.scene.resting() > soft.scene.resting());
+  CHECK(hard.scene.dust_flying() > 2 * soft.scene.dust_flying());
+  CHECK(hard.scene.dust_flying() <= 2 * bounce::plugin::ink::kDustPerHit);
+
+  // Where: right after the hit, the extra ink is at the hit point (the spot, and the dust
+  // just thrown off it).
+  const Spread s0 = spread(soft);
+  const Spread h0 = spread(hard);
+  CHECK(s0.spot > 0);
+  CHECK(h0.spot > s0.spot);
+  CHECK(h0.spot >= h0.ink * 9 / 10);
+
+  // How hard: in flight, the hard hit's dust rises higher; once it has landed it lies wider.
+  double s_high = 0.0, h_high = 0.0;
+  for (int f = 0; f < 30; ++f) {
+    soft.frame();
+    hard.frame();
+    s_high = std::max(s_high, spread(soft).height);
+    h_high = std::max(h_high, spread(hard).height);
+  }
+  for (int f = 0; f < 120 && (soft.scene.dust_flying() > 0 || hard.scene.dust_flying() > 0); ++f) {
+    soft.frame();
+    hard.frame();
+  }
+  CHECK(soft.scene.dust_flying() == 0);
+  CHECK(hard.scene.dust_flying() == 0);
+  const Spread s1 = spread(soft);
+  const Spread h1 = spread(hard);
+  MESSAGE("dust rose " << s_high << " px (soft) and " << h_high << " px (hard); landed over "
+                       << s1.width << " px (soft) and " << h1.width << " px (hard)");
+  CHECK(h_high > 2.0 * s_high);
+  CHECK(h1.width > s1.width);
+  CHECK(h1.ink > s1.ink);
+  // Where, once the dust has settled: the spot stands as a heap on the line's edge (the
+  // bank under the surface is already full ink; on it, packed grains would not show).
+  auto heap = [](const HitFixture& fx) {
+    const auto d = fx.extra();
+    const double k = fx.b.density();
+    const double hx = fx.v.sx(0.0) * k;
+    const double hy = fx.v.sy(0.5) * k;
+    long ink = 0;
+    for (int py = 0; py < static_cast<int>(hy - 1.5 * k); ++py) {
+      for (int px = static_cast<int>(hx - 16 * k); px <= static_cast<int>(hx + 16 * k); ++px) {
+        ink += std::max(0, d[static_cast<std::size_t>(py) *
+                                 static_cast<std::size_t>(fx.b.device_width()) +
+                             static_cast<std::size_t>(px)]);
+      }
+    }
+    return ink;
+  };
+  MESSAGE("heap above the line's edge: " << heap(soft) << " (soft), " << heap(hard) << " (hard)");
+  CHECK(heap(soft) > 0);
+  CHECK(heap(hard) > 2 * heap(soft));
+
+  // Relaxing: within 9 s of the last landing every grain has lifted, and the paper is
+  // exactly as drawn afresh.
+  CHECK(soft.relax());
+  CHECK(hard.relax());
+  CHECK(soft.b.counts() == soft.fresh());
+  CHECK(hard.b.counts() == hard.fresh());
+}
+
+TEST_CASE("B5.4 ink hits: the spot relaxes gradually, the dust over a few seconds") {
+  HitFixture fx;
+  const Strike h = bottom_hit(12.0, 9);
+  fx.strike(&h, 1);
+  const long at_hit = spread(fx).spot;
+  std::vector<long> spot; // once a second
+  for (int sec = 1; sec <= 10; ++sec) {
+    for (int f = 0; f < 60; ++f) {
+      fx.frame();
+    }
+    spot.push_back(spread(fx).spot);
+  }
+  MESSAGE("ink at the spot: " << at_hit << " at the hit, then each second: " << spot[0] << " "
+                              << spot[1] << " " << spot[2] << " " << spot[3] << " " << spot[4]
+                              << " " << spot[5] << " " << spot[6] << " " << spot[7] << " "
+                              << spot[8] << " " << spot[9]);
+  CHECK(spot[3] > spot[0] / 2);  // still dark after 4 s (only landed dust has gone)
+  CHECK(spot[5] < spot[3]);       // fading, grain by grain, from 5 s
+  CHECK(spot[6] < spot[5]);
+  CHECK(spot[7] < spot[6]);
+  CHECK(spot[7] > 0);
+  CHECK(spot[9] == 0);            // gone after 9 s
+  CHECK(fx.b.counts() == fx.fresh());
+}
+
+TEST_CASE("B5.4 ink hits: the same hits leave the same marks; reduced motion throws no dust") {
+  HitFixture a, b;
+  std::vector<Strike> hits;
+  for (int i = 0; i < 20; ++i) {
+    const double x = -4.0 + 0.4 * i;
+    hits.push_back({x, 0.5 + 5.5 * x * x / 36.0, 0.0, 1.0, 3.0 + 0.4 * i, 11.0,
+                    static_cast<std::uint32_t>(i)});
+  }
+  a.strike(hits.data(), 20);
+  b.strike(hits.data(), 20);
+  for (int f = 0; f < 40; ++f) {
+    a.frame();
+    b.frame();
+  }
+  CHECK(a.b.counts() == b.b.counts());
+
+  HitFixture calm;
+  calm.strike(hits.data(), 20, true);
+  CHECK(calm.scene.dust_flying() == 0);
+  CHECK(calm.scene.resting() > a.scene.resting() / 2); // spots, and the dust where it would land
+  CHECK(calm.relax());
+  CHECK(calm.b.counts() == calm.fresh());
+}
+
+TEST_CASE("B5.4 ink hits: a storm of hits stays capped; odd hits and a new paper do no harm") {
+  HitFixture fx;
+  std::vector<Strike> storm;
+  for (int i = 0; i < 3000; ++i) {
+    const double x = -5.5 + 11.0 * (i % 97) / 96.0;
+    storm.push_back({x, 0.5 + 5.5 * x * x / 36.0, 0.0, 1.0, 40.0, 11.0,
+                     static_cast<std::uint32_t>(i)});
+  }
+  long worst = 0;
+  for (int f = 0; f < 10; ++f) {
+    worst = std::max(worst, fx.strike(storm.data(), static_cast<int>(storm.size())));
+    CHECK(fx.scene.dust_flying() <= kMaxDustFlying);
+    CHECK(fx.scene.resting() <= kMaxResting);
+  }
+  MESSAGE("3000 hits a frame: " << fx.scene.dust_flying() << " dust flying, "
+                                << fx.scene.resting() << " resting, worst frame " << worst
+                                << " stamps");
+  CHECK(fx.scene.dust_flying() > kMaxDustFlying * 9 / 10); // the cap, less what landed
+  CHECK(fx.scene.resting() == kMaxResting);
+
+  // Not a number, off the paper, a zero normal, no speed, a gravity of zero or below.
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const std::vector<Strike> odd = {
+      {nan, 0.5, 0.0, 1.0, 12.0, 11.0, 1}, {0.0, inf, 0.0, 1.0, 12.0, 11.0, 2},
+      {0.0, 0.5, nan, 1.0, 12.0, 11.0, 3}, {1.0e9, 0.5, 0.0, 1.0, 12.0, 11.0, 4},
+      {0.0, 0.5, 0.0, 0.0, 12.0, 11.0, 5}, {0.0, 0.5, 0.0, 1.0, nan, 11.0, 6},
+      {0.0, 0.5, 0.0, 1.0, -3.0, 11.0, 7}, {0.0, 0.5, 0.0, 1.0, 12.0, 0.0, 8},
+      {0.0, 0.5, 0.0, 1.0, 12.0, -5.0, 9}, {0.0, 0.5, 0.0, -1.0, 1.0e6, nan, 10},
+  };
+  fx.strike(odd.data(), static_cast<int>(odd.size()));
+  CHECK(fx.relax());
+  CHECK(fx.b.counts() == fx.fresh());
+
+  // Dust in flight when the paper changes size: all of it goes with the old paper.
+  const Strike h = bottom_hit(12.0);
+  fx.strike(&h, 1);
+  REQUIRE(fx.scene.dust_flying() > 0);
+  fx.v.width = 900.0;
+  fx.frame();
+  CHECK(fx.scene.dust_flying() == 0);
+  CHECK(fx.scene.resting() == 0);
   CHECK(fx.b.counts() == fx.fresh());
 }
