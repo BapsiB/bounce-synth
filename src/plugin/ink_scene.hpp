@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-// B5.2: what the canvas draws in grains of ink, for now: the line and one pebble per ball.
-// Each frame lifts and stamps again only what moved; a frame where nothing moved touches no
-// pixel. JUCE-free (the editor's InkCanvas owns one, with its InkBuffer).
+// B5.2: what the canvas draws in grains of ink: the line and one pebble per ball. Each frame
+// lifts and stamps again only what moved; a frame where nothing moved touches no pixel.
+// JUCE-free (the editor's InkCanvas owns one, with its InkBuffer).
 //
-// Placeholders the next tasks replace: the line is a plain stippled stroke (B5.3 makes it a
-// sand bank that is raked when edited), the pebbles do not spin (B5.4 adds the spin, the
-// dust on impact and the struck spots).
+// B5.3: the line is a sand bank (study 1, D33): about 24 000 grains along the curve, set by
+// their share of its length, with an exponential fall-off beneath it and patchy holes. When
+// the line is edited the grains are not redrawn: each eases to its new place (study 1's
+// SETTLE: 1 - exp(-dt / tau), tau 35 to 150 ms by grain), so reshaping the line reads as
+// raking it. A frame moves at most kRakeMovesPerFrame grains, the ones that waited longest
+// first, and a grain whose step would be under kRakeMinStep device px waits for a longer
+// one: however fast a handle is dragged, a frame's stamping stays bounded. A change of view
+// (size, density) or a first draw puts every grain in place at once.
 //
-// The line's grains are stamped one by one (B5.3 moves them one by one). A pebble is stamped
-// once into a patch (ink_buffer.hpp) and moved as a whole, in whole device pixels: 100
-// pebbles cost about 1 600 additions each per move instead of 260 grain stamps.
+// Each ball is a stroked circle drawn in grains (D33 amended; it was study 1's
+// stippled pebble), still called a pebble here. B5.4 adds the dust on impact and the struck
+// spots. A pebble is stamped once into a patch (ink_buffer.hpp) and moved as a whole, in
+// whole device pixels: 100 balls cost about 1 600 additions each per move instead of 370
+// grain stamps.
 
 #include "ink_buffer.hpp"
 
@@ -62,8 +69,16 @@ private:
 double noise(double x, double y) noexcept;
 double patchy(double x, double y) noexcept;
 
-inline constexpr double kPebbleRadius = 8.5;  // canvas px, as study 1
-inline constexpr double kSettledShare = 0.45; // ink of a settled ball's pebble
+inline constexpr double kPebbleRadius = 8.5;  // canvas px, a ball's outer edge
+inline constexpr double kSettledShare = 0.45; // ink of a settled ball's circle
+
+// B5.3: raking. At most this many grains of the bank are lifted and stamped again in one
+// frame (two stamps each); the rest wait their turn, oldest first.
+inline constexpr int kRakeMovesPerFrame = 5000;
+// A raked grain moves only once its step reaches this many device px (or it arrives).
+inline constexpr double kRakeMinStep = 0.3;
+// Within this many device px of its place a raked grain is put on it, and stops.
+inline constexpr double kRakeArrive = 0.45;
 
 class Scene {
 public:
@@ -72,21 +87,29 @@ public:
   // The buffer was replaced or cleared: nothing of the scene is on it any more.
   void forget() noexcept;
 
-  // Brings the buffer up to date: the line (stamped again only when it or the view
-  // changed) and `count` pebbles; pebbles past `count` are lifted. Allocates only the
-  // first time a ball index is used (its pebble's grains) or when the line is resampled.
+  // Brings the buffer up to date at time `now` (seconds, any monotonic clock): the bank
+  // (raked towards the line's shape when the line changed; put in place at once on a
+  // first draw or a new view) and `count` pebbles; pebbles past `count` are lifted.
+  // `calm` (reduced motion): raked grains jump to their places instead of sliding.
+  // Allocates only the first time a ball index is used (its pebble's grains); resampling
+  // the line may allocate once for a line with more segments than any before.
   void update(InkBuffer& buffer, const View& view,
               const bounce::core::curve::CompiledPiecewiseBezier& line, const BallSpot* balls,
-              int count);
+              int count, double now, bool calm = false);
 
   int line_grains() const noexcept { return static_cast<int>(line_spec_.size()); }
   int pebble_grains(int ball) const;
+  // Grains of the bank not yet in their places (raking goes on while this is not zero).
+  int raking() const noexcept { return n_moving_; }
+  // Grains of the bank lifted and stamped again by the last update().
+  int last_rake_moves() const noexcept { return last_moves_; }
 
 private:
   struct LineGrain {
-    float u; // share of the line's length, left to right
-    float d; // offset across it, canvas px (positive: below)
-    float s; // side, canvas px
+    float u;   // share of the line's length, left to right
+    float d;   // offset across it, canvas px (positive: below)
+    float s;   // side, canvas px
+    float tau; // how slowly it follows the line when raked, seconds
   };
   struct Pebble {
     std::vector<float> ox, oy, s; // grains about the centre, canvas px
@@ -101,10 +124,18 @@ private:
 
   void place_line(const View& view, const bounce::core::curve::CompiledPiecewiseBezier& line);
   void stamp_line(InkBuffer& buffer, int sign) const noexcept;
+  void rake(InkBuffer& buffer, double now, bool calm) noexcept;
   static void make_pebble(Pebble& p, int ball);
 
-  std::vector<LineGrain> line_spec_;
-  std::vector<double> line_x_, line_y_; // where the line's grains are stamped
+  std::vector<LineGrain> line_spec_; // sorted by u
+  std::vector<float> line_x_, line_y_;   // where the bank's grains are stamped
+  std::vector<float> line_tx_, line_ty_; // where they belong on the line as it is
+  std::vector<double> line_t_;           // when each raked grain last moved, seconds
+  std::vector<std::uint8_t> is_moving_;
+  std::vector<int> moving_, moved_;      // grains being raked, oldest first; scratch
+  int n_moving_ = 0;
+  int last_moves_ = 0;
+  double last_now_ = 0.0;
   bool line_drawn_ = false;
   bounce::core::curve::CompiledPiecewiseBezier line_curve_{};
   View line_view_{};

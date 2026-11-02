@@ -33,14 +33,18 @@ public:
     long stamps = 0;      // grains stamped or lifted
     long patches = 0;     // pebbles added or taken away (as pre-stamped patches)
     int tiles = 0;        // 64 px tiles sent to the image (and repainted)
+    int raking = 0;       // B5.3: grains of the bank still on their way to their places
+    int rake_moves = 0;   // B5.3: grains of the bank raked this frame
     double update_ms = 0.0; // lifting and stamping
     double flush_ms = 0.0;  // tiles through the lookup table into the image, repaint asked
   };
 
-  // One frame: brings the paper up to date with the line and the balls (world units, mapped
-  // as `world` maps them onto this component's size) and asks to repaint the changed tiles.
+  // One frame at time `now` (seconds, monotonic): brings the paper up to date with the line
+  // and the balls (world units, mapped as `world` maps them onto this component's size) and
+  // asks to repaint the changed tiles. After an edit of the line, its grains are raked to
+  // their new places over the next frames (B5.3); `calm` (reduced motion) makes them jump.
   FrameStats frame(const ink::View& world, const bounce::core::curve::CompiledPiecewiseBezier& line,
-                   const ink::BallSpot* balls, int count);
+                   const ink::BallSpot* balls, int count, double now, bool calm = false);
 
   // Time the last paint() took on this thread (drawing the image).
   double lastPaintMs() const noexcept { return paint_ms_; }

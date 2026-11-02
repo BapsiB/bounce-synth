@@ -27,7 +27,8 @@ public:
 
   // B5.2: one frame of the ink canvas (the line and the balls as they are now). Called at
   // each vertical blank of the display; public so a tool can drive it without a window.
-  InkCanvas::FrameStats inkFrame();
+  // `now`: seconds on a monotonic clock (B5.3: the line's grains are raked in time).
+  InkCanvas::FrameStats inkFrame(double now);
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
 
 private:

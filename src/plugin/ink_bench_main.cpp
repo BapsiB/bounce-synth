@@ -9,6 +9,10 @@
 // Not a ctest: timings depend on the machine. Run it by hand; the numbers go into the journal.
 //   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
 //   bounce-ink-bench --window <file.png>      (or --window-dark: on dark paper)
+//   bounce-ink-bench --only-drag              (the slow drag alone for 60 s, to profile it)
+// B5.3: the drags rake the line's sand bank; after each, frames run until it has settled
+// (`settle`), and the drag events themselves (mouseDrag, which hands the setup to the
+// processor) are timed apart from the frames.
 // --window puts the editor in a real window for 3 s, with a thread calling processBlock as an
 // audio thread would, and nothing else driving it: the canvas must be built at the display's
 // density by its vertical-blank frames alone. Then the editor is drawn at that density into
@@ -57,11 +61,12 @@ struct Options {
   double seconds = 60.0;
   double fps = 60.0;
   double scale = 1.0; // editor size, 1 = 1220 x 660
+  bool drag_only = false; // --only-drag: the drag scenario alone, for 60 s (to profile it)
 };
 
 struct Series {
   std::vector<double> update, flush, paint, total;
-  std::vector<double> stamps, patches, tiles, image, cpu;
+  std::vector<double> stamps, patches, tiles, image, cpu, rake;
   int idle = 0; // frames with nothing to do
 
   void add(const bounce::plugin::InkCanvas::FrameStats& st, double paint_ms, double image_ms,
@@ -69,6 +74,7 @@ struct Series {
     image.push_back(image_ms);
     cpu.push_back(cpu_ms);
     patches.push_back(static_cast<double>(st.patches));
+    rake.push_back(static_cast<double>(st.rake_moves));
     if (!st.changed) {
       ++idle;
     }
@@ -101,18 +107,21 @@ double mean(const std::vector<double>& v) {
 
 void report(const char* name, const Series& s, const Options& o) {
   std::printf("ink_bench: %-10s frames=%zu idle=%d  thread CPU ms: mean %.3f p50 %.3f p95 %.3f "
-              "p99 %.3f max %.3f  (budget 4 ms: %s)\n",
+              "p99 %.3f max %.3f  (budget 4 ms: %s, %ld frames over)\n",
               name, s.cpu.size(), s.idle, mean(s.cpu), pct(s.cpu, 0.5), pct(s.cpu, 0.95),
-              pct(s.cpu, 0.99), pct(s.cpu, 1.0), pct(s.cpu, 1.0) < 4.0 ? "max under" : "MAX OVER");
+              pct(s.cpu, 0.99), pct(s.cpu, 1.0), pct(s.cpu, 1.0) < 4.0 ? "max under" : "MAX OVER",
+              static_cast<long>(std::count_if(s.cpu.begin(), s.cpu.end(),
+                                              [](double v) { return v >= 4.0; })));
   std::printf("ink_bench: %-10s   wall ms: mean %.3f p50 %.3f p95 %.3f p99 %.3f max %.3f\n", name,
               mean(s.total), pct(s.total, 0.5), pct(s.total, 0.95), pct(s.total, 0.99),
               pct(s.total, 1.0));
   std::printf("ink_bench: %-10s   update mean %.3f max %.3f | tiles mean %.3f max %.3f | "
               "paint mean %.3f max %.3f (of which the image: mean %.3f max %.3f) | stamps/frame mean %.0f max %.0f | patches/frame "
-              "mean %.0f max %.0f | tiles/frame mean %.0f max %.0f | density %.2f, %.0f fps\n",
+              "mean %.0f max %.0f | raked grains/frame mean %.0f max %.0f | tiles/frame mean %.0f "
+              "max %.0f | density %.2f, %.0f fps\n",
               name, mean(s.update), pct(s.update, 1.0), mean(s.flush), pct(s.flush, 1.0),
               mean(s.paint), pct(s.paint, 1.0), mean(s.image), pct(s.image, 1.0), mean(s.stamps), pct(s.stamps, 1.0), mean(s.patches),
-              pct(s.patches, 1.0),
+              pct(s.patches, 1.0), mean(s.rake), pct(s.rake, 1.0),
               mean(s.tiles), pct(s.tiles, 1.0), o.density, o.fps);
 }
 
@@ -162,7 +171,7 @@ Series play(const Options& o, bool bowl) {
                      static_cast<int>(std::lround(ed.getHeight() * o.density)), true,
                      juce::NativeImageType());
   // The first frame stamps everything (the paper is new): not counted.
-  ed.inkFrame();
+  ed.inkFrame(0.0);
   paint_dirty(ed, target, o.density);
 
   proc.play();
@@ -180,7 +189,7 @@ Series play(const Options& o, bool bowl) {
       samples_due -= kBlock;
     }
     const double c0 = thread_cpu_ms();
-    const auto st = ed.inkFrame();
+    const auto st = ed.inkFrame(static_cast<double>(f + 1) / o.fps);
     const double paint_ms = paint_dirty(ed, target, o.density);
     s.add(st, paint_ms, ed.inkCanvas().lastPaintMs(), thread_cpu_ms() - c0);
   }
@@ -188,9 +197,23 @@ Series play(const Options& o, bool bowl) {
 }
 
 // 100 balls at rest on the ball line while the line's centre handle is dragged up and down
-// (the line's grains lifted and stamped again every frame); then `still` frames with
-// nothing moving.
-void edit(const Options& o, Series& drag, Series& still) {
+// (B5.3: the bank's grains raked towards the line every frame): `amplitude` px about 60 px
+// above where it starts, `rate` radians of the swing a frame. Then the handle is let go and
+// frames run until the bank has settled (`settle`), then `still` frames with nothing moving.
+struct EditRun {
+  Series drag, settle, still;
+  std::vector<double> event_cpu; // each mouseDrag (the setup handed to the processor), ms
+  bool settled = false;
+};
+
+void report_events(const char* name, const EditRun& run) {
+  std::printf("ink_bench: %-10s   the drag event itself (mouseDrag: snaps, setSetup), thread CPU "
+              "ms: mean %.3f p50 %.3f max %.3f  (outside the frame above)\n",
+              name, mean(run.event_cpu), pct(run.event_cpu, 0.5), pct(run.event_cpu, 1.0));
+}
+
+EditRun edit(const Options& o, float amplitude, float rate) {
+  EditRun run;
   BounceAudioProcessor proc;
   proc.setRateAndBufferSizeDetails(48000.0, 32);
   proc.prepareToPlay(48000.0, 32);
@@ -203,7 +226,9 @@ void edit(const Options& o, Series& drag, Series& still) {
   juce::Image target(juce::Image::ARGB, static_cast<int>(std::lround(ed.getWidth() * o.density)),
                      static_cast<int>(std::lround(ed.getHeight() * o.density)), true,
                      juce::NativeImageType());
-  ed.inkFrame();
+  long f = 0;
+  auto now = [&] { return static_cast<double>(f) / o.fps; };
+  ed.inkFrame(now());
   paint_dirty(ed, target, o.density);
 
   // Where the editor draws the centre handle (segment 0's last control, at x = 0), with
@@ -219,26 +244,36 @@ void edit(const Options& o, Series& drag, Series& still) {
                             juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
                             at != down);
   };
+  auto measure = [&](Series& into) {
+    ++f;
+    const double c0 = thread_cpu_ms();
+    const auto st = ed.inkFrame(now());
+    const double paint_ms = paint_dirty(ed, target, o.density);
+    into.add(st, paint_ms, ed.inkCanvas().lastPaintMs(), thread_cpu_ms() - c0);
+    return st;
+  };
   const juce::Point<float> down(hx, hy);
   ed.mouseDown(event(down, down));
-  const long frames = static_cast<long>(std::min(o.seconds, 10.0) * o.fps);
-  for (long f = 0; f < frames; ++f) {
-    const float dy = 120.0f * std::sin(static_cast<float>(f) * 0.05f) - 60.0f;
+  const long frames = static_cast<long>((o.drag_only ? o.seconds : std::min(o.seconds, 10.0)) * o.fps);
+  for (long i = 0; i < frames; ++i) {
+    const float dy = amplitude * std::sin(static_cast<float>(i) * rate) - 60.0f;
+    const double e0 = thread_cpu_ms();
     ed.mouseDrag(event(down + juce::Point<float>(0.0f, dy), down));
-    const double c0 = thread_cpu_ms();
-    const auto st = ed.inkFrame();
-    const double paint_ms = paint_dirty(ed, target, o.density);
-    drag.add(st, paint_ms, ed.inkCanvas().lastPaintMs(), thread_cpu_ms() - c0);
+    run.event_cpu.push_back(thread_cpu_ms() - e0);
+    measure(run.drag);
   }
   ed.mouseUp(event(down, down));
-  ed.inkFrame();
-  paint_dirty(ed, target, o.density);
-  for (long f = 0; f < static_cast<long>(o.fps * 5.0); ++f) {
-    const double c0 = thread_cpu_ms();
-    const auto st = ed.inkFrame();
-    const double paint_ms = paint_dirty(ed, target, o.density);
-    still.add(st, paint_ms, 0.0, thread_cpu_ms() - c0);
+  // Let go: the grains carry on to their places (at most 5 s).
+  for (long i = 0; i < static_cast<long>(o.fps * 5.0); ++i) {
+    if (measure(run.settle).raking == 0) {
+      run.settled = true;
+      break;
+    }
   }
+  for (long i = 0; i < static_cast<long>(o.fps * 5.0); ++i) {
+    measure(run.still);
+  }
+  return run;
 }
 
 // The editor in a window for 3 s, 100 balls playing, the canvas driven only by its vblank.
@@ -317,6 +352,16 @@ int main(int argc, char** argv) {
     return window_check(argv[2], std::strcmp(argv[1], "--window-dark") == 0) ? 0 : 1;
   }
   Options o;
+  if (argc >= 2 && std::strcmp(argv[1], "--only-drag") == 0) {
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    juce::ScopedJuceInitialiser_GUI juce_init;
+    o.seconds = 60.0;
+    o.drag_only = true;
+    const EditRun run = edit(o, 120.0f, 0.05f);
+    report("drag", run.drag, o);
+    report_events("drag", run);
+    return 0;
+  }
   for (int i = 1; i + 1 < argc; i += 2) {
     const double v = std::atof(argv[i + 1]);
     if (std::strcmp(argv[i], "--density") == 0) {
@@ -343,14 +388,29 @@ int main(int argc, char** argv) {
   report("play", line, o);
   const Series bowl = play(o, true);
   report("play-bowl", bowl, o);
-  Series drag, still;
-  edit(o, drag, still);
-  report("drag", drag, o);
-  report("still", still, o);
-  const bool ok = pct(line.cpu, 1.0) < 4.0 && pct(bowl.cpu, 1.0) < 4.0 &&
-                  pct(drag.cpu, 1.0) < 4.0 && still.idle == static_cast<int>(still.cpu.size());
+  // The B5.2 drag (up to 6 px a frame), then a fast one (up to 70 px a frame).
+  const EditRun slow = edit(o, 120.0f, 0.05f);
+  report("drag", slow.drag, o);
+  report_events("drag", slow);
+  report("settle", slow.settle, o);
+  std::printf("ink_bench: settle     the bank in place %.0f ms after the handle was let go%s\n",
+              1000.0 * static_cast<double>(slow.settle.cpu.size()) / o.fps,
+              slow.settled ? "" : " (NOT SETTLED within 5 s)");
+  report("still", slow.still, o);
+  const EditRun fast = edit(o, 240.0f, 0.3f);
+  report("drag-fast", fast.drag, o);
+  report_events("drag-fast", fast);
+  report("settle", fast.settle, o);
+  std::printf("ink_bench: settle     the bank in place %.0f ms after the handle was let go%s\n",
+              1000.0 * static_cast<double>(fast.settle.cpu.size()) / o.fps,
+              fast.settled ? "" : " (NOT SETTLED within 5 s)");
+  const auto under = [](const Series& x) { return pct(x.cpu, 1.0) < 4.0; };
+  const bool ok = under(line) && under(bowl) && under(slow.drag) && under(slow.settle) &&
+                  under(fast.drag) && under(fast.settle) && slow.settled && fast.settled &&
+                  slow.still.idle == static_cast<int>(slow.still.cpu.size());
   std::printf("ink_bench: %s\n",
-              ok ? "OK (every frame under 4 ms of thread CPU; still frames do nothing)"
-                 : "OVER BUDGET or still frames did work");
+              ok ? "OK (every frame under 4 ms of thread CPU; the bank settles; still frames do "
+                   "nothing)"
+                 : "OVER BUDGET, not settled, or still frames did work");
   return ok ? 0 : 1;
 }

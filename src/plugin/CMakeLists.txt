@@ -30,6 +30,10 @@ juce_add_plugin(BouncePlugin
   PLUGIN_CODE Bnc1
   FORMATS VST3 AU Standalone
   PRODUCT_NAME "Bounce"
+  # A pebble over a grassy sand bank, in grains of ink; re-render with tools/icon/make_icon.py.
+  # JUCE makes the .icns from ICON_BIG, and uses ICON_SMALL (the plainer drawing) at 16 and 32 px.
+  ICON_BIG "${CMAKE_SOURCE_DIR}/assets/icon/bounce_icon_1024.png"
+  ICON_SMALL "${CMAKE_SOURCE_DIR}/assets/icon/bounce_icon_small.png"
   # VST3 categories are a CMake list (joined with |). AU main type → 'aumi'.
   VST3_CATEGORIES Fx MIDI
   AU_MAIN_TYPE kAudioUnitType_MIDIProcessor

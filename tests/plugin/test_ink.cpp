@@ -3,6 +3,9 @@
 // exactly; a grain's ink is its area; what is off the paper or not a number is refused;
 // only touched tiles are flushed, through the paper's lookup table; a scene that does not
 // move stamps nothing, and after any number of moves the paper equals one drawn afresh.
+// B5.3: the line is a sand bank, raked (eased) to a new shape: a frame never moves more than
+// kRakeMovesPerFrame of its grains, however fast the line changes, and once the grains have
+// arrived the paper equals one drawn afresh.
 #include "ink_buffer.hpp"
 #include "ink_scene.hpp"
 #include "live_playback.hpp"
@@ -21,6 +24,7 @@
 using bounce::plugin::ink::BallSpot;
 using bounce::plugin::ink::InkBuffer;
 using bounce::plugin::ink::kLutLength;
+using bounce::plugin::ink::kRakeMovesPerFrame;
 using bounce::plugin::ink::kTile;
 using bounce::plugin::ink::lut;
 using bounce::plugin::ink::Paper;
@@ -39,6 +43,21 @@ long total_ink(const InkBuffer& b) {
 
 bool all_zero(const InkBuffer& b) {
   return std::all_of(b.counts().begin(), b.counts().end(), [](std::uint16_t v) { return v == 0; });
+}
+
+// Frames at 60 per second from `t` until the bank is in place (at most `limit` frames);
+// returns how many it took, or -1.
+int settle(Scene& scene, InkBuffer& b, const View& v,
+           const bounce::core::curve::CompiledPiecewiseBezier& line, const BallSpot* balls,
+           int count, double& t, int limit = 600, bool calm = false) {
+  for (int f = 1; f <= limit; ++f) {
+    t += 1.0 / 60.0;
+    scene.update(b, v, line, balls, count, t, calm);
+    if (scene.raking() == 0) {
+      return f;
+    }
+  }
+  return -1;
 }
 
 int luminance(std::uint32_t c) {
@@ -267,14 +286,17 @@ TEST_CASE("B5.2 ink scene: still frames stamp nothing; after any moves the paper
   View v = view;
   v.width = 954;
   v.height = 524;
-  scene.update(b, v, setup.curve, balls.data(), 100);
+  double t = 0.0;
+  scene.update(b, v, setup.curve, balls.data(), 100, t);
   long grains = scene.line_grains();
   for (int i = 0; i < 100; ++i) {
     grains += scene.pebble_grains(i);
   }
   MESSAGE("line " << scene.line_grains() << " grains, pebble 0 " << scene.pebble_grains(0)
                   << " grains, " << grains << " in all");
-  CHECK(b.stamps() == scene.line_grains()); // the line grain by grain
+  // The line grain by grain (B5.3: a few of the bank's deepest grains fall off the paper).
+  CHECK(b.stamps() <= scene.line_grains());
+  CHECK(b.stamps() > scene.line_grains() * 95 / 100);
   CHECK(b.patches() == 100);                 // each pebble as one patch
   CHECK(scene.line_grains() > 5000);
   CHECK(scene.pebble_grains(0) > 100);
@@ -282,20 +304,20 @@ TEST_CASE("B5.2 ink scene: still frames stamp nothing; after any moves the paper
 
   // Nothing moved: no stamp, no tile.
   b.reset_stamps();
-  scene.update(b, v, setup.curve, balls.data(), 100);
+  scene.update(b, v, setup.curve, balls.data(), 100, t += 1.0 / 60.0);
   CHECK(b.stamps() == 0);
   CHECK(b.patches() == 0);
   CHECK(b.dirty_tiles() == 0);
 
   // One ball moves: its pebble is taken away and put back, nothing else.
   balls[7].y -= 0.25;
-  scene.update(b, v, setup.curve, balls.data(), 100);
+  scene.update(b, v, setup.curve, balls.data(), 100, t += 1.0 / 60.0);
   CHECK(b.stamps() == 0);
   CHECK(b.patches() == 2);
   // A move that does not reach another device pixel leaves it where it is.
   b.reset_stamps();
   balls[7].y += 1.0e-9;
-  scene.update(b, v, setup.curve, balls.data(), 100);
+  scene.update(b, v, setup.curve, balls.data(), 100, t += 1.0 / 60.0);
   CHECK(b.patches() == 0);
 
   // Many moves, a settled ball, the line reshaped, fewer balls, then more again.
@@ -311,15 +333,16 @@ TEST_CASE("B5.2 ink scene: still frames stamp nothing; after any moves the paper
       setup.curve.segments[0].control[2].y += 1.0;
       setup.curve.segments[1].control[0].y += 1.0;
     }
-    scene.update(b, v, setup.curve, balls.data(), frame >= 120 && frame < 150 ? 30 : 100);
+    scene.update(b, v, setup.curve, balls.data(), frame >= 120 && frame < 150 ? 30 : 100,
+                 t += 1.0 / 60.0);
   }
   balls[3].x = std::numeric_limits<double>::quiet_NaN(); // a ball nowhere: drawn nowhere
-  scene.update(b, v, setup.curve, balls.data(), 100);
+  CHECK(settle(scene, b, v, setup.curve, balls.data(), 100, t) >= 1);
 
   InkBuffer fresh;
   fresh.resize(954, 524, 2.0);
   Scene again;
-  again.update(fresh, v, setup.curve, balls.data(), 100);
+  again.update(fresh, v, setup.curve, balls.data(), 100, 0.0);
   CHECK(b.counts() == fresh.counts());
 
   // Everything lifted (no balls, line off the paper): nothing left.
@@ -329,6 +352,164 @@ TEST_CASE("B5.2 ink scene: still frames stamp nothing; after any moves the paper
       c.x += 1000.0;
     }
   }
-  scene.update(b, v, away, balls.data(), 0);
+  CHECK(settle(scene, b, v, away, balls.data(), 0, t) > 0);
   CHECK(all_zero(b));
+}
+
+namespace {
+
+struct BankFixture {
+  bounce::plugin::LiveSetup setup = bounce::plugin::make_default_live_setup();
+  View v{-6.5, 6.5, -1.0, 8.0, 954.0, 524.0};
+  InkBuffer b;
+  Scene scene;
+  std::vector<BallSpot> balls;
+  double t = 0.0;
+
+  BankFixture() {
+    setup.line_count = 100;
+    bounce::plugin::regenerate_line_balls(setup);
+    for (const auto& ball : setup.balls) {
+      balls.push_back({ball.init.x0, ball.init.y0, false});
+    }
+    b.resize(954, 524, 2.0);
+    scene.update(b, v, setup.curve, balls.data(), 100, t);
+  }
+  // The centre handle moved to height `y` (both segments share it).
+  void centre(double y) {
+    setup.curve.segments[0].control[2].y = y;
+    setup.curve.segments[1].control[0].y = y;
+  }
+  // One frame 1/60 s later; returns the grains stamped or lifted.
+  long frame(bool calm = false) {
+    b.reset_stamps();
+    scene.update(b, v, setup.curve, balls.data(), 100, t += 1.0 / 60.0, calm);
+    return b.stamps();
+  }
+  std::vector<std::uint16_t> fresh() const {
+    InkBuffer f;
+    f.resize(954, 524, 2.0);
+    Scene again;
+    again.update(f, v, setup.curve, balls.data(), 100, 0.0);
+    return f.counts();
+  }
+};
+
+} // namespace
+
+TEST_CASE("B5.3 ink bank: the line is a sand bank, drawn whole at once on a new paper") {
+  BankFixture fx;
+  MESSAGE("bank " << fx.scene.line_grains() << " grains");
+  CHECK(fx.scene.line_grains() > 20000);
+  CHECK(fx.scene.line_grains() < 30000);
+  CHECK(fx.scene.raking() == 0); // a first draw puts every grain in place
+  CHECK(fx.b.counts() == fx.fresh());
+  // Most of the bank's ink lies under the line: the ink in a band 60 px high just above
+  // the default line's lowest point (y = 0.5 at x = 0) and in one just below, centre column.
+  const int col = fx.b.device_width() / 2;
+  const double k = fx.b.density();
+  const int line_y = static_cast<int>(fx.v.sy(0.5) * k);
+  const int band = static_cast<int>(60 * k);
+  long above = 0, below = 0;
+  for (int py = line_y - band; py < line_y + band; ++py) {
+    for (int px = col - 20; px <= col + 20; ++px) {
+      (py < line_y ? above : below) += fx.b.count(px, py);
+    }
+  }
+  MESSAGE("centre column: ink above the line " << above << ", below " << below);
+  CHECK(below > 4 * above);
+  // A new size (or density) puts the bank in place at once too.
+  fx.v.width = 900.0;
+  fx.b.reset_stamps();
+  fx.scene.update(fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t += 1.0 / 60.0);
+  CHECK(fx.scene.raking() == 0);
+  CHECK(fx.b.stamps() > fx.scene.line_grains()); // lifted and stamped, in one frame
+  CHECK(fx.b.stamps() <= 2L * fx.scene.line_grains());
+}
+
+TEST_CASE("B5.3 ink bank: an edit rakes the grains over several frames, then they rest in place") {
+  BankFixture fx;
+  const auto before = fx.b.counts();
+  fx.centre(2.5); // the centre handle 2 units up
+  const long first = fx.frame();
+  // The grains set off (lifted and stamped again), but not all of them, and not all the way.
+  CHECK(first > 0);
+  CHECK(first <= 2L * kRakeMovesPerFrame);
+  CHECK(fx.scene.raking() > 0);
+  CHECK(fx.b.counts() != before);
+  CHECK(fx.b.counts() != fx.fresh());
+  int frames = 1;
+  long worst = first;
+  while (fx.scene.raking() > 0 && frames < 600) {
+    worst = std::max(worst, fx.frame());
+    ++frames;
+  }
+  MESSAGE("raked into place in " << frames << " frames (" << frames * 1000 / 60
+                                 << " ms at 60 fps), worst frame " << worst << " stamps");
+  CHECK(fx.scene.raking() == 0);
+  CHECK(frames > 3);   // eased: not a redraw
+  CHECK(frames < 120); // and in place within 2 s
+  CHECK(worst <= 2L * kRakeMovesPerFrame);
+  CHECK(fx.b.counts() == fx.fresh()); // exactly where a fresh drawing puts them
+  std::vector<std::uint32_t> px(static_cast<std::size_t>(fx.b.device_width()) *
+                                static_cast<std::size_t>(fx.b.device_height()));
+  fx.b.flush(px.data(), fx.b.device_width(), lut(Paper::White));
+  CHECK(fx.frame() == 0); // then still frames do nothing
+  CHECK(fx.b.dirty_tiles() == 0);
+}
+
+TEST_CASE("B5.3 ink bank: a fast drag never moves more than the cap in a frame") {
+  BankFixture fx;
+  long worst = 0;
+  for (int f = 0; f < 240; ++f) {
+    fx.centre(0.5 + 3.0 * std::sin(f * 0.6)); // up to 1.8 units a frame
+    if (f % 37 == 0) {
+      fx.setup.curve.segments[0].control[0].y = 3.0 + (f % 3); // and an end now and then
+      fx.setup.curve.segments[1].control[2].y = 3.0 + (f % 3);
+    }
+    worst = std::max(worst, fx.frame());
+  }
+  MESSAGE("fast drag: worst frame " << worst << " stamps (cap " << 2 * kRakeMovesPerFrame << ")");
+  CHECK(worst <= 2L * kRakeMovesPerFrame);
+  CHECK(settle(fx.scene, fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t) > 0);
+  CHECK(fx.b.counts() == fx.fresh());
+}
+
+TEST_CASE("B5.3 ink bank: reduced motion jumps; odd clocks and a line with no place do no harm") {
+  BankFixture fx;
+  fx.centre(3.0);
+  // Calm: each grain goes straight to its place; only the cap spreads them over frames.
+  const int calm = settle(fx.scene, fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t, 600,
+                          true);
+  const int bound = (fx.scene.line_grains() + kRakeMovesPerFrame - 1) / kRakeMovesPerFrame;
+  MESSAGE("reduced motion: in place in " << calm << " frames");
+  CHECK(calm >= 1);
+  CHECK(calm <= bound);
+  CHECK(fx.b.counts() == fx.fresh());
+
+  // A clock that stands still or runs back: nothing breaks, and grains wait (only those
+  // already within reach of their new places are put on them).
+  fx.centre(1.0);
+  fx.b.reset_stamps();
+  fx.scene.update(fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t);
+  CHECK(fx.b.stamps() < fx.scene.line_grains() / 100);
+  fx.b.reset_stamps();
+  fx.scene.update(fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t - 5.0);
+  CHECK(fx.b.stamps() == 0);
+  CHECK(fx.scene.raking() > 0);
+  // A long pause (the window hidden): the next frame puts them in place, cap permitting.
+  fx.t += 30.0;
+  CHECK(settle(fx.scene, fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t) <= bound);
+  CHECK(fx.b.counts() == fx.fresh());
+
+  // A line that is not a number anywhere: its grains leave the paper; back again, they return.
+  const auto good = fx.setup.curve;
+  for (auto& seg : fx.setup.curve.segments) {
+    seg.control[1].y = std::numeric_limits<double>::quiet_NaN();
+  }
+  CHECK(settle(fx.scene, fx.b, fx.v, fx.setup.curve, fx.balls.data(), 0, fx.t) > 0);
+  CHECK(all_zero(fx.b));
+  fx.setup.curve = good;
+  CHECK(settle(fx.scene, fx.b, fx.v, fx.setup.curve, fx.balls.data(), 100, fx.t) > 0);
+  CHECK(fx.b.counts() == fx.fresh());
 }

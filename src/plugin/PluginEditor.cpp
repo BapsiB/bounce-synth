@@ -190,7 +190,9 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   overlay_playing_ = proc_.isPlaying();
   overlay_pitch_ = edit_setup_.pitch;
   startTimerHz(30);
-  vblank_ = juce::VBlankAttachment(this, [this](double) { inkFrame(); });
+  // Our own clock, not the vblank's: its time base is per display (B5.3 rakes in time).
+  vblank_ = juce::VBlankAttachment(
+      this, [this] { inkFrame(juce::Time::getMillisecondCounterHiRes() * 1.0e-3); });
 }
 
 BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
@@ -458,8 +460,14 @@ void BounceAudioProcessorEditor::paintOverChildren(juce::Graphics& g) {
       worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
       worldToScreen(edit_setup_.line_p1.x, edit_setup_.line_p1.y, x1, y1);
       g.setColour(accent.withAlpha(0.7f));
+      // One dashed path filled once (B5.3: drawDashedLine fills each dash on its own, about
+      // 140 fills across the canvas, in every frame of a drag).
       const float dashes[] = {4.0f, 3.0f};
-      g.drawDashedLine(juce::Line<float>(x0, y0, x1, y1), dashes, 2, 1.2f);
+      juce::Path ball_line;
+      ball_line.startNewSubPath(x0, y0);
+      ball_line.lineTo(x1, y1);
+      juce::PathStrokeType(1.2f).createDashedStroke(ball_line, ball_line, dashes, 2);
+      g.fillPath(ball_line);
       ring(x0, y0, 6.0f, accent, 1.8f);
       ring(x1, y1, 6.0f, accent, 1.8f);
     }
@@ -506,7 +514,7 @@ void BounceAudioProcessorEditor::paintStaticOverlay(juce::Graphics& g) const {
 
 // B5.2: the ink canvas's frame: the balls where the audio thread last put them (B1.1), or
 // their start positions until it shows the program Play just started, and the line.
-InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame() {
+InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
   const auto& shown = proc_.pullDisplay();
   const bool live = proc_.isPlaying() && proc_.displayIsCurrent();
   const int n = std::clamp(live ? shown.ball_count : static_cast<int>(edit_setup_.balls.size()),
@@ -522,7 +530,7 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame() {
     }
   }
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
-  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n);
+  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now);
   if (st.changed) {
     // This thread's share of a frame: stamping, the tiles, and the last paint of the image.
     const double ms = st.update_ms + st.flush_ms + ink_canvas_.lastPaintMs();
