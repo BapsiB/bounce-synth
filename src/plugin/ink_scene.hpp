@@ -87,6 +87,19 @@ struct Strike {
   double speed = 0.0;    // impact speed (normal component), world units per second
   double gravity = 11.0; // world units per second², for the dust's flight
   std::uint32_t seed = 0; // the same hit throws the same dust
+  // B5.5: which ball struck, and when (the program's seconds), for the orbit trace.
+  int ball = -1;
+  double t = 0.0;
+};
+
+// B5.5: how the balls move, for the orbit trace (ink_trace.hpp).
+struct Motion {
+  bool live = false;     // the balls are running; their spots are where they are at `t`
+  std::uint64_t run = 0; // the program shown: a new one (or a new ball count) starts a new trace
+  std::uint64_t leg = 0; // its restarts: a ball's path is not joined across one
+  double t = 0.0;        // the program's seconds
+  double gravity = 11.0; // world units per second², for the arcs between known places
+  bool trace = true;     // the orbit trace is shown (off: it is lifted)
 };
 
 // B5.4 (study 1's values): grains of dust a full-strength hit throws, and grains packed

@@ -58,6 +58,7 @@ double InkCanvas::wantedDensity() const {
 void InkCanvas::rebuild(double density) {
   buffer_.resize(getWidth(), getHeight(), density);
   scene_.forget();
+  trace_.forget();
   image_ = buffer_.device_width() > 0 && buffer_.device_height() > 0
                ? juce::Image(juce::Image::ARGB, buffer_.device_width(), buffer_.device_height(),
                              false, juce::NativeImageType())
@@ -70,7 +71,8 @@ void InkCanvas::resized() { needs_rebuild_ = true; }
 InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
                                        const bounce::core::curve::CompiledPiecewiseBezier& line,
                                        const ink::BallSpot* balls, int count, double now,
-                                       bool calm, const ink::Strike* strikes, int n_strikes) {
+                                       bool calm, const ink::Strike* strikes, int n_strikes,
+                                       const ink::Motion* motion) {
   FrameStats st;
   repaint_.clear();
   const double k = wantedDensity();
@@ -88,6 +90,15 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   view.width = getWidth();
   view.height = getHeight();
   scene_.update(buffer_, view, line, balls, count, now, calm, strikes, n_strikes);
+  if (!(view == trace_view_)) {
+    trace_.drop(buffer_); // its grains are in the old view's pixels
+    trace_view_ = view;
+  }
+  if (motion != nullptr) {
+    trace_.update(buffer_, view, *motion, balls, count, strikes, n_strikes);
+  }
+  st.trace = trace_.grains();
+  st.traced = trace_.last_laid();
   st.strikes = std::max(0, n_strikes);
   st.dust = scene_.dust_flying();
   st.resting = scene_.resting();

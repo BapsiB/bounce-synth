@@ -114,6 +114,12 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     repaint(canvasBounds()); // the overlays change ink too; the tiles follow at the next frame
   };
   addAndMakeVisible(paper_btn_);
+  // B5.5: the orbit trace (D33), on by default. Off lifts it; on again starts a new one.
+  trace_btn_.setTitle("Orbit trace");
+  trace_btn_.setTooltip("Each flight leaves a faint trace: a periodic orbit prints one figure, "
+                        "a chaotic one a fog (not saved yet)");
+  trace_btn_.setToggleState(true, juce::dontSendNotification);
+  addAndMakeVisible(trace_btn_);
 
   // B2.7: the mapping panel. Every control is a host parameter, reachable by Tab and moved
   // by the arrow keys (Return opens a combo box's list).
@@ -171,7 +177,7 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &play_btn_, &pause_btn_, &reset_btn_, &gravity_slider_, &balls_slider_,
              &follow_btn_, &restart_box_, &lock_btn_, &fall_box_, &tempo_slider_, &paper_btn_,
-             &source_box_,
+             &trace_btn_, &source_box_,
              &root_slider_, &scale_box_, &range_slider_, &transpose_slider_, &length_mode_box_,
              &length_ms_slider_, &air_slider_, &vel_min_slider_, &vel_max_slider_,
              &vel_curve_slider_, &quantize_box_, &swing_slider_}) {
@@ -543,16 +549,25 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
       const auto seed = static_cast<std::uint32_t>(h.seq) * 2654435761u ^
                         static_cast<std::uint32_t>(h.ball) * 40503u ^
                         static_cast<std::uint32_t>(h.serial);
-      strikes_[static_cast<std::size_t>(n_strikes++)] = {h.x, h.y, h.nx, h.ny, h.speed,
-                                                          shown.gravity, seed};
+      strikes_[static_cast<std::size_t>(n_strikes++)] = {
+          h.x, h.y, h.nx, h.ny, h.speed, shown.gravity, seed, h.ball, h.t};
     }
     if (got < static_cast<int>(hit_marks_.size())) {
       break;
     }
   }
+  // B5.5: how the balls run, for the orbit trace. A new program starts a new trace; the
+  // host's restarts (its loops, N-bar sections) replay the same paths over it.
+  ink::Motion motion;
+  motion.live = live;
+  motion.run = shown.serial;
+  motion.leg = shown.restarts;
+  motion.t = shown.play_time;
+  motion.gravity = shown.gravity;
+  motion.trace = trace_btn_.getToggleState();
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
   const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, false,
-                                    strikes_.data(), n_strikes);
+                                    strikes_.data(), n_strikes, &motion);
   if (st.changed) {
     // This thread's share of a frame: stamping, the tiles, and the last paint of the image.
     const double ms = st.update_ms + st.flush_ms + ink_canvas_.lastPaintMs();
@@ -668,6 +683,8 @@ void BounceAudioProcessorEditor::resized() {
   tempo_slider_.setBounds(row.removeFromLeft(200));
   row.removeFromLeft(24);
   paper_btn_.setBounds(row.removeFromLeft(110)); // B5.2
+  row.removeFromLeft(4);
+  trace_btn_.setBounds(row.removeFromLeft(110)); // B5.5
 
   ink_canvas_.setBounds(canvasBounds()); // B5.2
 

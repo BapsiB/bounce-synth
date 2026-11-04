@@ -30,6 +30,8 @@ public:
   // `now`: seconds on a monotonic clock (B5.3: the line's grains are raked in time).
   InkCanvas::FrameStats inkFrame(double now);
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
+  // B5.5 (bench): the Orbit trace switch, set as a click would.
+  void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
 
 private:
   void timerCallback() override;
@@ -146,6 +148,8 @@ private:
   // B5.2: white or dark paper (D33). Not saved yet: B5.7 styles it and saves it with the
   // editor's state.
   juce::ToggleButton paper_btn_{"Dark paper"};
+  // B5.5: the orbit trace on or off (not saved yet either).
+  juce::ToggleButton trace_btn_{"Orbit trace"};
   // B2.7: the mapping panel, right of the canvas: Pitch, Notes (Dynamics), Rhythm. Plain
   // JUCE controls on the host parameters; styled in B5.7.
   juce::Label pitch_header_;
