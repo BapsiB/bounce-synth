@@ -565,6 +565,17 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
   motion.t = shown.play_time;
   motion.gravity = shown.gravity;
   motion.trace = trace_btn_.getToggleState();
+  // B5.6: a hit lights its zone's stretches of the line (Position source only: in Classic
+  // the note follows the ball, not the place).
+  {
+    const PitchMap m = sanitized(edit_setup_.pitch);
+    ink::Zones zones;
+    if (zone_glow_ && m.source == PitchSource::Position) {
+      zones.count = zone_count(m);
+      zones.half_width = m.field_half_width;
+    }
+    ink_canvas_.setZones(zones);
+  }
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
   const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, false,
                                     strikes_.data(), n_strikes, &motion);
@@ -585,11 +596,12 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
   return st;
 }
 
-// B2.2: the Position zones (PITCH_MAP.md), plain until B5.6 (in the paper's ink since B5.2). Mirrored bands about x = 0,
-// zone z from zone_lower_bound(z) to zone_lower_bound(z + 1) on each side (the same edges the
-// audio thread uses); the top zone runs on past the field's edge, as it sounds. Bands
-// alternate in shade, octaves of the Root are marked by a stronger edge, and each band's
-// note name is written along the bottom where it fits (else only on the Root's octaves).
+// B2.2: the Position zones (PITCH_MAP.md), mirrored about x = 0, zone z from
+// zone_lower_bound(z) to zone_lower_bound(z + 1) on each side (the same edges the audio
+// thread uses); the top zone runs on past the field's edge, as it sounds. B5.6 (D33): no
+// bands on the paper any more; a hit lights its zone's stretches of the line itself
+// (ink_glow.hpp). What stays is each zone's note name along the bottom, where it fits (else
+// only on the Root's octaves).
 void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
   const PitchMap m = sanitized(edit_setup_.pitch);
   if (m.source != PitchSource::Position) {
@@ -599,7 +611,6 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
   const int n = zone_count(m);
   const int k = notes_per_octave(scale_mask(m));
   const double w = m.field_half_width;
-  const float top = canvas.getY() + 1.0f;
   const float bottom = canvas.getBottom() - 1.0f;
   const float label_h = 14.0f;
   g.setFont(juce::FontOptions(11.0f));
@@ -615,13 +626,12 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
     const double hi = z + 1 < n ? zone_lower_bound(w, n, z + 1)
                                 : std::max({w, std::abs(vp_.x_min), std::abs(vp_.x_max)});
     const bool octave = z % k == 0;
-    const auto fill = overlayInk(z % 2 == 0 ? 0.063f : 0.024f);
     const auto name = note_name(zone_pitch(m, z));
     const juce::String label(name.c_str());
 
     for (int side = 0; side < 2; ++side) {
       if (z == 0 && side == 1) {
-        break; // the centre zone is one band across x = 0
+        break; // the centre zone is one stretch across x = 0
       }
       const double a = z == 0 ? -hi : (side == 0 ? lo : -hi);
       const double b = z == 0 ? hi : (side == 0 ? hi : -lo);
@@ -629,14 +639,6 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
       const float x1 = screen_x(b);
       if (x1 - x0 <= 0.0f) {
         continue;
-      }
-      g.setColour(fill);
-      g.fillRect(x0, top, x1 - x0, bottom - top);
-      if (z > 0) {
-        // The band's inner edge (where its note starts), stronger at the Root's octaves.
-        const float edge = side == 0 ? x0 : x1;
-        g.setColour(overlayInk(octave ? 0.25f : 0.1f));
-        g.drawLine(edge, top, edge, bottom, 1.0f);
       }
       const float text_w = static_cast<float>(label.length()) * 7.0f + 4.0f;
       if (x1 - x0 >= text_w || (octave && text_w <= 40.0f)) {

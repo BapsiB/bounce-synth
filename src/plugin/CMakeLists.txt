@@ -108,6 +108,7 @@ bounce_apply_fp_determinism(bounce-plugin-live)
 # them). Display only: nothing here reaches the MIDI.
 add_library(bounce-plugin-ink STATIC
   ink_buffer.cpp
+  ink_glow.cpp
   ink_scene.cpp
   ink_trace.cpp
 )
@@ -160,6 +161,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_tempo.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_ink.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_trace.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_glow.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

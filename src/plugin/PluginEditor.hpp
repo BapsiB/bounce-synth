@@ -32,6 +32,8 @@ public:
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.
   void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
+  // B5.6: the struck zone lit on the line (on; off only for the bench's A/B).
+  void setZoneGlow(bool on) { zone_glow_ = on; }
 
 private:
   void timerCallback() override;
@@ -150,6 +152,7 @@ private:
   juce::ToggleButton paper_btn_{"Dark paper"};
   // B5.5: the orbit trace on or off (not saved yet either).
   juce::ToggleButton trace_btn_{"Orbit trace"};
+  bool zone_glow_ = true; // B5.6
   // B2.7: the mapping panel, right of the canvas: Pitch, Notes (Dynamics), Rhythm. Plain
   // JUCE controls on the host parameters; styled in B5.7.
   juce::Label pitch_header_;

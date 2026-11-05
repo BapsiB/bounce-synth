@@ -59,6 +59,7 @@ void InkCanvas::rebuild(double density) {
   buffer_.resize(getWidth(), getHeight(), density);
   scene_.forget();
   trace_.forget();
+  glow_.forget();
   image_ = buffer_.device_width() > 0 && buffer_.device_height() > 0
                ? juce::Image(juce::Image::ARGB, buffer_.device_width(), buffer_.device_height(),
                              false, juce::NativeImageType())
@@ -90,6 +91,7 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   view.width = getWidth();
   view.height = getHeight();
   scene_.update(buffer_, view, line, balls, count, now, calm, strikes, n_strikes);
+  glow_.update(buffer_, view, line, zones_, strikes, n_strikes, now);
   if (!(view == trace_view_)) {
     trace_.drop(buffer_); // its grains are in the old view's pixels
     trace_view_ = view;
@@ -99,6 +101,7 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   }
   st.trace = trace_.grains();
   st.traced = trace_.last_laid();
+  st.glow = glow_.lit();
   st.strikes = std::max(0, n_strikes);
   st.dust = scene_.dust_flying();
   st.resting = scene_.resting();
