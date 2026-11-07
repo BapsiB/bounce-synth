@@ -62,6 +62,7 @@ std::string first_difference(const LiveSetup& a, const LiveSetup& b) {
       pa.custom_mask != pb.custom_mask || pa.range_octaves != pb.range_octaves ||
       pa.transpose != pb.transpose || !same_bits(pa.field_half_width, pb.field_half_width))
     return "pitch";
+  if (!(a.view == b.view) || !same_bits(a.view.scale, b.view.scale)) return "view"; // B5.7
   return {};
 }
 
@@ -95,6 +96,9 @@ LiveSetup random_setup(std::mt19937_64& rng) {
   setup.line_p0 = {-5.0 + u(rng), 7.0 + u(rng) / 7.0};
   setup.line_p1 = {5.0 + u(rng), 7.0 + u(rng) / 7.0};
   setup.line_count = nball_d(rng);
+  // B5.7: the editor's view, an awkward scale within its range.
+  setup.view.orbit_trace = u(rng) > 0.0;
+  setup.view.scale = 1.375 + 0.625 * u(rng);
   bounce::plugin::regenerate_line_balls(setup);
   for (auto& b : setup.balls) {
     if (u(rng) > 0.5) {
@@ -294,11 +298,12 @@ TEST_CASE("B1.2 unusable values fall back, with a note") {
 TEST_CASE("B1.2 a later version's extra fields are skipped") {
   LiveSetup out;
   SetupLoadReport report;
-  REQUIRE(parse_setup_json(R"({"schema": "bounce-plugin-setup", "version": 7,
+  // (A version above this build's: 7 was "later" until B5.7 wrote it; 99 stays later.)
+  REQUIRE(parse_setup_json(R"({"schema": "bounce-plugin-setup", "version": 99,
     "mapping": {"root": 60, "scale": "dorian", "zones": [1, 2, {"deep": [null, true, false]}]},
     "gravity": 9.5, "line": {"count": 3, "spawn": "every bar"}, "lines": [{"x": "y"}]})",
                            out, report));
-  CHECK(report.version == 7);
+  CHECK(report.version == 99);
   CHECK(out.gravity == 9.5);
   CHECK(out.balls.size() == 3);
   CHECK(report.notes.size() == 1);
@@ -351,4 +356,64 @@ TEST_CASE("B1.2 numbers do not depend on the host's locale") {
   MESSAGE("locale tried: " << std::string(set ? set : "(none available)"));
   CHECK(first_difference(setup, back).empty());
   CHECK(text == setup_to_json(setup)); // same bytes as in the C locale
+}
+
+TEST_CASE("B5.7 the view (trace, size) is saved and read back; older states open plain") {
+  using bounce::plugin::ViewPrefs;
+  LiveSetup s = bounce::plugin::make_default_live_setup();
+  CHECK(s.view == ViewPrefs{});
+  CHECK(s.view.orbit_trace);
+  CHECK(s.view.scale == 1.0);
+  s.view = {false, 1.5};
+  const auto text = setup_to_json(s);
+  CHECK(text.find(R"("view": {"orbit_trace": false, "scale": 1.5})") !=
+        std::string::npos);
+  LiveSetup back;
+  SetupLoadReport report;
+  REQUIRE(parse_setup_json(text, back, report));
+  CHECK(report.notes.empty());
+  CHECK(back.view == s.view);
+
+  // A version-6 state (B2.6, before the view was saved): the trace, base size.
+  std::string v6 = text;
+  const std::string version = "\"version\": " + std::to_string(bounce::plugin::kSetupSchemaVersion);
+  v6.replace(v6.find(version), version.size(), "\"version\": 6");
+  const auto at = v6.find("  \"view\"");
+  v6.erase(at, v6.find('\n', at) - at + 1);
+  REQUIRE(parse_setup_json(v6, back, report));
+  CHECK(report.version == 6);
+  CHECK(report.notes.empty());
+  CHECK(back.view == ViewPrefs{});
+
+  // Unusable fields fall back one by one, each with a note; nothing is refused.
+  for (const auto& [bad, field] : std::vector<std::pair<std::string, std::string>>{
+           {R"("orbit_trace": 1)", "orbit_trace"},
+           {R"("scale": 2.5)", "scale"},
+           {R"("scale": 0.5)", "scale"},
+           {R"("scale": "big")", "scale"}}) {
+    std::string t = text;
+    const auto key = "\"" + field + "\": ";
+    const auto from = t.find(key, t.find("\"view\""));
+    const auto to = t.find_first_of(",}", from);
+    t.replace(from, to - from, bad);
+    REQUIRE(parse_setup_json(t, back, report));
+    CHECK_MESSAGE(report.notes.size() == 1, bad);
+    ViewPrefs want = s.view;
+    if (field == "orbit_trace") want.orbit_trace = true;
+    if (field == "scale") want.scale = 1.0;
+    CHECK_MESSAGE(back.view == want, bad);
+  }
+  REQUIRE(parse_setup_json(text.substr(0, text.find("  \"view\"")) + "  \"view\": 3,\n" +
+                               text.substr(text.find('\n', text.find("  \"view\"")) + 1),
+                           back, report));
+  CHECK(report.notes.size() == 1);
+  CHECK(back.view == ViewPrefs{});
+
+  // A "paper" field (B5.7's first build had a dark paper, dropped before it was committed) is
+  // skipped, as any unknown field.
+  std::string with_paper = text;
+  with_paper.replace(with_paper.find(R"("view": {)"), 9, R"("view": {"paper": "dark", )");
+  REQUIRE(parse_setup_json(with_paper, back, report));
+  CHECK(report.notes.empty());
+  CHECK(back.view == s.view);
 }

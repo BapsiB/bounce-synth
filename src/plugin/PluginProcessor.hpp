@@ -122,6 +122,10 @@ public:
   // B2.7: the mapping in use now: the setup's, with the Pitch parameters (the zones the
   // editor draws).
   PitchMap pitchMap() const;
+  // B5.7: the editor's paper, orbit trace and size, saved with the setup (setSetup keeps
+  // them as they are). Message thread.
+  ViewPrefs viewPrefs() const;
+  void setViewPrefs(const ViewPrefs& view);
   // Bumped when the host restores a state, so an open editor reloads its copy.
   std::uint64_t setupSerial() const { return setup_serial_.load(); }
   // What the last setStateInformation found (version, refusal, fields defaulted).

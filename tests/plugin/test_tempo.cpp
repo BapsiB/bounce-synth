@@ -619,7 +619,10 @@ TEST_CASE("B2.6 setup: tempo settings saved (version 6) and read back; older set
   s.tempo.quantize = 6;
   s.tempo.swing = 61.5;
   const std::string json = bounce::plugin::setup_to_json(s);
-  CHECK(json.find("\"version\": 6") != std::string::npos);
+  // Written with the current version (6 at B2.6, 7 since B5.7's view block).
+  const std::string version =
+      "\"version\": " + std::to_string(bounce::plugin::kSetupSchemaVersion);
+  CHECK(json.find(version) != std::string::npos);
   LiveSetup back;
   SetupLoadReport report;
   REQUIRE(bounce::plugin::parse_setup_json(json, back, report));
@@ -628,7 +631,7 @@ TEST_CASE("B2.6 setup: tempo settings saved (version 6) and read back; older set
 
   // A version-5 state (B2.3) has no tempo block: lock and quantize off.
   std::string v5 = json;
-  v5.replace(v5.find("\"version\": 6"), 12, "\"version\": 5");
+  v5.replace(v5.find(version), version.size(), "\"version\": 5");
   const auto at = v5.find("  \"tempo\"");
   v5.erase(at, v5.find('\n', at) - at + 1);
   REQUIRE(bounce::plugin::parse_setup_json(v5, back, report));

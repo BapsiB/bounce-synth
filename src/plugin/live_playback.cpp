@@ -391,6 +391,11 @@ std::string setup_to_json(const LiveSetup& setup) {
         << ", \"quantize\": \"" << kGridChoices[static_cast<std::size_t>(t.quantize)].name
         << "\", \"swing\": " << fmt_num(t.swing) << "},\n";
   }
+  {
+    const ViewPrefs& v = setup.view;
+    out << "  \"view\": {\"orbit_trace\": " << (v.orbit_trace ? "true" : "false")
+        << ", \"scale\": " << fmt_num(v.scale) << "},\n";
+  }
   out << "  \"curve\": {\n";
   out << "    \"family\": \"piecewise-bezier\",\n";
   out << "    \"segments\": [\n";
@@ -949,6 +954,32 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
       }
     }
     out.tempo = sanitized(t);
+  }
+
+  // B5.7: how the editor shows the setup. Versions 1–6 have none: the trace on, the base
+  // size.
+  if (const JsonValue* p = root.get("view")) {
+    ViewPrefs vp = out.view;
+    if (p->kind != JsonValue::Kind::Object) {
+      note("view unusable: default view kept");
+    } else {
+      if (const JsonValue* v = p->get("orbit_trace")) {
+        if (v->kind == JsonValue::Kind::Bool) {
+          vp.orbit_trace = v->boolean;
+        } else {
+          note("view.orbit_trace unusable: default kept");
+        }
+      }
+      if (const JsonValue* v = p->get("scale")) {
+        double d = 0.0;
+        if (finite_number(v, d) && d >= kMinViewScale && d <= kMaxViewScale) {
+          vp.scale = d;
+        } else {
+          note("view.scale unusable (0.75 to 2): default kept");
+        }
+      }
+    }
+    out.view = vp;
   }
 
   if (const JsonValue* curve = root.get("curve")) {

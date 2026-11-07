@@ -8,7 +8,7 @@
 //
 // Not a ctest: timings depend on the machine. Run it by hand; the numbers go into the journal.
 //   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
-//   bounce-ink-bench --window <file.png>      (or --window-dark: on dark paper)
+//   bounce-ink-bench --window <file.png>
 //   bounce-ink-bench --only-drag              (the slow drag alone for 60 s, to profile it)
 //   bounce-ink-bench --hits-ab 1 [...]        (B5.4: each play scenario also run with its hits
 //                                              taken away before the editor sees them)
@@ -54,6 +54,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using bounce::plugin::BounceAudioProcessor;
 using bounce::plugin::BounceAudioProcessorEditor;
+using bounce::plugin::BounceView;
 using bounce::plugin::LiveSetup;
 
 double ms_since(Clock::time_point t0) {
@@ -72,7 +73,7 @@ struct Options {
   double density = 2.0;
   double seconds = 60.0;
   double fps = 60.0;
-  double scale = 1.0; // editor size, 1 = 1220 x 660
+  double scale = 1.0; // editor size, 1 = 1220 x 704 (B5.7: the view scaled as a whole)
   bool drag_only = false; // --only-drag: the drag scenario alone, for 60 s (to profile it)
   bool hits_ab = false;   // --hits-ab 1: the play scenarios again without hits (B5.4)
   bool trace_ab = false;  // --trace-ab 1: the play scenarios again without the trace (B5.5)
@@ -181,7 +182,8 @@ double paint_dirty(BounceAudioProcessorEditor& ed, juce::Image& target, double k
   {
     juce::Graphics g(target);
     g.addTransform(juce::AffineTransform::scale(static_cast<float>(k)));
-    g.reduceClipRegion(dirty.getBounds() + canvas.getPosition());
+    // The tiles in the editor's coordinates (B5.7: the view inside it may be scaled).
+    g.reduceClipRegion(ed.getLocalArea(&ed.view(), dirty.getBounds() + canvas.getPosition()));
     ed.paintEntireComponent(g, false);
   }
   return ms_since(t0);
@@ -208,8 +210,8 @@ Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bo
   proc.setSetup(with_balls(proc.getSetup(), 100, bowl));
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
-  ed.setSize(static_cast<int>(std::lround(1220 * o.scale)),
-             static_cast<int>(std::lround(660 * o.scale)));
+  ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale)),
+             static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
   ed.inkCanvas().setFixedDensity(o.density);
   ed.setOrbitTrace(trace);
   ed.setZoneGlow(glow);
@@ -271,8 +273,8 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   proc.setSetup(with_balls(proc.getSetup(), 100, false));
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
-  ed.setSize(static_cast<int>(std::lround(1220 * o.scale)),
-             static_cast<int>(std::lround(660 * o.scale)));
+  ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale)),
+             static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
   ed.inkCanvas().setFixedDensity(o.density);
   juce::Image target(juce::Image::ARGB, static_cast<int>(std::lround(ed.getWidth() * o.density)),
                      static_cast<int>(std::lround(ed.getHeight() * o.density)), true,
@@ -290,8 +292,9 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   const float hx = r.getX() + static_cast<float>((c.x + 6.5) / 13.0) * r.getWidth();
   const float hy = r.getBottom() - static_cast<float>((c.y + 1.0) / 9.0) * r.getHeight();
   auto source = juce::Desktop::getInstance().getMainMouseSource();
+  auto& view = ed.view(); // B5.7: the editor's contents (the canvas's coordinates are its)
   auto event = [&](juce::Point<float> at, juce::Point<float> down) {
-    return juce::MouseEvent(source, at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &ed, &ed,
+    return juce::MouseEvent(source, at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
                             juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
                             at != down);
   };
@@ -304,16 +307,16 @@ EditRun edit(const Options& o, float amplitude, float rate) {
     return st;
   };
   const juce::Point<float> down(hx, hy);
-  ed.mouseDown(event(down, down));
+  view.mouseDown(event(down, down));
   const long frames = static_cast<long>((o.drag_only ? o.seconds : std::min(o.seconds, 10.0)) * o.fps);
   for (long i = 0; i < frames; ++i) {
     const float dy = amplitude * std::sin(static_cast<float>(i) * rate) - 60.0f;
     const double e0 = thread_cpu_ms();
-    ed.mouseDrag(event(down + juce::Point<float>(0.0f, dy), down));
+    view.mouseDrag(event(down + juce::Point<float>(0.0f, dy), down));
     run.event_cpu.push_back(thread_cpu_ms() - e0);
     measure(run.drag);
   }
-  ed.mouseUp(event(down, down));
+  view.mouseUp(event(down, down));
   // Let go: the grains carry on to their places (at most 5 s).
   for (long i = 0; i < static_cast<long>(o.fps * 5.0); ++i) {
     if (measure(run.settle).raking == 0) {
@@ -328,7 +331,7 @@ EditRun edit(const Options& o, float amplitude, float rate) {
 }
 
 // The editor in a window for 3 s, 100 balls playing, the canvas driven only by its vblank.
-bool window_check(const char* png, bool dark) {
+bool window_check(const char* png) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
   BounceAudioProcessor proc;
@@ -338,10 +341,7 @@ bool window_check(const char* png, bool dark) {
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
   ed.setOpaque(true);
-  if (dark) {
-    ed.inkCanvas().setPaper(bounce::plugin::ink::Paper::Dark); // as the Dark paper switch does
-  }
-  ed.addToDesktop(juce::ComponentPeer::windowHasTitleBar);
+  ed.addToDesktop(0); // B5.7: no title bar (a fixed aspect ratio would count it in the height)
   ed.setTopLeftPosition(60, 60);
   ed.setVisible(true);
   proc.play();
@@ -371,11 +371,13 @@ bool window_check(const char* png, bool dark) {
     display = d->scale;
   }
   const auto& buf = canvas.buffer();
-  const bool built = buf.device_width() > 0 && canvas.density() == display;
-  std::printf("ink_bench: window: display scale %.2f, canvas density %.2f, paper %d x %d device "
-              "px, last paint %.3f ms: %s\n",
-              display, canvas.density(), buf.device_width(), buf.device_height(),
-              canvas.lastPaintMs(),
+  // B5.7: the canvas draws at the display's scale times the view's (the editor's size).
+  const double want = std::clamp(std::round(display * ed.viewScale() * 4.0) / 4.0, 1.0, 4.0);
+  const bool built = buf.device_width() > 0 && canvas.density() == want;
+  std::printf("ink_bench: window: editor %d x %d px (view scale %.3f), display scale %.2f, canvas "
+              "density %.2f, paper %d x %d device px, last paint %.3f ms: %s\n",
+              ed.getWidth(), ed.getHeight(), ed.viewScale(), display, canvas.density(),
+              buf.device_width(), buf.device_height(), canvas.lastPaintMs(),
               built ? "built by its vblank frames at the display's density"
                     : "NOT BUILT (no vblank frame, or the density missed the display's)");
   if (png != nullptr && built) {
@@ -396,11 +398,10 @@ bool window_check(const char* png, bool dark) {
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc == 3 && (std::strcmp(argv[1], "--window") == 0 ||
-                    std::strcmp(argv[1], "--window-dark") == 0)) {
+  if (argc == 3 && std::strcmp(argv[1], "--window") == 0) {
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;
-    return window_check(argv[2], std::strcmp(argv[1], "--window-dark") == 0) ? 0 : 1;
+    return window_check(argv[2]) ? 0 : 1;
   }
   Options o;
   if (argc >= 2 && std::strcmp(argv[1], "--only-drag") == 0) {
@@ -436,8 +437,8 @@ int main(int argc, char** argv) {
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
   juce::ScopedJuceInitialiser_GUI juce_init;
   {
-    const int w = static_cast<int>(std::lround(1220 * o.scale));
-    const int h = static_cast<int>(std::lround(660 * o.scale));
+    const int w = static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale));
+    const int h = static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale));
     std::printf("ink_bench: editor %d x %d px, density %.2f, %.0f s at %.0f fps, 100 balls\n", w,
                 h, o.density, o.seconds, o.fps);
   }

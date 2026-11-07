@@ -480,10 +480,24 @@ void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
   normalise(s);
   pushSetupToParams(s.gravity, s.line_count);
   std::lock_guard<std::mutex> lock(setup_mutex_);
+  s.view = setup_.view; // B5.7: the editor's view changes only through setViewPrefs
   setup_ = std::move(s);
   syncSetupFromParamsLocked();
   // Stopped: the audio side shows it at t = 0 at once. Running: kept for the next start.
   rt_->stage(setup_);
+}
+
+ViewPrefs BounceAudioProcessor::viewPrefs() const {
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  return setup_.view;
+}
+
+void BounceAudioProcessor::setViewPrefs(const ViewPrefs& view) {
+  // Display only: the audio thread's program is not touched (nothing of it is heard).
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  setup_.view = view;
+  setup_.view.scale = std::clamp(std::isfinite(view.scale) ? view.scale : 1.0, kMinViewScale,
+                                 kMaxViewScale);
 }
 
 void BounceAudioProcessor::play() { setParam(*run_param_, 1.0f); }

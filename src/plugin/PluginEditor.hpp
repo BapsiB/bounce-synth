@@ -3,19 +3,32 @@
 
 #include "InkCanvas.hpp"
 #include "PluginProcessor.hpp"
+#include "ink_look.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <functional>
 
 namespace bounce::plugin {
 
-class BounceAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                   private juce::Timer,
-                                   private juce::Button::Listener {
+// The editor's contents, laid out at one size (kBaseWidth × kBaseHeight logical px). B5.7:
+// the editor (below) scales it as a whole when it is resized, so the paper's grains, the
+// type and the controls keep their proportions at every size (the ink canvas draws at the
+// display's density times that scale).
+class BounceView : public juce::Component,
+                   private juce::Timer,
+                   private juce::Button::Listener {
 public:
-  explicit BounceAudioProcessorEditor(BounceAudioProcessor&);
-  ~BounceAudioProcessorEditor() override;
+  static constexpr int kBaseWidth = 1220;
+  static constexpr int kBaseHeight = 704;
+
+  BounceView(BounceAudioProcessor&, InkLookAndFeel&);
+  ~BounceView() override;
+
+  // B5.7: a host restored a state whose view (paper, trace, size) differs: the editor
+  // resizes itself to the restored scale.
+  std::function<void(const ViewPrefs&)> onViewRestored;
 
   void paint(juce::Graphics&) override;
   // B5.2: the guides, zones and handles, over the ink canvas.
@@ -34,12 +47,25 @@ public:
   void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
   // B5.6: the struck zone lit on the line (on; off only for the bench's A/B).
   void setZoneGlow(bool on) { zone_glow_ = on; }
+  // B5.7: reduced motion as the system asks for it (polled about once a second); a tool
+  // may fix it.
+  bool reducedMotion() const noexcept { return calm_; }
+  void setReducedMotion(bool calm) {
+    calm_ = calm;
+    calm_fixed_ = true;
+  }
 
 private:
   void timerCallback() override;
   // B1.3: edit_setup_ takes Gravity and Balls as the parameters hold them now.
   void syncFromParameters();
   void buttonClicked(juce::Button*) override;
+  // B5.7: paper and trace as `view` says, the switches to match (no notification).
+  void applyView(const ViewPrefs& view);
+  // B5.7: the switches' state into the processor (saved with the host's state).
+  void storeView();
+  // B5.7: the header, as the site's: the instrument's name, the house's, the beta mark.
+  void paintHeader(juce::Graphics& g) const;
 
   struct Viewport {
     double x_min = -6.5;
@@ -88,6 +114,10 @@ private:
   double maybeSnapX(double wx) const;
 
   BounceAudioProcessor& proc_;
+  InkLookAndFeel& look_; // B5.7: the editor's; its colours follow the paper
+  bool calm_ = false;       // B5.7: reduced motion
+  bool calm_fixed_ = false; // set by a tool: not polled
+  int calm_poll_ = 0;
   // B5.2: the paper (behind every other child; clicks go through to the editor).
   InkCanvas ink_canvas_;
   std::array<ink::BallSpot, kMaxLiveBalls> spots_{};
@@ -147,10 +177,7 @@ private:
   juce::ComboBox fall_box_;
   juce::Label tempo_label_;
   juce::Slider tempo_slider_;
-  // B5.2: white or dark paper (D33). Not saved yet: B5.7 styles it and saves it with the
-  // editor's state.
-  juce::ToggleButton paper_btn_{"Dark paper"};
-  // B5.5: the orbit trace on or off (not saved yet either).
+  // B5.5: the orbit trace on or off; B5.7: in the header, saved with the setup's view.
   juce::ToggleButton trace_btn_{"Orbit trace"};
   bool zone_glow_ = true; // B5.6
   // B2.7: the mapping panel, right of the canvas: Pitch, Notes (Dynamics), Rhythm. Plain
@@ -208,6 +235,41 @@ private:
   std::unique_ptr<SliderAttachment> vel_curve_attachment_;
   // B5.2: last, so it stops calling inkFrame() before anything else goes.
   juce::VBlankAttachment vblank_;
+
+  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceView)
+};
+
+// The plugin's editor: the view, scaled to the editor's size (B5.7: resizable from 0.75 to
+// 2 times the base size, at the base size's proportions; the size is saved with the setup's
+// view), in the ink LookAndFeel, with the tooltips.
+class BounceAudioProcessorEditor : public juce::AudioProcessorEditor {
+public:
+  explicit BounceAudioProcessorEditor(BounceAudioProcessor&);
+  ~BounceAudioProcessorEditor() override;
+
+  void paint(juce::Graphics&) override;
+  void resized() override;
+
+  BounceView& view() noexcept { return view_; }
+  InkLookAndFeel& look() noexcept { return look_; }
+  // The view's scale now (1: the base size).
+  double viewScale() const noexcept { return scale_; }
+
+  // For tools (ink bench): the view's own.
+  InkCanvas::FrameStats inkFrame(double now) { return view_.inkFrame(now); }
+  InkCanvas& inkCanvas() noexcept { return view_.inkCanvas(); }
+  void setOrbitTrace(bool on) { view_.setOrbitTrace(on); }
+  void setZoneGlow(bool on) { view_.setZoneGlow(on); }
+
+private:
+  void setScale(double scale);
+
+  BounceAudioProcessor& proc_;
+  InkLookAndFeel look_; // before the view: it outlives every control that uses it
+  BounceView view_;
+  juce::TooltipWindow tooltips_{this, 700};
+  double scale_ = 1.0;
+  bool sizing_done_ = false;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };

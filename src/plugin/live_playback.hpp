@@ -36,6 +36,18 @@ struct LiveBallSpec {
   double restitution = 1.0;
 };
 
+// B5.7: how the editor shows a setup: the orbit trace (B5.5) and the editor's size (white
+// paper only: the user dropped the dark paper). Display only: nothing here reaches
+// the audio thread or the MIDI. Saved with the setup (the host's state), so a reopened
+// project looks as it was left.
+inline constexpr double kMinViewScale = 0.75;
+inline constexpr double kMaxViewScale = 2.0;
+struct ViewPrefs {
+  bool orbit_trace = true;
+  double scale = 1.0;       // the editor's size, kMinViewScale … kMaxViewScale × its base size
+  bool operator==(const ViewPrefs&) const = default;
+};
+
 struct LiveSetup {
   bounce::core::curve::CompiledPiecewiseBezier curve{};
   double domain_min = -6.0;
@@ -55,6 +67,8 @@ struct LiveSetup {
   NoteShape notes{};
   // B2.6: Tempo lock and output quantize (tempo.hpp). Host parameters, saved with the setup.
   TempoSettings tempo{};
+  // B5.7: the editor's paper, trace and size, saved with the setup.
+  ViewPrefs view{};
 };
 
 // B5.4: where a hit struck, for the editor's dust and struck spots: the contact point
@@ -291,13 +305,16 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      "quantize": "off"|"1/4"|"1/8"|"1/16"|"1/32"|"1/4t"|"1/8t"|"1/16t", "swing": 50…75}.
 //      A state of version 1–5 has none and loads with the defaults (lock off, quantize off:
 //      as it sounded).
+//   7  B5.7: "view": {"orbit_trace": bool, "scale": 0.75…2}, how the editor shows the
+//      setup (display only). A state of version 1–6 has none and opens with the trace, at the
+//      base size. (A "paper" field, written by B5.7's first, uncommitted build, is skipped.)
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 6;
+inline constexpr int kSetupSchemaVersion = 7;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "PluginEditor.hpp"
 
+#include "reduced_motion.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -21,8 +23,10 @@ juce::Colour paper_colour(ink::Paper p) {
 }
 } // namespace
 
-BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
-    : AudioProcessorEditor(&p), proc_(p) {
+BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
+    : proc_(p), look_(look) {
+  setTitle("Bounce");
+  setOpaque(true);
   seen_setup_serial_ = proc_.setupSerial(); // before the copy: a restore in between reloads
   edit_setup_ = proc_.getSetup();
   sync_shared_controls(edit_setup_);
@@ -43,6 +47,9 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   addAndMakeVisible(balls_label_);
   addAndMakeVisible(status_label_);
 
+  play_btn_.setTitle("Play"); // B5.7: every control named for screen readers
+  pause_btn_.setTitle("Pause");
+  reset_btn_.setTitle("Reset");
   play_btn_.addListener(this);
   pause_btn_.addListener(this);
   reset_btn_.addListener(this);
@@ -106,26 +113,20 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     addAndMakeVisible(c);
   }
 
-  // B5.2: the paper (D33), white by default. Not saved yet: B5.7 saves it.
-  paper_btn_.setTitle("Dark paper");
-  paper_btn_.setTooltip("Light ink on dark paper, for dark hosts (not saved yet)");
-  paper_btn_.onClick = [this] {
-    ink_canvas_.setPaper(paper_btn_.getToggleState() ? ink::Paper::Dark : ink::Paper::White);
-    repaint(canvasBounds()); // the overlays change ink too; the tiles follow at the next frame
-  };
-  addAndMakeVisible(paper_btn_);
+  // B5.2's Dark paper switch is gone (the user: "remove dark paper"): white paper
+  // only (D33 amended).
   // B5.5: the orbit trace (D33), on by default. Off lifts it; on again starts a new one.
   trace_btn_.setTitle("Orbit trace");
   trace_btn_.setTooltip("Each flight leaves a faint trace: a periodic orbit prints one figure, "
-                        "a chaotic one a fog (not saved yet)");
-  trace_btn_.setToggleState(true, juce::dontSendNotification);
+                        "a chaotic one a fog");
+  trace_btn_.onClick = [this] { storeView(); };
   addAndMakeVisible(trace_btn_);
 
   // B2.7: the mapping panel. Every control is a host parameter, reachable by Tab and moved
   // by the arrow keys (Return opens a combo box's list).
   for (auto* h : {&pitch_header_, &notes_header_, &rhythm_header_}) {
-    h->setFont(juce::FontOptions(13.0f, juce::Font::bold));
-    h->setColour(juce::Label::textColourId, juce::Colour(0xffd0d8e4));
+    h->setFont(juce::FontOptions(17.0f, juce::Font::bold)); // B5.7: the group titles
+    h->setBorderSize(juce::BorderSize<int>(0, 2, 0, 0));
     addAndMakeVisible(h);
   }
   pitch_header_.setText("Pitch", juce::dontSendNotification);
@@ -175,9 +176,9 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &play_btn_, &pause_btn_, &reset_btn_, &gravity_slider_, &balls_slider_,
-             &follow_btn_, &restart_box_, &lock_btn_, &fall_box_, &tempo_slider_, &paper_btn_,
-             &trace_btn_, &source_box_,
+             &trace_btn_, &play_btn_, &pause_btn_, &reset_btn_, &gravity_slider_,
+             &balls_slider_, &follow_btn_, &restart_box_, &lock_btn_, &fall_box_,
+             &tempo_slider_, &source_box_,
              &root_slider_, &scale_box_, &range_slider_, &transpose_slider_, &length_mode_box_,
              &length_ms_slider_, &air_slider_, &vel_min_slider_, &vel_max_slider_,
              &vel_curve_slider_, &quantize_box_, &swing_slider_}) {
@@ -185,12 +186,32 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     }
   }
 
+  // B5.7: the labels in the house type (the LookAndFeel sets the face; this, the size).
+  for (auto* l : {&gravity_label_, &balls_label_, &restart_label_, &fall_label_, &tempo_label_,
+                  &source_label_, &root_label_, &scale_label_, &range_label_, &transpose_label_,
+                  &length_mode_label_, &length_ms_label_, &air_label_, &vel_min_label_,
+                  &vel_max_label_, &vel_curve_label_, &quantize_label_, &swing_label_}) {
+    l->setFont(juce::FontOptions(15.0f));
+  }
+  status_label_.setFont(juce::FontOptions(13.0f));
+  // A click on a button, a switch or a list does not leave a focus ring behind (the site's
+  // :focus-visible): only the keyboard moves the ring onto them. A clicked slider keeps
+  // the focus, so its arrow keys go on working.
+  for (juce::Component* c : std::initializer_list<juce::Component*>{
+           &play_btn_, &pause_btn_, &reset_btn_, &follow_btn_, &restart_box_, &lock_btn_,
+           &fall_box_, &trace_btn_, &source_box_, &scale_box_, &length_mode_box_,
+           &quantize_box_}) {
+    c->setMouseClickGrabsKeyboardFocus(false);
+  }
+
   status_label_.setJustificationType(juce::Justification::centredLeft);
   status_label_.setText(
       "Edit: drag line ends / Bézier. Balls N=1..100 on line (individual ball drag off).",
       juce::dontSendNotification);
 
-  setSize(1220, 660);
+  applyView(proc_.viewPrefs()); // B5.7: as the setup was last seen
+  calm_ = system_prefers_reduced_motion();
+  setSize(kBaseWidth, kBaseHeight);
   // B5.2: the timer keeps the status line and the controls; the canvas moves at the
   // display's vertical blank, and only when something on it moved.
   overlay_playing_ = proc_.isPlaying();
@@ -201,7 +222,7 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
       this, [this] { inkFrame(juce::Time::getMillisecondCounterHiRes() * 1.0e-3); });
 }
 
-BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
+BounceView::~BounceView() {
   play_btn_.removeListener(this);
   pause_btn_.removeListener(this);
   reset_btn_.removeListener(this);
@@ -212,23 +233,28 @@ namespace {
 constexpr int kPanelWidth = 250; // B2.7
 }
 
-juce::Rectangle<int> BounceAudioProcessorEditor::canvasBounds() const {
+namespace {
+constexpr int kHeaderHeight = 52; // B5.7
+constexpr int kBodyTop = kHeaderHeight + 84; // the header, then the two toolbar rows
+} // namespace
+
+juce::Rectangle<int> BounceView::canvasBounds() const {
   return getLocalBounds()
-      .withTrimmedTop(92)
+      .withTrimmedTop(kBodyTop)
       .withTrimmedBottom(28)
       .withTrimmedRight(kPanelWidth)
       .reduced(8);
 }
 
-juce::Rectangle<int> BounceAudioProcessorEditor::panelBounds() const {
+juce::Rectangle<int> BounceView::panelBounds() const {
   return getLocalBounds()
-      .withTrimmedTop(92)
+      .withTrimmedTop(kBodyTop)
       .withTrimmedBottom(28)
       .removeFromRight(kPanelWidth)
       .reduced(8);
 }
 
-void BounceAudioProcessorEditor::setUpPanelSlider(
+void BounceView::setUpPanelSlider(
     juce::Label& label, juce::Slider& slider, const char* name, const char* param,
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& attachment,
     const char* tooltip) {
@@ -244,7 +270,7 @@ void BounceAudioProcessorEditor::setUpPanelSlider(
   addAndMakeVisible(slider);
 }
 
-void BounceAudioProcessorEditor::setUpPanelBox(
+void BounceView::setUpPanelBox(
     juce::Label& label, juce::ComboBox& box, const char* name, const char* param,
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& attachment,
     const char* tooltip) {
@@ -263,7 +289,7 @@ void BounceAudioProcessorEditor::setUpPanelBox(
   addAndMakeVisible(box);
 }
 
-void BounceAudioProcessorEditor::worldToScreen(double wx, double wy, float& sx, float& sy) const {
+void BounceView::worldToScreen(double wx, double wy, float& sx, float& sy) const {
   const auto r = canvasBounds().toFloat();
   const double u = (wx - vp_.x_min) / (vp_.x_max - vp_.x_min);
   const double v = (wy - vp_.y_min) / (vp_.y_max - vp_.y_min);
@@ -271,7 +297,7 @@ void BounceAudioProcessorEditor::worldToScreen(double wx, double wy, float& sx, 
   sy = r.getBottom() - static_cast<float>(v) * r.getHeight();
 }
 
-void BounceAudioProcessorEditor::screenToWorld(float sx, float sy, double& wx, double& wy) const {
+void BounceView::screenToWorld(float sx, float sy, double& wx, double& wy) const {
   const auto r = canvasBounds().toFloat();
   const double u = static_cast<double>((sx - r.getX()) / r.getWidth());
   const double v = static_cast<double>((r.getBottom() - sy) / r.getHeight());
@@ -279,26 +305,26 @@ void BounceAudioProcessorEditor::screenToWorld(float sx, float sy, double& wx, d
   wy = vp_.y_min + v * (vp_.y_max - vp_.y_min);
 }
 
-double BounceAudioProcessorEditor::curveCenterX() const {
+double BounceView::curveCenterX() const {
   // Decision 26 / C-004-T4: fixed world x=0 (not domain midpoint).
   return curve_center_x(edit_setup_);
 }
 
-double BounceAudioProcessorEditor::snapThresholdWorldX() const {
+double BounceView::snapThresholdWorldX() const {
   const auto r = canvasBounds().toFloat();
   return snap_threshold_world_x(vp_.x_min, vp_.x_max, r.getWidth(), kCenterSnapPx);
 }
 
-double BounceAudioProcessorEditor::snapThresholdWorldY() const {
+double BounceView::snapThresholdWorldY() const {
   const auto r = canvasBounds().toFloat();
   return snap_threshold_world_y(vp_.y_min, vp_.y_max, r.getHeight(), kCenterSnapPx);
 }
 
-double BounceAudioProcessorEditor::maybeSnapX(double wx) const {
+double BounceView::maybeSnapX(double wx) const {
   return maybe_snap_x(wx, curveCenterX(), snapThresholdWorldX());
 }
 
-void BounceAudioProcessorEditor::syncFromParameters() {
+void BounceView::syncFromParameters() {
   edit_setup_.pitch = proc_.pitchMap(); // B2.7: the zones follow the Pitch parameters
   const double g = proc_.gravity();
   if (edit_setup_.gravity != g) {
@@ -315,7 +341,7 @@ void BounceAudioProcessorEditor::syncFromParameters() {
   }
 }
 
-BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
+BounceView::HandleId BounceView::hitTestHandle(
     float mx, float my) const {
   HandleId best{};
   float best_d2 = kHitPx * kHitPx;
@@ -359,7 +385,7 @@ BounceAudioProcessorEditor::HandleId BounceAudioProcessorEditor::hitTestHandle(
   return best;
 }
 
-void BounceAudioProcessorEditor::applyDrag(HandleId id, double wx, double wy) {
+void BounceView::applyDrag(HandleId id, double wx, double wy) {
   if (!id.valid()) {
     return;
   }
@@ -391,12 +417,47 @@ void BounceAudioProcessorEditor::applyDrag(HandleId id, double wx, double wy) {
   proc_.setSetup(edit_setup_);
 }
 
-void BounceAudioProcessorEditor::paint(juce::Graphics& g) {
-  // The canvas is the ink canvas (an opaque child); the overlays come after the children.
-  g.fillAll(juce::Colour(0xff1a1d24));
+void BounceView::paint(juce::Graphics& g) {
+  // B5.7: the whole editor is paper; the canvas is the ink canvas (an opaque child) and the
+  // overlays come after the children.
+  g.fillAll(look_.paperColour());
+  paintHeader(g);
+  // The mapping panel's groups, each over a faint rule of grains.
+  g.setColour(look_.inkColour(0.35f));
+  for (const auto* h : {&pitch_header_, &notes_header_, &rhythm_header_}) {
+    const auto r = h->getBounds().toFloat();
+    for (float x = r.getX() + 2.0f; x < r.getRight(); x += 2.5f) {
+      g.fillEllipse(x, r.getBottom() - 2.0f, 1.0f, 1.0f);
+    }
+  }
 }
 
-juce::Colour BounceAudioProcessorEditor::overlayInk(float alpha) const {
+// B5.7: as the site's header (cuicui-instruments.com): the name large in IM Fell, the beta
+// mark in a thin box, the house's name in italic after it. The switches sit on the right.
+void BounceView::paintHeader(juce::Graphics& g) const {
+  const auto ink = look_.inkColour();
+  const float base = 40.0f; // the baseline of the name
+  float x = 20.0f;
+  const auto name = InkLookAndFeel::brand(38.0f); // the name keeps the site's IM Fell
+  g.setColour(ink);
+  g.setFont(name);
+  g.drawSingleLineText("Bounce", static_cast<int>(x), static_cast<int>(base));
+  x += juce::GlyphArrangement::getStringWidth(name, "Bounce") + 9.0f;
+
+  const auto beta = InkLookAndFeel::brand(14.0f, true);
+  const float bw = juce::GlyphArrangement::getStringWidth(beta, "beta") + 14.0f;
+  const juce::Rectangle<float> badge(x, base - 24.0f, bw, 17.0f);
+  g.drawRoundedRectangle(badge, 3.0f, 1.0f);
+  g.setFont(beta);
+  g.drawText("beta", badge.translated(0.0f, -0.5f), juce::Justification::centred, false);
+  x += bw + 22.0f;
+
+  g.setColour(ink.withAlpha(0.75f));
+  g.setFont(InkLookAndFeel::brand(21.0f, true));
+  g.drawSingleLineText("Cuicui Instruments", static_cast<int>(x), static_cast<int>(base));
+}
+
+juce::Colour BounceView::overlayInk(float alpha) const {
   const auto& c = ink::paper_style(ink_canvas_.paper()).ink;
   return juce::Colour(c.r, c.g, c.b).withAlpha(alpha);
 }
@@ -404,7 +465,7 @@ juce::Colour BounceAudioProcessorEditor::overlayInk(float alpha) const {
 // B5.2: what is drawn over the paper, in the paper's ink: the zones, the centre guide, the
 // snap guides, the handles while editing, and the canvas's frame. The line and the balls are
 // grains in the ink canvas.
-void BounceAudioProcessorEditor::paintOverChildren(juce::Graphics& g) {
+void BounceView::paintOverChildren(juce::Graphics& g) {
   const auto canvas = canvasBounds();
   if (!g.clipRegionIntersects(canvas)) {
     return; // a control repainted elsewhere
@@ -500,7 +561,7 @@ void BounceAudioProcessorEditor::paintOverChildren(juce::Graphics& g) {
 }
 
 // B5.2: the overlays that stay put while the balls run, drawn into static_overlay_.
-void BounceAudioProcessorEditor::paintStaticOverlay(juce::Graphics& g) const {
+void BounceView::paintStaticOverlay(juce::Graphics& g) const {
   const auto canvas = canvasBounds();
   paintPitchZones(g);
 
@@ -520,7 +581,7 @@ void BounceAudioProcessorEditor::paintStaticOverlay(juce::Graphics& g) const {
 
 // B5.2: the ink canvas's frame: the balls where the audio thread last put them (B1.1), or
 // their start positions until it shows the program Play just started, and the line.
-InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
+InkCanvas::FrameStats BounceView::inkFrame(double now) {
   const auto& shown = proc_.pullDisplay();
   const bool live = proc_.isPlaying() && proc_.displayIsCurrent();
   const int n = std::clamp(live ? shown.ball_count : static_cast<int>(edit_setup_.balls.size()),
@@ -577,7 +638,8 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
     ink_canvas_.setZones(zones);
   }
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
-  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, false,
+  // B5.7: with reduced motion the bank jumps to its new shape and dust lies where it lands.
+  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, calm_,
                                     strikes_.data(), n_strikes, &motion);
   if (st.changed) {
     // This thread's share of a frame: stamping, the tiles, and the last paint of the image.
@@ -602,7 +664,7 @@ InkCanvas::FrameStats BounceAudioProcessorEditor::inkFrame(double now) {
 // bands on the paper any more; a hit lights its zone's stretches of the line itself
 // (ink_glow.hpp). What stays is each zone's note name along the bottom, where it fits (else
 // only on the Root's octaves).
-void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
+void BounceView::paintPitchZones(juce::Graphics& g) const {
   const PitchMap m = sanitized(edit_setup_.pitch);
   if (m.source != PitchSource::Position) {
     return; // Classic: the note follows the ball, not the place
@@ -612,8 +674,8 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
   const int k = notes_per_octave(scale_mask(m));
   const double w = m.field_half_width;
   const float bottom = canvas.getBottom() - 1.0f;
-  const float label_h = 14.0f;
-  g.setFont(juce::FontOptions(11.0f));
+  const float label_h = 16.0f;
+  g.setFont(InkLookAndFeel::type(12.0f)); // B5.7: the controls' type
 
   auto screen_x = [&](double wx) {
     float sx = 0.0f, sy = 0.0f;
@@ -653,8 +715,13 @@ void BounceAudioProcessorEditor::paintPitchZones(juce::Graphics& g) const {
   }
 }
 
-void BounceAudioProcessorEditor::resized() {
-  auto top = getLocalBounds().removeFromTop(52).reduced(8, 6);
+void BounceView::resized() {
+  // B5.7: the header: the switches at its right end.
+  {
+    auto head = getLocalBounds().removeFromTop(kHeaderHeight).reduced(14, 12);
+    trace_btn_.setBounds(head.removeFromRight(122)); // B5.5
+  }
+  auto top = getLocalBounds().withTrimmedTop(kHeaderHeight).removeFromTop(48).reduced(8, 6);
   play_btn_.setBounds(top.removeFromLeft(72));
   top.removeFromLeft(6);
   pause_btn_.setBounds(top.removeFromLeft(72));
@@ -675,7 +742,7 @@ void BounceAudioProcessorEditor::resized() {
   }
 
   // B2.6: the tempo row.
-  auto row = getLocalBounds().withTrimmedTop(48).removeFromTop(40).reduced(8, 6);
+  auto row = getLocalBounds().withTrimmedTop(kHeaderHeight + 44).removeFromTop(40).reduced(8, 6);
   lock_btn_.setBounds(row.removeFromLeft(110));
   row.removeFromLeft(4);
   fall_label_.setBounds(row.removeFromLeft(34));
@@ -683,10 +750,6 @@ void BounceAudioProcessorEditor::resized() {
   row.removeFromLeft(16);
   tempo_label_.setBounds(row.removeFromLeft(50));
   tempo_slider_.setBounds(row.removeFromLeft(200));
-  row.removeFromLeft(24);
-  paper_btn_.setBounds(row.removeFromLeft(110)); // B5.2
-  row.removeFromLeft(4);
-  trace_btn_.setBounds(row.removeFromLeft(110)); // B5.5
 
   ink_canvas_.setBounds(canvasBounds()); // B5.2
 
@@ -724,14 +787,14 @@ void BounceAudioProcessorEditor::resized() {
   status_label_.setBounds(bottom);
 }
 
-void BounceAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
+void BounceView::mouseDown(const juce::MouseEvent& e) {
   if (proc_.isPlaying()) {
     return;
   }
   drag_ = hitTestHandle(static_cast<float>(e.x), static_cast<float>(e.y));
 }
 
-void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
+void BounceView::mouseDrag(const juce::MouseEvent& e) {
   if (!drag_.valid() || proc_.isPlaying()) {
     return;
   }
@@ -775,7 +838,7 @@ void BounceAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
   repaint(canvasBounds()); // the handles and guides; the line's grains follow at the next frame
 }
 
-void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
+void BounceView::mouseUp(const juce::MouseEvent&) {
   drag_ = {};
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
@@ -783,14 +846,23 @@ void BounceAudioProcessorEditor::mouseUp(const juce::MouseEvent&) {
   repaint(canvasBounds());
 }
 
-void BounceAudioProcessorEditor::timerCallback() {
+void BounceView::timerCallback() {
   // The host restored a state (B1.2): show and edit the restored setup.
   if (const auto serial = proc_.setupSerial(); serial != seen_setup_serial_) {
     seen_setup_serial_ = serial;
     edit_setup_ = proc_.getSetup();
     drag_ = {};
     peer_snap_active_ = false;
+    applyView(edit_setup_.view); // B5.7: the restored trace and size
+    if (onViewRestored) {
+      onViewRestored(edit_setup_.view);
+    }
     repaint(canvasBounds());
+  }
+  // B5.7: the system's reduced motion, about once a second (the timer runs at 30 Hz).
+  if (!calm_fixed_ && ++calm_poll_ >= 30) {
+    calm_poll_ = 0;
+    calm_ = system_prefers_reduced_motion();
   }
   syncFromParameters();
   // B5.2: the overlays are repainted when what they show changes (the handles come and go
@@ -857,7 +929,7 @@ void BounceAudioProcessorEditor::timerCallback() {
       juce::dontSendNotification);
 }
 
-void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {
+void BounceView::buttonClicked(juce::Button* b) {
   // B1.3: Play and Pause set the Run parameter (a host sees and can record them).
   if (b == &play_btn_) {
     proc_.play();
@@ -871,6 +943,70 @@ void BounceAudioProcessorEditor::buttonClicked(juce::Button* b) {
     edit_setup_ = proc_.getSetup();
   }
   repaint();
+}
+
+// B5.7: the Orbit trace switch as the setup's view says.
+void BounceView::applyView(const ViewPrefs& view) {
+  trace_btn_.setToggleState(view.orbit_trace, juce::dontSendNotification);
+}
+
+void BounceView::storeView() {
+  ViewPrefs v = proc_.viewPrefs();
+  v.orbit_trace = trace_btn_.getToggleState();
+  proc_.setViewPrefs(v);
+}
+
+// ---- the editor ---------------------------------------------------------------------------
+
+BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
+    : AudioProcessorEditor(&p), proc_(p), view_(p, look_) {
+  const double saved_scale = proc_.viewPrefs().scale; // before the limits resize us
+  setOpaque(true);
+  addAndMakeVisible(view_);
+  setLookAndFeel(&look_); // after the view is a child: its controls take it at once
+  view_.onViewRestored = [this](const ViewPrefs& v) { setScale(v.scale); };
+  // B5.7: resizable from 0.75 to 2 times the base size, in its proportions.
+  constexpr double w = BounceView::kBaseWidth;
+  constexpr double h = BounceView::kBaseHeight;
+  setResizeLimits(static_cast<int>(std::lround(w * kMinViewScale)),
+                  static_cast<int>(std::lround(h * kMinViewScale)),
+                  static_cast<int>(std::lround(w * kMaxViewScale)),
+                  static_cast<int>(std::lround(h * kMaxViewScale)));
+  if (auto* c = getConstrainer()) {
+    c->setFixedAspectRatio(w / h);
+  }
+  setResizable(true, true);
+  setScale(saved_scale);
+  sizing_done_ = true; // from now on a new size is the user's (or the host's): saved
+}
+
+BounceAudioProcessorEditor::~BounceAudioProcessorEditor() { setLookAndFeel(nullptr); }
+
+void BounceAudioProcessorEditor::setScale(double scale) {
+  scale = std::clamp(std::isfinite(scale) ? scale : 1.0, kMinViewScale, kMaxViewScale);
+  setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * scale)),
+          static_cast<int>(std::lround(BounceView::kBaseHeight * scale)));
+}
+
+void BounceAudioProcessorEditor::paint(juce::Graphics& g) { g.fillAll(look_.paperColour()); }
+
+void BounceAudioProcessorEditor::resized() {
+  // The view keeps its base size and is scaled to fit the editor (the constrainer keeps the
+  // proportions; a host that sizes the window its own way gets the view fitted inside).
+  const double sx = static_cast<double>(getWidth()) / BounceView::kBaseWidth;
+  const double sy = static_cast<double>(getHeight()) / BounceView::kBaseHeight;
+  scale_ = std::clamp(std::min(sx, sy), 0.25, 4.0);
+  view_.setBounds(0, 0, BounceView::kBaseWidth, BounceView::kBaseHeight);
+  view_.setTransform(juce::AffineTransform::scale(static_cast<float>(scale_)));
+  if (!sizing_done_) {
+    return; // the constructor's own sizing (the limits, then the saved size)
+  }
+  ViewPrefs v = proc_.viewPrefs();
+  const double saved = std::clamp(scale_, kMinViewScale, kMaxViewScale);
+  if (!(std::abs(v.scale - saved) <= 0.0)) { // any change, bit for bit (no -Wfloat-equal)
+    v.scale = saved;
+    proc_.setViewPrefs(v);
+  }
 }
 
 } // namespace bounce::plugin

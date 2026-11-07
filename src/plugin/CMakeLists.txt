@@ -41,6 +41,16 @@ juce_add_plugin(BouncePlugin
 
 juce_generate_juce_header(BouncePlugin)
 
+# B5.7 (D35): the house type, IM Fell English (SIL OFL 1.1, assets/fonts/OFL.txt), built into
+# the binary: no font is fetched or installed.
+juce_add_binary_data(BounceFonts
+  NAMESPACE BinaryData
+  HEADER_NAME BinaryData.h
+  SOURCES
+    ${CMAKE_SOURCE_DIR}/assets/fonts/IMFeENrm28P.ttf
+    ${CMAKE_SOURCE_DIR}/assets/fonts/IMFeENit28P.ttf
+)
+
 target_sources(BouncePlugin
   PRIVATE
     PluginProcessor.cpp
@@ -49,6 +59,10 @@ target_sources(BouncePlugin
     PluginEditor.hpp
     InkCanvas.cpp
     InkCanvas.hpp
+    ink_look.cpp
+    ink_look.hpp
+    reduced_motion.cpp
+    reduced_motion.hpp
     live_playback.cpp
     live_playback.hpp
     collision_midi.hpp
@@ -80,6 +94,7 @@ target_link_libraries(BouncePlugin
   PRIVATE
     bounce-core
     bounce-plugin-ink
+    BounceFonts
     juce::juce_audio_utils
     juce::juce_audio_processors
     juce::juce_gui_basics
@@ -180,6 +195,8 @@ if(APPLE)
       PluginProcessor.cpp
       PluginEditor.cpp
       InkCanvas.cpp
+      ink_look.cpp
+      reduced_motion.cpp
   )
   target_include_directories(bounce-plugin-rt-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(bounce-plugin-rt-check
@@ -193,6 +210,7 @@ if(APPLE)
       bounce-plugin-live
       bounce-plugin-ink
       bounce-rt-trap
+      BounceFonts
       juce::juce_audio_utils
       juce::juce_audio_processors
       juce::juce_gui_basics
@@ -214,6 +232,8 @@ if(APPLE)
       PluginProcessor.cpp
       PluginEditor.cpp
       InkCanvas.cpp
+      ink_look.cpp
+      reduced_motion.cpp
   )
   target_include_directories(bounce-ink-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(bounce-ink-bench
@@ -226,6 +246,7 @@ if(APPLE)
     PRIVATE
       bounce-plugin-live
       bounce-plugin-ink
+      BounceFonts
       juce::juce_audio_utils
       juce::juce_audio_processors
       juce::juce_gui_basics
@@ -233,4 +254,40 @@ if(APPLE)
       juce::juce_recommended_config_flags
   )
   bounce_apply_fp_determinism(bounce-ink-bench)
+endif()
+
+# B5.7: the editor's controls and type, headless: sizes 0.75–2×, every control on the Tab
+# path and in the ink LookAndFeel, the view saved and restored, reduced motion.
+if(APPLE)
+  juce_add_console_app(bounce-editor-check PRODUCT_NAME "bounce-editor-check")
+  target_sources(bounce-editor-check
+    PRIVATE
+      editor_check_main.cpp
+      PluginProcessor.cpp
+      PluginEditor.cpp
+      InkCanvas.cpp
+      ink_look.cpp
+      reduced_motion.cpp
+  )
+  target_include_directories(bounce-editor-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_definitions(bounce-editor-check
+    PRIVATE
+      JUCE_MODAL_LOOPS_PERMITTED=1 # this tool only: to pump the view's timer (runDispatchLoopUntil)
+      JUCE_WEB_BROWSER=0
+      JUCE_USE_CURL=0
+      JUCE_STRICT_REFCOUNTEDPOINTER=1
+  )
+  target_link_libraries(bounce-editor-check
+    PRIVATE
+      bounce-plugin-live
+      bounce-plugin-ink
+      BounceFonts
+      juce::juce_audio_utils
+      juce::juce_audio_processors
+      juce::juce_gui_basics
+      juce::juce_gui_extra
+      juce::juce_recommended_config_flags
+  )
+  bounce_apply_fp_determinism(bounce-editor-check)
+  add_test(NAME bounce-editor-check COMMAND bounce-editor-check)
 endif()
