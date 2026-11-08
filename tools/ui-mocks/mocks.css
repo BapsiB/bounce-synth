@@ -1,0 +1,103 @@
+/* Bounce UI mocks (B5.8). Paper and ink as the house style (site.css, ink_look.cpp):
+   ink #18211b, accent #4c6b3c, white paper; controls in Helvetica Neue, the name in IM Fell. */
+@font-face { font-family: 'IM Fell'; src: url('../../assets/fonts/IMFeENrm28P.ttf'); }
+@font-face { font-family: 'IM Fell'; font-style: italic; src: url('../../assets/fonts/IMFeENit28P.ttf'); }
+
+:root { --ink: #18211b; --accent: #4c6b3c; --faint: #7a827c; --rule: #e1e4e1; --sans: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f3f0; color: var(--ink); font: 15px/1.4 var(--sans); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* page chrome (not part of the plugin) */
+.page-head { padding: 22px 24px 8px; display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap; }
+.page-head h1 { margin: 0; font: 400 34px/1 'IM Fell', Georgia, serif; }
+.page-head p { margin: 0; color: var(--faint); }
+.tabs { display: flex; gap: 4px; padding: 0 24px; }
+.tabs button { font: inherit; border: 0; background: none; padding: 8px 12px 10px; cursor: pointer; color: var(--faint); position: relative; }
+.tabs button[aria-selected=true] { color: var(--ink); }
+.tabs button[aria-selected=true]::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 2px; background: var(--ink); }
+.stage { padding: 12px 24px 0; }
+.scaler { transform-origin: 0 0; }
+.notes { max-width: 1220px; padding: 14px 24px 40px; }
+.notes h2 { font: 400 24px/1.2 'IM Fell', Georgia, serif; margin: 6px 0 6px; }
+.notes ul { margin: 0; padding-left: 20px; }
+.notes li { margin: 3px 0; }
+.notes .try { color: var(--accent); }
+
+/* ---- the plugin window ---- */
+.frame { width: 1220px; height: 704px; position: relative; background: #fff; overflow: hidden;
+  box-shadow: 0 1px 0 #d8dbd8, 0 8px 30px rgba(24, 33, 27, 0.08); font: 13px/1.3 var(--sans); }
+.mock { display: none; }
+.mock.on { display: block; }
+
+.head { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; padding: 0 22px; gap: 14px; }
+.word { font: 400 34px/1 'IM Fell', Georgia, serif; position: relative; top: 2px; }
+.beta { font: italic 12px/1 'IM Fell', Georgia, serif; border: 1px solid currentColor; border-radius: 3px; padding: 2px 6px 3px; position: relative; top: -8px; }
+.maker { font: italic 18px/1 'IM Fell', Georgia, serif; color: #3d463f; margin-left: 10px; position: relative; top: 4px; }
+.spacer { flex: 1; }
+
+/* paper */
+.paper { position: absolute; }
+.paper canvas { position: absolute; left: 0; top: 0; }
+.paper-tools { position: absolute; display: flex; gap: 6px; align-items: center; }
+
+/* groups: a small spaced title over a hairline */
+.sect { position: relative; }
+.sect h3 { margin: 0 0 7px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); font: 600 10.5px/1 var(--sans);
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); display: flex; align-items: baseline; gap: 8px; }
+.sect h3 .aside { margin-left: auto; letter-spacing: 0; text-transform: none; font-weight: 400; font-size: 11.5px; }
+.row { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-height: 26px; }
+.row + .row, .row + .draw, .draw + .row, .draw + .draw { margin-top: 4px; }
+.lbl { color: var(--faint); }
+.val { font-variant-numeric: tabular-nums; }
+
+/* segmented words: the chosen one in ink, underlined; the others faint */
+.seg { display: inline-flex; align-items: baseline; }
+.seg button { font: inherit; border: 0; background: none; padding: 4px 5px 6px; margin: 0; cursor: pointer; color: #9aa19c; position: relative; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-checked=true] { color: var(--ink); }
+.seg button[aria-checked=true]::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--ink); }
+.seg.small button { padding: 4px 4px 6px; }
+
+/* a number you drag up and down (or arrows, or the wheel) */
+.num { display: inline-block; min-width: 1.6em; text-align: center; padding: 1px 3px 2px; border-bottom: 1px dotted #9aa19c;
+  cursor: ns-resize; font-variant-numeric: tabular-nums; user-select: none; touch-action: none; }
+.num:hover, .num.dragging { border-bottom: 1px solid var(--ink); }
+.num.big { font-size: 20px; min-width: 2.2em; }
+
+/* a switch: a drawn box with a pen tick */
+.tog { font: inherit; border: 0; background: none; padding: 3px 4px; cursor: pointer; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+.tog svg { overflow: visible; }
+
+/* icon buttons */
+.ib { font: inherit; border: 0; background: none; padding: 0; cursor: pointer; color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+.ib .cap { font-size: 12px; color: var(--faint); }
+.ib:hover .cap { color: var(--ink); }
+
+/* a drawing that is also a control */
+.draw { position: relative; touch-action: none; user-select: none; }
+.draw svg { display: block; overflow: visible; }
+.draw.grab { cursor: grab; } .draw.ns { cursor: ns-resize; } .draw.ew { cursor: ew-resize; } .draw.ptr { cursor: pointer; }
+
+/* sentence controls (mock C) */
+.sentence { font-size: 14px; color: #3d463f; display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; justify-content: center; }
+.sentence select { font: inherit; color: var(--ink); border: 0; border-bottom: 1px dotted #9aa19c; background: none; padding: 1px 2px 2px; appearance: none; -webkit-appearance: none; cursor: pointer; field-sizing: content; }
+.sentence select:hover { border-bottom: 1px solid var(--ink); }
+
+/* drawer (mock C) */
+.drawer-tabs { position: absolute; right: 0; display: flex; flex-direction: column; gap: 2px; }
+.drawer-tabs button { font: inherit; writing-mode: vertical-rl; border: 0; background: none; color: #9aa19c; padding: 12px 8px; cursor: pointer; position: relative; letter-spacing: 0.06em; }
+.drawer-tabs button[aria-selected=true] { color: var(--ink); }
+.drawer-tabs button[aria-selected=true]::after { content: ''; position: absolute; top: 12px; bottom: 12px; left: 3px; width: 2px; background: var(--ink); }
+.drawer { position: absolute; background: rgba(255, 255, 255, 0.94); border-left: 1px solid var(--rule); padding: 16px 18px; transition: transform 0.25s ease, opacity 0.25s; }
+.drawer.closed { transform: translateX(40px); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+
+.host-tag { font-size: 10.5px; color: var(--faint); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 4px; }
+.status { position: absolute; font-size: 11px; color: #a3a9a4; font-variant-numeric: tabular-nums; }
+
+/* parts sheet */
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; max-width: 1240px; }
+.card { background: #fff; padding: 16px 18px 14px; box-shadow: 0 1px 0 #d8dbd8; font-size: 13px; }
+.card .cap { margin: 10px 0 0; color: #5b635d; font-size: 13px; line-height: 1.45; }
+.card .cap b { color: var(--ink); font-weight: 600; }
