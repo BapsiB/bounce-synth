@@ -284,15 +284,15 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   ed.inkFrame(now());
   paint_dirty(ed, target, o.density);
 
-  // Where the editor draws the centre handle (segment 0's last control, at x = 0), with
-  // the editor's viewport (x -6.5 … 6.5, y -1 … 8) over the canvas.
+  // Where the editor draws the centre handle (segment 0's last control, at x = 0), in the
+  // view's coordinates (B5.9: the view maps the paper's world itself).
   const auto setup = proc.getSetup();
   const auto c = setup.curve.segments[0].control[2];
-  const auto r = ed.inkCanvas().getBounds().toFloat();
-  const float hx = r.getX() + static_cast<float>((c.x + 6.5) / 13.0) * r.getWidth();
-  const float hy = r.getBottom() - static_cast<float>((c.y + 1.0) / 9.0) * r.getHeight();
-  auto source = juce::Desktop::getInstance().getMainMouseSource();
   auto& view = ed.view(); // B5.7: the editor's contents (the canvas's coordinates are its)
+  float hx = 0.0f;
+  float hy = 0.0f;
+  view.worldToScreen(c.x, c.y, hx, hy);
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
   auto event = [&](juce::Point<float> at, juce::Point<float> down) {
     return juce::MouseEvent(source, at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
                             juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,

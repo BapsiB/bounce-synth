@@ -51,8 +51,14 @@ double InkCanvas::wantedDensity() const {
     }
   }
   k *= juce::Component::getApproximateScaleFactorForComponent(this);
-  // Quarter steps, so a scale that wobbles in its last digits does not rebuild the paper.
-  return std::clamp(std::round(k * 4.0) / 4.0, 1.0, 4.0);
+  return densityFor(k);
+}
+
+double InkCanvas::densityFor(double scale) {
+  if (!std::isfinite(scale)) {
+    return 1.0;
+  }
+  return std::clamp(std::round(scale * 4.0) / 4.0, 1.0, kMaxDensity);
 }
 
 void InkCanvas::rebuild(double density) {

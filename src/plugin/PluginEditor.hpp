@@ -4,11 +4,14 @@
 #include "InkCanvas.hpp"
 #include "PluginProcessor.hpp"
 #include "ink_look.hpp"
+#include "ink_parts.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
 #include <functional>
+#include <memory>
+#include <vector>
 
 namespace bounce::plugin {
 
@@ -16,6 +19,11 @@ namespace bounce::plugin {
 // the editor (below) scales it as a whole when it is resized, so the paper's grains, the
 // type and the controls keep their proportions at every size (the ink canvas draws at the
 // display's density times that scale).
+//
+// B5.9 (D45, mock B): the header (the name, play / pause and reset, the trace switch), the
+// paper full width under it, and a rack of four panels under the paper: Motion, Pitch,
+// Notes, Rhythm (with Host in a plugin host). Every control is a part of ink_parts.hpp on
+// its host parameter; no slider is left.
 class BounceView : public juce::Component,
                    private juce::Timer,
                    private juce::Button::Listener {
@@ -37,6 +45,8 @@ public:
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
+  // B5.9: space plays and pauses (when Bounce, not the host, runs the balls).
+  bool keyPressed(const juce::KeyPress&) override;
 
   // B5.2: one frame of the ink canvas (the line and the balls as they are now). Called at
   // each vertical blank of the display; public so a tool can drive it without a window.
@@ -54,6 +64,12 @@ public:
     calm_ = calm;
     calm_fixed_ = true;
   }
+  // B5.9: the paper's world → view coordinates (tools find the line's handles with it).
+  void worldToScreen(double wx, double wy, float& sx, float& sy) const;
+  // B5.9 (tools): the parts' timer step, run at once (the parameters read again, every part
+  // refreshed), and what the parts are showing.
+  void refreshParts() { timerCallback(); }
+  const PartContext& partContext() const noexcept { return ctx_; }
 
 private:
   void timerCallback() override;
@@ -66,6 +82,10 @@ private:
   void storeView();
   // B5.7: the header, as the site's: the instrument's name, the house's, the beta mark.
   void paintHeader(juce::Graphics& g) const;
+  // B5.9: the rack's panels: their titles over a hairline, the rules between them.
+  void paintRack(juce::Graphics& g) const;
+  // B5.9: what the parts show besides their parameters, and which apply now.
+  void updateParts();
 
   struct Viewport {
     double x_min = -6.5;
@@ -89,29 +109,22 @@ private:
   void paintPitchZones(juce::Graphics& g) const; // B2.2
   // B5.2: the paper's ink at `alpha` (0 … 1), for what is drawn over the canvas.
   juce::Colour overlayInk(float alpha) const;
-  // B5.2: the zones, the centre guide and the frame (cached in static_overlay_).
+  // B5.2: the zones and the centre guide (cached in static_overlay_).
   void paintStaticOverlay(juce::Graphics& g) const;
-  void worldToScreen(double wx, double wy, float& sx, float& sy) const;
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
   juce::Rectangle<int> canvasBounds() const;
-  juce::Rectangle<int> panelBounds() const; // B2.7
-  // B2.7: one labelled slider or combo box on a host parameter, keyboard-focusable.
-  void setUpPanelSlider(juce::Label& label, juce::Slider& slider, const char* name,
-                        const char* param, std::unique_ptr<
-                            juce::AudioProcessorValueTreeState::SliderAttachment>& attachment,
-                        const char* tooltip);
-  void setUpPanelBox(juce::Label& label, juce::ComboBox& box, const char* name,
-                     const char* param,
-                     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>&
-                         attachment,
-                     const char* tooltip);
   // Fixed x=0 center (decision 26) + 6-px snap thresholds.
   double curveCenterX() const;
   double snapThresholdWorldX() const;
   double snapThresholdWorldY() const;
   double maybeSnapX(double wx) const;
+  ParamLink& link(const char* id);
+  // A part made, kept and shown (its refresh() runs at the timer).
+  template <typename T>
+  T& keep(std::unique_ptr<T> part);
+  Caption& caption(const juce::String& text, float height = part_type::kBody, float alpha = 0.6f);
 
   BounceAudioProcessor& proc_;
   InkLookAndFeel& look_; // B5.7: the editor's; its colours follow the paper
@@ -138,18 +151,11 @@ private:
   };
   StaticOverlayKey static_overlay_key_{};
   juce::Image static_overlay_;
-  // The ink's cost on this thread (stamping, tiles, painting), over the last frames.
-  int ink_frames_ = 0;
-  double ink_ms_sum_ = 0.0;
-  double ink_ms_worst_ = 0.0;
-  juce::String ink_stats_;
   LiveSetup edit_setup_;
   std::uint64_t seen_setup_serial_ = 0; // processor's setupSerial() edit_setup_ came from
+  bool fall_dirty_ = true;              // B5.9: the reference fall is measured again
   Viewport vp_{};
   HandleId drag_{};
-  bool playing_local_ = false;
-  double play_anchor_ms_ = 0.0;
-  double play_anchor_t_ = 0.0;
   bool snapped_last_drag_ = false;
   // Optional light feedback while a curve peer snap is active (C-004-T4).
   bool peer_snap_active_ = false;
@@ -157,82 +163,67 @@ private:
   bool peer_snap_show_x_ = false;
   double peer_snap_guide_y_ = 0.0;
   double peer_snap_guide_x_ = 0.0;
-
-  juce::TextButton play_btn_{"Play"};
-  juce::TextButton pause_btn_{"Pause"};
-  juce::TextButton reset_btn_{"Reset"};
-  juce::Slider gravity_slider_;
-  juce::Label gravity_label_;
-  juce::Slider balls_slider_;
-  juce::Label balls_label_;
-  juce::Label status_label_;
-  // B1.4: Follow host and Restart every (hidden in the Standalone app: no host transport).
-  juce::ToggleButton follow_btn_{"Follow host"};
-  juce::Label restart_label_;
-  juce::ComboBox restart_box_;
-  bool show_transport_ = true;
-  // B2.6: Tempo lock, Fall, Tempo (used when the host gives none), Quantize, Swing.
-  juce::ToggleButton lock_btn_{"Tempo lock"};
-  juce::Label fall_label_;
-  juce::ComboBox fall_box_;
-  juce::Label tempo_label_;
-  juce::Slider tempo_slider_;
-  // B5.5: the orbit trace on or off; B5.7: in the header, saved with the setup's view.
-  juce::ToggleButton trace_btn_{"Orbit trace"};
   bool zone_glow_ = true; // B5.6
-  // B2.7: the mapping panel, right of the canvas: Pitch, Notes (Dynamics), Rhythm. Plain
-  // JUCE controls on the host parameters; styled in B5.7.
-  juce::Label pitch_header_;
-  juce::Label source_label_;
-  juce::ComboBox source_box_;
-  juce::Label root_label_;
-  juce::Slider root_slider_;
-  juce::Label scale_label_;
-  juce::ComboBox scale_box_;
-  juce::Label range_label_;
-  juce::Slider range_slider_;
-  juce::Label transpose_label_;
-  juce::Slider transpose_slider_;
-  juce::Label notes_header_;
-  juce::Label length_mode_label_;
-  juce::ComboBox length_mode_box_;
-  juce::Label length_ms_label_;
-  juce::Slider length_ms_slider_;
-  juce::Label air_label_;
-  juce::Slider air_slider_;
-  juce::Label vel_min_label_;
-  juce::Slider vel_min_slider_;
-  juce::Label vel_max_label_;
-  juce::Slider vel_max_slider_;
-  juce::Label vel_curve_label_;
-  juce::Slider vel_curve_slider_;
-  juce::Label rhythm_header_;
-  juce::Label quantize_label_;
-  juce::ComboBox quantize_box_;
-  juce::Label swing_label_;
-  juce::Slider swing_slider_;
-  // B1.3: the sliders are the host parameters (after the sliders: destroyed first).
-  using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
-  std::unique_ptr<SliderAttachment> gravity_attachment_;
-  std::unique_ptr<SliderAttachment> balls_attachment_;
+  bool show_transport_ = true; // B1.4: Follow host and Restart every (not in the Standalone)
+
+  // B5.9: what the parts show (hits, tempo, the mapping) and their parameters.
+  PartContext ctx_;
+  NoteShape notes_{};
+  std::vector<std::unique_ptr<ParamLink>> links_;
+  std::vector<std::unique_ptr<juce::Component>> owned_;
+  std::vector<InkPart*> parts_;
+
+  // The header: play / pause, reset; the trace switch (B5.5, saved with the setup's view).
+  GlyphButton play_btn_;
+  GlyphButton reset_btn_;
+  GlyphButton trace_btn_;
+  // Motion.
+  DragNumber* balls_num_ = nullptr;
+  Caption* balls_caption_ = nullptr;
+  BallRings* rings_ = nullptr;
+  WordChoice* time_words_ = nullptr; // Free / Tempo (the Tempo lock)
+  Caption* g_caption_ = nullptr;
+  DragNumber* gravity_num_ = nullptr;
+  WordChoice* fall_words_ = nullptr;
+  DragNumber* tempo_num_ = nullptr;
+  Caption* bpm_caption_ = nullptr;
+  FallDrawing* fall_draw_ = nullptr;
+  // Pitch.
+  WordChoice* source_words_ = nullptr;
+  Caption* range_text_ = nullptr;
+  WordChoice* scale_words_ = nullptr;
+  KeysDrawing* keys_ = nullptr;
+  std::array<Caption*, 3> pitch_captions_{};
+  DragNumber* root_num_ = nullptr;
+  DragNumber* range_num_ = nullptr;
+  DragNumber* transpose_num_ = nullptr;
+  // Notes.
+  WordChoice* length_words_ = nullptr;
+  DragNumber* length_num_ = nullptr;
+  DragNumber* air_num_ = nullptr;
+  Caption* legato_caption_ = nullptr;
+  LengthDrawing* length_draw_ = nullptr;
+  VelocityDrawing* vel_draw_ = nullptr;
+  std::array<Caption*, 3> vel_captions_{};
+  DragNumber* vmin_num_ = nullptr;
+  DragNumber* vmax_num_ = nullptr;
+  DragNumber* vcurve_num_ = nullptr;
+  // Rhythm.
+  Caption* grid_caption_ = nullptr;
+  WordChoice* grid_words_ = nullptr;
+  juce::ToggleButton triplets_btn_{"triplets"};
+  GridDrawing* grid_draw_ = nullptr;
+  Caption* swing_caption_ = nullptr;
+  DragNumber* swing_num_ = nullptr;
+  Caption* swing_hint_ = nullptr;
+  // Host (B1.4; hidden in the Standalone app: no host transport).
+  juce::ToggleButton follow_btn_{"Follow host"};
+  Caption* restart_caption_ = nullptr;
+  WordChoice* restart_words_ = nullptr;
+  Caption* bars_caption_ = nullptr;
+  // The status line, at the paper's foot.
+  Caption* status_ = nullptr;
   std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> follow_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> restart_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> lock_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fall_attachment_;
-  std::unique_ptr<SliderAttachment> tempo_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> quantize_attachment_;
-  std::unique_ptr<SliderAttachment> swing_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> source_attachment_;
-  std::unique_ptr<SliderAttachment> root_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> scale_attachment_;
-  std::unique_ptr<SliderAttachment> range_attachment_;
-  std::unique_ptr<SliderAttachment> transpose_attachment_;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> length_mode_attachment_;
-  std::unique_ptr<SliderAttachment> length_ms_attachment_;
-  std::unique_ptr<SliderAttachment> air_attachment_;
-  std::unique_ptr<SliderAttachment> vel_min_attachment_;
-  std::unique_ptr<SliderAttachment> vel_max_attachment_;
-  std::unique_ptr<SliderAttachment> vel_curve_attachment_;
   // B5.2: last, so it stops calling inkFrame() before anything else goes.
   juce::VBlankAttachment vblank_;
 
@@ -249,6 +240,8 @@ public:
 
   void paint(juce::Graphics&) override;
   void resized() override;
+  // B5.9: keys no control took (space plays and pauses) go to the view.
+  bool keyPressed(const juce::KeyPress& k) override { return view_.keyPressed(k); }
 
   BounceView& view() noexcept { return view_; }
   InkLookAndFeel& look() noexcept { return look_; }

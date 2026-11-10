@@ -26,9 +26,18 @@ public:
   ink::Paper paper() const noexcept { return paper_; }
 
   // Device px per logical px. 0 (the default) follows the display the canvas is on (2 on a
-  // Retina screen); tools fix it to measure at a given density.
+  // Retina screen) times the editor's size, at most kMaxDensity; tools fix it to measure at a
+  // given density (not capped).
   void setFixedDensity(double density);
   double density() const noexcept { return buffer_.density(); }
+
+  // D47 (the user: "Cap at density 3"): above 3 device px per logical px (the 2×
+  // editor on a Retina screen asks 4) a frame costs more than its 4 ms budget, and the grains
+  // are already finer than the eye resolves at that size.
+  static constexpr double kMaxDensity = 3.0;
+  // The density drawn at for a display scale times the editor's scale: quarter steps (so a
+  // scale that wobbles in its last digits does not rebuild the paper), 1 to kMaxDensity.
+  static double densityFor(double scale);
 
   // B5.6: how the line is cut into notes (count 0: no zones, nothing lights). A hit lights
   // its zone's stretches of the line from the next frame.

@@ -21,10 +21,92 @@ juce::Colour paper_colour(ink::Paper p) {
   const auto& c = ink::paper_style(p).paper;
   return juce::Colour(c.r, c.g, c.b);
 }
+
+// B5.9: mock B's places (tools/ui-mocks/mocks.js, mockB), in the view's 1220 × 704 px.
+constexpr int kHeaderHeight = 56;
+constexpr int kPaperX = 12;
+constexpr int kPaperW = 1196;
+constexpr int kPaperH = 370;
+constexpr int kRackTop = 440;
+constexpr int kRackH = 256;
+constexpr int kPanelPad = 16;
+constexpr int kRowH = 26;
+// The paper's world: the same heights as before (the ball line at 7, the line from 0); the
+// width follows the paper so a unit is as long across as up.
+constexpr double kWorldBottom = -0.8;
+constexpr double kWorldTop = 8.0;
+
+// The panels' columns: four equal ones across the paper's width.
+juce::Rectangle<int> panel(int i) {
+  const int w = kPaperW / 4;
+  return {kPaperX + i * w + kPanelPad, kRackTop + 12, w - 2 * kPanelPad, kRackH - 12};
+}
+
+// Places children left to right in a row, each at its width.
+struct Row {
+  int x;
+  int y;
+  int h = kRowH;
+  int right = 1 << 20;
+  void add(juce::Component& c, int w, int gap = 8) {
+    c.setBounds(x, y, std::min(w, std::max(0, right - x)), h);
+    x += w + gap;
+  }
+  // From the right end, leftwards.
+  void addRight(juce::Component& c, int w, int gap = 8) {
+    right -= w;
+    c.setBounds(right, y, w, h);
+    right -= gap;
+  }
+};
+
+const char* const kFallWords[] = {"\xc2\xbc", "\xc2\xbd", "1", "2", "4"}; // ¼ ½ 1 2 4
+
+// Quantize as words and a triplets switch (one parameter, kGridChoices: Off, 1/4, 1/8,
+// 1/16, 1/32, 1/4 T, 1/8 T, 1/16 T).
+constexpr int kGridStraight = 5; // the words
+int grid_word(int index) { return index < kGridStraight ? index : index - 4; }
+bool grid_triplet(int index) { return index >= kGridStraight; }
+bool grid_has_triplet(int word) { return word >= 1 && word <= 3; }
+int grid_index(int word, bool triplet) {
+  return triplet && grid_has_triplet(word) ? word + 4 : word;
+}
+
+int choice_index(juce::RangedAudioParameter& p) {
+  return static_cast<int>(std::lround(p.convertFrom0to1(p.getValue())));
+}
+
+juce::String signed_text(int v, const char* unit) {
+  return juce::String::fromUTF8(v > 0 ? "+" : v < 0 ? "\xe2\x88\x92" : "\xc2\xb1") +
+         juce::String(std::abs(v)) + unit;
+}
 } // namespace
 
+ParamLink& BounceView::link(const char* id) {
+  auto* p = proc_.parameters().getParameter(id);
+  jassert(p != nullptr);
+  links_.push_back(std::make_unique<ParamLink>(*p));
+  return *links_.back();
+}
+
+template <typename T>
+T& BounceView::keep(std::unique_ptr<T> part) {
+  T& ref = *part;
+  addAndMakeVisible(ref);
+  if constexpr (std::is_base_of_v<InkPart, T>) {
+    parts_.push_back(&ref);
+  }
+  owned_.push_back(std::move(part));
+  return ref;
+}
+
+Caption& BounceView::caption(const juce::String& text, float height, float alpha) {
+  return keep(std::make_unique<Caption>(look_, ctx_, text, height, alpha));
+}
+
 BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
-    : proc_(p), look_(look) {
+    : proc_(p), look_(look), play_btn_(look, GlyphButton::Kind::PlayPause),
+      reset_btn_(look, GlyphButton::Kind::Reset), trace_btn_(look, GlyphButton::Kind::Trace) {
   setTitle("Bounce");
   setOpaque(true);
   seen_setup_serial_ = proc_.setupSerial(); // before the copy: a restore in between reloads
@@ -36,186 +118,216 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     regenerate_line_balls(edit_setup_);
     proc_.setSetup(edit_setup_);
   }
+  // B1.4: the host's transport. The Standalone app has none.
+  show_transport_ = proc_.wrapperType != juce::AudioProcessor::wrapperType_Standalone;
 
   addAndMakeVisible(ink_canvas_); // first: behind every other child
-  addAndMakeVisible(play_btn_);
-  addAndMakeVisible(pause_btn_);
-  addAndMakeVisible(reset_btn_);
-  addAndMakeVisible(gravity_slider_);
-  addAndMakeVisible(gravity_label_);
-  addAndMakeVisible(balls_slider_);
-  addAndMakeVisible(balls_label_);
-  addAndMakeVisible(status_label_);
 
-  play_btn_.setTitle("Play"); // B5.7: every control named for screen readers
-  pause_btn_.setTitle("Pause");
-  reset_btn_.setTitle("Reset");
-  play_btn_.addListener(this);
-  pause_btn_.addListener(this);
-  reset_btn_.addListener(this);
+  // ---- the header: play / pause and reset in the middle, the trace switch at the right.
+  for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_}) {
+    addAndMakeVisible(b);
+    b->addListener(this);
+  }
+  play_btn_.getProperties().set("param", param_id::kRun);
+  play_btn_.setTooltip("Play / pause (space)");
+  reset_btn_.setTooltip("Reset: the balls back on the ball line");
+  trace_btn_.setTooltip("Orbit trace: each flight leaves a faint trace; a periodic orbit prints "
+                        "one figure, a chaotic one a fog");
+  trace_btn_.getProperties().set("view", "orbit_trace");
 
-  // B1.3: the sliders drive the host parameters (range, value and automation gestures
-  // come from the attachment); the timer brings the setup in line with them.
-  gravity_label_.setText("Gravity", juce::dontSendNotification);
-  gravity_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
-  gravity_slider_.setTitle("Gravity");
-  gravity_attachment_ = std::make_unique<SliderAttachment>(proc_.parameters(),
-                                                           param_id::kGravity, gravity_slider_);
-  gravity_slider_.setNumDecimalPlacesToDisplay(2);
+  using Spec = DragNumber::Spec;
+  auto& balls = link(param_id::kBalls);
+  auto& gravity = link(param_id::kGravity);
+  auto& lock = link(param_id::kTempoLock);
+  auto& fall = link(param_id::kFall);
+  auto& tempo = link(param_id::kTempo);
+  auto& source = link(param_id::kPitchSource);
+  auto& root = link(param_id::kRoot);
+  auto& scale = link(param_id::kScale);
+  auto& range = link(param_id::kRange);
+  auto& transpose = link(param_id::kTranspose);
+  auto& length_mode = link(param_id::kNoteLength);
+  auto& length_ms = link(param_id::kLengthMs);
+  auto& air = link(param_id::kAirPercent);
+  auto& vmin = link(param_id::kVelocityMin);
+  auto& vmax = link(param_id::kVelocityMax);
+  auto& vcurve = link(param_id::kVelocityCurve);
+  auto& quantize = link(param_id::kQuantize);
+  auto& swing = link(param_id::kSwing);
+  auto& restart = link(param_id::kRestartBars);
 
-  balls_label_.setText("Balls", juce::dontSendNotification);
-  balls_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
-  balls_slider_.setSliderStyle(juce::Slider::LinearHorizontal);
-  balls_slider_.setTitle("Balls");
-  balls_attachment_ =
-      std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kBalls, balls_slider_);
+  // ---- Motion: the balls, free or in tempo, the fall.
+  balls_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Balls", balls,
+      Spec{1.0f, 4.0f, false, [](float v) { return juce::String(static_cast<int>(v)); }}));
+  balls_num_->setTip("Balls on the ball line (1 to 100); a change while running waits for the "
+                     "next start");
+  balls_caption_ = &caption("balls");
+  rings_ = &keep(std::make_unique<BallRings>(look_, ctx_, balls));
+  time_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Time", lock, {"Free", "Tempo"}));
+  time_words_->setTips({"Free: gravity as you set it", "Tempo: gravity from the tempo, so a ball "
+                                                       "dropped at the centre falls for the beats chosen"});
+  g_caption_ = &caption("g");
+  gravity_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Gravity", gravity,
+      Spec{0.1f, 3.0f, false, [](float v) { return juce::String(v, 1); }}));
+  gravity_num_->setTip("Gravity (1 to 30); each ball takes a change at its next contact");
+  fall_words_ = &keep(WordChoice::onChoice(
+      look_, ctx_, "Fall in beats", fall,
+      {juce::String::fromUTF8(kFallWords[0]), juce::String::fromUTF8(kFallWords[1]), "1", "2", "4"},
+      part_type::kBody));
+  fall_words_->setTips({"a quarter beat fall", "a half beat fall", "a one beat fall",
+                        "a two beat fall", "a four beat fall"});
+  tempo_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Tempo", tempo,
+      Spec{1.0f, 3.0f, false, [](float v) { return juce::String(v, 0); }}));
+  tempo_num_->setTip("Tempo, used when the host gives none (the Standalone app)");
+  bpm_caption_ = &caption("BPM");
+  fall_draw_ = &keep(std::make_unique<FallDrawing>(look_, ctx_, gravity, lock, fall));
 
-  // B1.4: the host's transport. The Standalone app has none, so it keeps Play and Pause.
-  show_transport_ = proc_.wrapperType != juce::AudioProcessor::wrapperType_Standalone;
+  // ---- Pitch: what the zones play.
+  source_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Pitch source", source,
+                                             {"Position", "Classic"}));
+  source_words_->setTips({"Position: the note follows where a ball lands",
+                          "Classic: each ball has its own note"});
+  range_text_ = &caption({}, part_type::kBody, 1.0f);
+  range_text_->setJustification(juce::Justification::centredRight);
+  scale_words_ = &keep(WordChoice::onChoice(
+      look_, ctx_, "Scale", scale, {"Major", "Minor", "Penta", "Dorian", "Chrom", "Custom"},
+      part_type::kSmall + 0.5f));
+  scale_words_->setTips({"major", "natural minor", "major pentatonic", "dorian", "all twelve",
+                         "the setup's own (all twelve unless the setup says otherwise)"});
+  keys_ = &keep(std::make_unique<KeysDrawing>(look_, ctx_, root, range));
+  pitch_captions_[0] = &caption("root");
+  root_num_ = &keep(std::make_unique<DragNumber>(look_, ctx_, "Root", root,
+                                                 Spec{1.0f, 6.0f, false, {}}));
+  root_num_->setTip("The note at the centre; double-click to type a number or a name (C3, F#4)");
+  pitch_captions_[1] = &caption(juce::String::fromUTF8("\xc2\xb7 over"));
+  range_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Range", range,
+      Spec{1.0f, 12.0f, false, [](float v) { return juce::String(static_cast<int>(v)) + " oct"; }}));
+  range_num_->setTip("Octaves from the centre to the field's edge");
+  pitch_captions_[2] = &caption(juce::String::fromUTF8("\xc2\xb7 shift"));
+  transpose_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Transpose", transpose,
+      Spec{1.0f, 6.0f, false, [](float v) { return signed_text(static_cast<int>(std::lround(v)), " st"); }}));
+  transpose_num_->setTip("Semitones added to every Position note");
+
+  // ---- Notes: length and velocity.
+  length_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Note length", length_mode,
+                                             {"Fixed", "To next hit", "Air time"},
+                                             part_type::kSmall + 0.5f));
+  length_words_->setTips({"Fixed: the length set here", "Until the ball's next hit (legato)",
+                          "A share of the flight to the ball's next hit"});
+  length_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Length", length_ms,
+      Spec{1.0f, 3.0f, true, [](float v) {
+             return v >= 1000.0f ? juce::String(v / 1000.0f, 2) + " s"
+                                 : juce::String(static_cast<int>(std::lround(v))) + " ms";
+           }}));
+  length_num_->setTip("Fixed note length; also used when a ball's next hit is not known");
+  air_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Air share", air,
+      Spec{1.0f, 2.0f, false, [](float v) {
+             return juce::String(static_cast<int>(std::lround(v))) + " % of the flight";
+           }}));
+  air_num_->setTip("Air time: the share of the flight a note lasts");
+  legato_caption_ = &caption("legato");
+  length_draw_ = &keep(std::make_unique<LengthDrawing>(look_, ctx_, length_mode, length_ms, air));
+  vel_draw_ = &keep(std::make_unique<VelocityDrawing>(look_, ctx_, vmin, vmax, vcurve));
+  vel_captions_[0] = &caption("velocity");
+  vmin_num_ = &keep(std::make_unique<DragNumber>(look_, ctx_, "Velocity min", vmin,
+                                                 Spec{1.0f, 2.0f, false, {}}));
+  vmin_num_->setTip("Velocity of the softest hit");
+  vel_captions_[1] = &caption("to");
+  vmax_num_ = &keep(std::make_unique<DragNumber>(look_, ctx_, "Velocity max", vmax,
+                                                 Spec{1.0f, 2.0f, false, {}}));
+  vmax_num_->setTip("Velocity of the hardest hit");
+  vel_captions_[2] = &caption(juce::String::fromUTF8("\xc2\xb7 curve"));
+  vcurve_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Velocity curve", vcurve,
+      Spec{0.01f, 2.0f, false, [](float v) {
+             return juce::String::fromUTF8(v >= 0.0f ? "+" : "\xe2\x88\x92") +
+                    juce::String(std::abs(v), 2);
+           }}));
+  vcurve_num_->setTip("0: linear; above 0 favours loud hits, below soft ones");
+
+  // ---- Rhythm: quantize, swing; then Host.
+  grid_caption_ = &caption("grid");
+  {
+    auto* q = &quantize;
+    grid_words_ = &keep(std::make_unique<WordChoice>(
+        look_, ctx_, "Quantize", juce::StringArray{"Off", "1/4", "1/8", "1/16", "1/32"},
+        [q] { return grid_word(choice_index(q->param())); },
+        [q](int w) {
+          q->setOnce(static_cast<float>(grid_index(w, grid_triplet(choice_index(q->param())))));
+        },
+        part_type::kSmall + 0.5f));
+    grid_words_->getProperties().set("param", param_id::kQuantize);
+    grid_words_->setTips({"Notes as they fall", "Each note delayed to the next quarter",
+                          "... to the next eighth", "... to the next sixteenth",
+                          "... to the next thirty-second"});
+    triplets_btn_.setTitle("Triplets");
+    triplets_btn_.setTooltip("The grid in triplets (1/4, 1/8 and 1/16)");
+    triplets_btn_.getProperties().set("param", param_id::kQuantize);
+    triplets_btn_.setMouseClickGrabsKeyboardFocus(false);
+    triplets_btn_.onClick = [this, q] {
+      const int i = choice_index(q->param());
+      q->setOnce(static_cast<float>(grid_index(grid_word(i), triplets_btn_.getToggleState())));
+    };
+    addAndMakeVisible(triplets_btn_);
+  }
+  grid_draw_ = &keep(std::make_unique<GridDrawing>(look_, ctx_, quantize, swing));
+  swing_caption_ = &caption("swing");
+  swing_num_ = &keep(std::make_unique<DragNumber>(
+      look_, ctx_, "Swing", swing,
+      Spec{1.0f, 4.0f, false, [](float v) { return juce::String(static_cast<int>(std::lround(v))) + " %"; }}));
+  swing_num_->setTip("Where every second grid line falls in its pair (50 %: straight)");
+  swing_hint_ = &caption(juce::String::fromUTF8("\xc2\xb7 or drag the bar sideways"),
+                         part_type::kSmall, 0.5f);
   follow_btn_.setTitle("Follow host");
   follow_btn_.setTooltip("Start, stop and restart with the host's transport");
+  follow_btn_.getProperties().set("param", param_id::kFollowHost);
+  follow_btn_.setMouseClickGrabsKeyboardFocus(false);
   follow_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
       proc_.parameters(), param_id::kFollowHost, follow_btn_);
-  restart_label_.setText("Restart", juce::dontSendNotification);
-  restart_box_.setTitle("Restart every");
-  restart_box_.addItemList({"Off", "1 bar", "2 bars", "4 bars", "8 bars"}, 1);
-  restart_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-      proc_.parameters(), param_id::kRestartBars, restart_box_);
-  if (show_transport_) {
-    addAndMakeVisible(follow_btn_);
-    addAndMakeVisible(restart_label_);
-    addAndMakeVisible(restart_box_);
-  }
-
-  // B2.6: tempo. Attachments fill the combo boxes' items from the parameters' choices.
-  using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-  lock_btn_.setTitle("Tempo lock");
-  lock_btn_.setTooltip("Gravity from the tempo: a ball dropped from the ball line at the centre "
-                       "falls for the Fall's beats, and the balls follow tempo changes");
-  lock_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
-      proc_.parameters(), param_id::kTempoLock, lock_btn_);
-  fall_label_.setText("Fall", juce::dontSendNotification);
-  fall_box_.setTitle("Fall");
-  for (std::size_t i = 0; i < kFallChoices.size(); ++i) {
-    fall_box_.addItem(juce::String(std::string(kFallChoices[i].label)), static_cast<int>(i) + 1);
-  }
-  fall_attachment_ =
-      std::make_unique<ComboAttachment>(proc_.parameters(), param_id::kFall, fall_box_);
-  tempo_label_.setText("Tempo", juce::dontSendNotification);
-  tempo_slider_.setTitle("Tempo");
-  tempo_slider_.setTooltip("Used when the host gives no tempo (the Standalone app)");
-  tempo_slider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
-  tempo_attachment_ =
-      std::make_unique<SliderAttachment>(proc_.parameters(), param_id::kTempo, tempo_slider_);
-  tempo_slider_.setNumDecimalPlacesToDisplay(1);
+  restart_caption_ = &caption("restart every");
+  restart_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Restart every", restart,
+                                              {"off", "1", "2", "4", "8"}));
+  restart_words_->setTips({"Never restarted by the host's bars", "Every bar", "Every 2 bars",
+                           "Every 4 bars", "Every 8 bars"});
+  bars_caption_ = &caption("bars");
+  addAndMakeVisible(follow_btn_);
   for (juce::Component* c : std::initializer_list<juce::Component*>{
-           &lock_btn_, &fall_label_, &fall_box_, &tempo_label_, &tempo_slider_}) {
-    addAndMakeVisible(c);
+           &follow_btn_, restart_caption_, restart_words_, bars_caption_}) {
+    c->setVisible(show_transport_);
   }
 
-  // B5.2's Dark paper switch is gone (the user: "remove dark paper"): white paper
-  // only (D33 amended).
-  // B5.5: the orbit trace (D33), on by default. Off lifts it; on again starts a new one.
-  trace_btn_.setTitle("Orbit trace");
-  trace_btn_.setTooltip("Each flight leaves a faint trace: a periodic orbit prints one figure, "
-                        "a chaotic one a fog");
-  trace_btn_.onClick = [this] { storeView(); };
-  addAndMakeVisible(trace_btn_);
+  status_ = &caption({}, part_type::kSmall, 0.45f);
 
-  // B2.7: the mapping panel. Every control is a host parameter, reachable by Tab and moved
-  // by the arrow keys (Return opens a combo box's list).
-  for (auto* h : {&pitch_header_, &notes_header_, &rhythm_header_}) {
-    h->setFont(juce::FontOptions(17.0f, juce::Font::bold)); // B5.7: the group titles
-    h->setBorderSize(juce::BorderSize<int>(0, 2, 0, 0));
-    addAndMakeVisible(h);
-  }
-  pitch_header_.setText("Pitch", juce::dontSendNotification);
-  notes_header_.setText("Notes", juce::dontSendNotification);
-  rhythm_header_.setText("Rhythm", juce::dontSendNotification);
-  setUpPanelBox(source_label_, source_box_, "Source", param_id::kPitchSource, source_attachment_,
-                "Position: the note follows where a ball lands (the bands). Classic: each ball "
-                "has its own note");
-  setUpPanelSlider(root_label_, root_slider_, "Root", param_id::kRoot, root_attachment_,
-                   "The note at the centre; type a number or a name (C3, F#4)");
-  setUpPanelBox(scale_label_, scale_box_, "Scale", param_id::kScale, scale_attachment_,
-                "The notes from the centre outward; Custom is the setup's own (all twelve unless "
-                "the setup says otherwise)");
-  setUpPanelSlider(range_label_, range_slider_, "Range", param_id::kRange, range_attachment_,
-                   "Octaves from the centre to the field's edge");
-  setUpPanelSlider(transpose_label_, transpose_slider_, "Transpose", param_id::kTranspose,
-                   transpose_attachment_, "Semitones added to every Position note");
-  setUpPanelBox(length_mode_label_, length_mode_box_, "Length", param_id::kNoteLength,
-                length_mode_attachment_,
-                "Fixed: the time below. Until next hit: to the ball's next hit. Air time: a "
-                "share of the flight to its next hit");
-  setUpPanelSlider(length_ms_label_, length_ms_slider_, "Fixed", param_id::kLengthMs,
-                   length_ms_attachment_,
-                   "Fixed note length; also used when a ball's next hit is not known");
-  setUpPanelSlider(air_label_, air_slider_, "Air share", param_id::kAirPercent, air_attachment_,
-                   "Air time: the share of the flight a note lasts");
-  setUpPanelSlider(vel_min_label_, vel_min_slider_, "Vel min", param_id::kVelocityMin,
-                   vel_min_attachment_, "Velocity of the softest hit");
-  setUpPanelSlider(vel_max_label_, vel_max_slider_, "Vel max", param_id::kVelocityMax,
-                   vel_max_attachment_, "Velocity of the hardest hit");
-  setUpPanelSlider(vel_curve_label_, vel_curve_slider_, "Vel curve", param_id::kVelocityCurve,
-                   vel_curve_attachment_, "0: linear; above 0 favours loud hits, below soft ones");
-  setUpPanelBox(quantize_label_, quantize_box_, "Quantize", param_id::kQuantize,
-                quantize_attachment_, "Delay each note to the next line of the host's beat grid");
-  setUpPanelSlider(swing_label_, swing_slider_, "Swing", param_id::kSwing, swing_attachment_,
-                   "Where every second grid line falls in its pair (50 %: straight)");
-  length_ms_slider_.setNumDecimalPlacesToDisplay(0);
-  air_slider_.setNumDecimalPlacesToDisplay(0);
-  vel_curve_slider_.setNumDecimalPlacesToDisplay(2);
-  swing_slider_.setNumDecimalPlacesToDisplay(1);
-
-  // Keyboard: Tab runs through the toolbars, then the panel from top to bottom.
+  // Keyboard: Tab runs through the header, then the panels from left to right, top down.
   setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
-  for (auto* sl : {&gravity_slider_, &balls_slider_, &tempo_slider_}) {
-    sl->setWantsKeyboardFocus(true);
-  }
+  setWantsKeyboardFocus(false);
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &trace_btn_, &play_btn_, &pause_btn_, &reset_btn_, &gravity_slider_,
-             &balls_slider_, &follow_btn_, &restart_box_, &lock_btn_, &fall_box_,
-             &tempo_slider_, &source_box_,
-             &root_slider_, &scale_box_, &range_slider_, &transpose_slider_, &length_mode_box_,
-             &length_ms_slider_, &air_slider_, &vel_min_slider_, &vel_max_slider_,
-             &vel_curve_slider_, &quantize_box_, &swing_slider_}) {
+             &play_btn_, &reset_btn_, &trace_btn_, balls_num_, time_words_, gravity_num_,
+             fall_words_, tempo_num_, source_words_, scale_words_, root_num_, range_num_,
+             transpose_num_, length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
+             vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
+             restart_words_}) {
       c->setExplicitFocusOrder(order++);
     }
   }
 
-  // B5.7: the labels in the house type (the LookAndFeel sets the face; this, the size).
-  for (auto* l : {&gravity_label_, &balls_label_, &restart_label_, &fall_label_, &tempo_label_,
-                  &source_label_, &root_label_, &scale_label_, &range_label_, &transpose_label_,
-                  &length_mode_label_, &length_ms_label_, &air_label_, &vel_min_label_,
-                  &vel_max_label_, &vel_curve_label_, &quantize_label_, &swing_label_}) {
-    l->setFont(juce::FontOptions(15.0f));
-  }
-  status_label_.setFont(juce::FontOptions(13.0f));
-  // A click on a button, a switch or a list does not leave a focus ring behind (the site's
-  // :focus-visible): only the keyboard moves the ring onto them. A clicked slider keeps
-  // the focus, so its arrow keys go on working.
-  for (juce::Component* c : std::initializer_list<juce::Component*>{
-           &play_btn_, &pause_btn_, &reset_btn_, &follow_btn_, &restart_box_, &lock_btn_,
-           &fall_box_, &trace_btn_, &source_box_, &scale_box_, &length_mode_box_,
-           &quantize_box_}) {
-    c->setMouseClickGrabsKeyboardFocus(false);
-  }
-
-  status_label_.setJustificationType(juce::Justification::centredLeft);
-  status_label_.setText(
-      "Edit: drag line ends / Bézier. Balls N=1..100 on line (individual ball drag off).",
-      juce::dontSendNotification);
-
   applyView(proc_.viewPrefs()); // B5.7: as the setup was last seen
   calm_ = system_prefers_reduced_motion();
   setSize(kBaseWidth, kBaseHeight);
-  // B5.2: the timer keeps the status line and the controls; the canvas moves at the
-  // display's vertical blank, and only when something on it moved.
   overlay_playing_ = proc_.isPlaying();
   overlay_pitch_ = edit_setup_.pitch;
+  updateParts();
+  // B5.2: the timer keeps the status line and the parts; the canvas moves at the display's
+  // vertical blank, and only when something on it moved.
   startTimerHz(30);
   // Our own clock, not the vblank's: its time base is per display (B5.3 rakes in time).
   vblank_ = juce::VBlankAttachment(
@@ -223,70 +335,14 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
 }
 
 BounceView::~BounceView() {
-  play_btn_.removeListener(this);
-  pause_btn_.removeListener(this);
-  reset_btn_.removeListener(this);
+  for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_}) {
+    b->removeListener(this);
+  }
   stopTimer();
 }
 
-namespace {
-constexpr int kPanelWidth = 250; // B2.7
-}
-
-namespace {
-constexpr int kHeaderHeight = 52; // B5.7
-constexpr int kBodyTop = kHeaderHeight + 84; // the header, then the two toolbar rows
-} // namespace
-
 juce::Rectangle<int> BounceView::canvasBounds() const {
-  return getLocalBounds()
-      .withTrimmedTop(kBodyTop)
-      .withTrimmedBottom(28)
-      .withTrimmedRight(kPanelWidth)
-      .reduced(8);
-}
-
-juce::Rectangle<int> BounceView::panelBounds() const {
-  return getLocalBounds()
-      .withTrimmedTop(kBodyTop)
-      .withTrimmedBottom(28)
-      .removeFromRight(kPanelWidth)
-      .reduced(8);
-}
-
-void BounceView::setUpPanelSlider(
-    juce::Label& label, juce::Slider& slider, const char* name, const char* param,
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& attachment,
-    const char* tooltip) {
-  label.setText(name, juce::dontSendNotification);
-  label.attachToComponent(&slider, true);
-  slider.setSliderStyle(juce::Slider::LinearHorizontal);
-  slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
-  slider.setTitle(name);
-  slider.setTooltip(tooltip);
-  slider.setWantsKeyboardFocus(true);
-  attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-      proc_.parameters(), param, slider);
-  addAndMakeVisible(slider);
-}
-
-void BounceView::setUpPanelBox(
-    juce::Label& label, juce::ComboBox& box, const char* name, const char* param,
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& attachment,
-    const char* tooltip) {
-  label.setText(name, juce::dontSendNotification);
-  label.attachToComponent(&box, true);
-  box.setTitle(name);
-  box.setTooltip(tooltip);
-  if (box.getNumItems() == 0) {
-    if (auto* choice =
-            dynamic_cast<juce::AudioParameterChoice*>(proc_.parameters().getParameter(param))) {
-      box.addItemList(choice->choices, 1);
-    }
-  }
-  attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-      proc_.parameters(), param, box);
-  addAndMakeVisible(box);
+  return {kPaperX, kHeaderHeight, kPaperW, kPaperH};
 }
 
 void BounceView::worldToScreen(double wx, double wy, float& sx, float& sy) const {
@@ -415,6 +471,7 @@ void BounceView::applyDrag(HandleId id, double wx, double wy) {
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
   proc_.setSetup(edit_setup_);
+  fall_dirty_ = true; // B5.9: the fall drawing measures the new line
 }
 
 void BounceView::paint(juce::Graphics& g) {
@@ -422,14 +479,7 @@ void BounceView::paint(juce::Graphics& g) {
   // overlays come after the children.
   g.fillAll(look_.paperColour());
   paintHeader(g);
-  // The mapping panel's groups, each over a faint rule of grains.
-  g.setColour(look_.inkColour(0.35f));
-  for (const auto* h : {&pitch_header_, &notes_header_, &rhythm_header_}) {
-    const auto r = h->getBounds().toFloat();
-    for (float x = r.getX() + 2.0f; x < r.getRight(); x += 2.5f) {
-      g.fillEllipse(x, r.getBottom() - 2.0f, 1.0f, 1.0f);
-    }
-  }
+  paintRack(g);
 }
 
 // B5.7: as the site's header (cuicui-instruments.com): the name large in IM Fell, the beta
@@ -455,6 +505,33 @@ void BounceView::paintHeader(juce::Graphics& g) const {
   g.setColour(ink.withAlpha(0.75f));
   g.setFont(InkLookAndFeel::brand(21.0f, true));
   g.drawSingleLineText("Cuicui Instruments", static_cast<int>(x), static_cast<int>(base));
+}
+
+// B5.9: the rack under the paper: a hairline over it, one between the panels; each panel's
+// title in small spaced capitals over a faint rule.
+void BounceView::paintRack(juce::Graphics& g) const {
+  const auto rule = look_.inkColour(0.13f);
+  g.setColour(rule);
+  g.fillRect(kPaperX, kRackTop, kPaperW, 1);
+  for (int i = 1; i < 4; ++i) {
+    g.fillRect(kPaperX + i * (kPaperW / 4), kRackTop, 1, kRackH);
+  }
+  const auto title = [&](juce::Rectangle<int> col, int y, const char* text) {
+    auto f = InkLookAndFeel::type(part_type::kTitle, juce::Font::bold);
+    f.setExtraKerningFactor(0.14f);
+    g.setFont(f);
+    g.setColour(look_.inkColour(0.55f));
+    g.drawText(text, col.getX(), y, col.getWidth(), 14, juce::Justification::centredLeft, false);
+    g.setColour(rule);
+    g.fillRect(col.getX(), y + 19, col.getWidth(), 1);
+  };
+  title(panel(0), kRackTop + 12, "MOTION");
+  title(panel(1), kRackTop + 12, "PITCH");
+  title(panel(2), kRackTop + 12, "NOTES");
+  title(panel(3), kRackTop + 12, "RHYTHM");
+  if (show_transport_) {
+    title(panel(3), follow_btn_.getY() - 26, "HOST");
+  }
 }
 
 juce::Colour BounceView::overlayInk(float alpha) const {
@@ -560,7 +637,9 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
 
 }
 
-// B5.2: the overlays that stay put while the balls run, drawn into static_overlay_.
+
+// B5.2: the overlays that stay put while the balls run, drawn into static_overlay_. B5.9: no
+// frame round the paper any more (mock B): it runs into the page.
 void BounceView::paintStaticOverlay(juce::Graphics& g) const {
   const auto canvas = canvasBounds();
   paintPitchZones(g);
@@ -570,13 +649,10 @@ void BounceView::paintStaticOverlay(juce::Graphics& g) const {
     const double xc = curveCenterX();
     float sx = 0.0f, sy_unused = 0.0f;
     worldToScreen(xc, 0.0, sx, sy_unused);
-    g.setColour(overlayInk(0.3f));
-    g.drawLine(sx, static_cast<float>(canvas.getY()), sx,
-               static_cast<float>(canvas.getBottom()), 1.0f);
+    g.setColour(overlayInk(0.12f));
+    g.drawLine(sx, static_cast<float>(canvas.getY()) + 6.0f, sx,
+               static_cast<float>(canvas.getBottom()) - 22.0f, 1.0f);
   }
-
-  g.setColour(overlayInk(0.5f));
-  g.drawRect(canvas, 1);
 }
 
 // B5.2: the ink canvas's frame: the balls where the audio thread last put them (B1.1), or
@@ -598,6 +674,9 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
   }
   // B5.4: the hits since the last frame. Only those of the program shown, and recent
   // (a closed editor leaves a backlog, or the hits of a run that has since restarted).
+  // B5.9: each also goes to the parts (the note, velocity and beat it made; display only).
+  const PitchMap& pitch = ctx_.pitch;
+  const int zones = zone_count(pitch);
   int n_strikes = 0;
   for (;;) {
     const int got = proc_.pullHits(hit_marks_.data(), static_cast<int>(hit_marks_.size()));
@@ -612,6 +691,17 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
                         static_cast<std::uint32_t>(h.serial);
       strikes_[static_cast<std::size_t>(n_strikes++)] = {
           h.x, h.y, h.nx, h.ny, h.speed, shown.gravity, seed, h.ball, h.t};
+      PartHit part;
+      part.wall = now;
+      part.ball = h.ball;
+      part.note = pitch.source == PitchSource::Classic
+                      ? default_map_pitch(h.ball)
+                      : zone_pitch(pitch, zone_of_x(h.x, pitch.field_half_width, zones));
+      part.velocity = shape_velocity(notes_, h.speed);
+      part.strength = std::clamp(8.0f * h.speed / 127.0f, 0.0f, 1.0f);
+      // Tempo lock: physics seconds are half-beats (L-61); free: the tempo in use.
+      part.beat = shown.lock_active ? h.t * 2.0 : h.t * shown.bpm / 60.0;
+      ctx_.hits.push(part);
     }
     if (got < static_cast<int>(hit_marks_.size())) {
       break;
@@ -630,40 +720,27 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
   // the note follows the ball, not the place).
   {
     const PitchMap m = sanitized(edit_setup_.pitch);
-    ink::Zones zones;
+    ink::Zones z;
     if (zone_glow_ && m.source == PitchSource::Position) {
-      zones.count = zone_count(m);
-      zones.half_width = m.field_half_width;
+      z.count = zone_count(m);
+      z.half_width = m.field_half_width;
     }
-    ink_canvas_.setZones(zones);
+    ink_canvas_.setZones(z);
   }
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
   // B5.7: with reduced motion the bank jumps to its new shape and dust lies where it lands.
-  const auto st = ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, calm_,
-                                    strikes_.data(), n_strikes, &motion);
-  if (st.changed) {
-    // This thread's share of a frame: stamping, the tiles, and the last paint of the image.
-    const double ms = st.update_ms + st.flush_ms + ink_canvas_.lastPaintMs();
-    ink_ms_sum_ += ms;
-    ink_ms_worst_ = std::max(ink_ms_worst_, ms);
-    if (++ink_frames_ == 60) {
-      ink_stats_ = "  ink " + juce::String(ink_ms_sum_ / ink_frames_, 2) + " ms/frame (worst " +
-                   juce::String(ink_ms_worst_, 2) + ", " + juce::String(ink_canvas_.density(), 2) +
-                   "x)";
-      ink_frames_ = 0;
-      ink_ms_sum_ = 0.0;
-      ink_ms_worst_ = 0.0;
-    }
-  }
-  return st;
+  return ink_canvas_.frame(world, edit_setup_.curve, spots_.data(), n, now, calm_,
+                           strikes_.data(), n_strikes, &motion);
 }
 
 // B2.2: the Position zones (PITCH_MAP.md), mirrored about x = 0, zone z from
 // zone_lower_bound(z) to zone_lower_bound(z + 1) on each side (the same edges the audio
 // thread uses); the top zone runs on past the field's edge, as it sounds. B5.6 (D33): no
 // bands on the paper any more; a hit lights its zone's stretches of the line itself
-// (ink_glow.hpp). What stays is each zone's note name along the bottom, where it fits (else
-// only on the Root's octaves).
+// (ink_glow.hpp). What stays is each zone's note name along the bottom: every octave of the
+// Root, and between them every `stride`-th zone, so names never crowd (B5.9: the zones are
+// narrower on the wider paper). The top zone sounds on past the field's edge; its name sits
+// over one zone's width beyond its start, not out at the paper's edge.
 void BounceView::paintPitchZones(juce::Graphics& g) const {
   const PitchMap m = sanitized(edit_setup_.pitch);
   if (m.source != PitchSource::Position) {
@@ -675,21 +752,27 @@ void BounceView::paintPitchZones(juce::Graphics& g) const {
   const double w = m.field_half_width;
   const float bottom = canvas.getBottom() - 1.0f;
   const float label_h = 16.0f;
-  g.setFont(InkLookAndFeel::type(12.0f)); // B5.7: the controls' type
+  const auto font = InkLookAndFeel::type(12.0f); // B5.7: the controls' type
+  g.setFont(font);
 
   auto screen_x = [&](double wx) {
     float sx = 0.0f, sy = 0.0f;
     worldToScreen(wx, 0.0, sx, sy);
     return std::clamp(sx, canvas.getX(), canvas.getRight());
   };
+  const float zone_px = screen_x(w / n) - screen_x(0.0);
+  const int stride = std::max(1, static_cast<int>(std::ceil(26.0f / std::max(1.0f, zone_px))));
 
   for (int z = 0; z < n; ++z) {
+    const int in_octave = z % k;
+    const bool octave = in_octave == 0;
+    if (!octave && (in_octave % stride != 0 || k - in_octave < stride)) {
+      continue;
+    }
     const double lo = zone_lower_bound(w, n, z);
-    const double hi = z + 1 < n ? zone_lower_bound(w, n, z + 1)
-                                : std::max({w, std::abs(vp_.x_min), std::abs(vp_.x_max)});
-    const bool octave = z % k == 0;
-    const auto name = note_name(zone_pitch(m, z));
-    const juce::String label(name.c_str());
+    const double hi = z + 1 < n ? zone_lower_bound(w, n, z + 1) : lo + w / n;
+    const juce::String label(note_name(zone_pitch(m, z)).c_str());
+    const float text_w = juce::GlyphArrangement::getStringWidth(font, label) + 4.0f;
 
     for (int side = 0; side < 2; ++side) {
       if (z == 0 && side == 1) {
@@ -702,89 +785,110 @@ void BounceView::paintPitchZones(juce::Graphics& g) const {
       if (x1 - x0 <= 0.0f) {
         continue;
       }
-      const float text_w = static_cast<float>(label.length()) * 7.0f + 4.0f;
-      if (x1 - x0 >= text_w || (octave && text_w <= 40.0f)) {
-        g.setColour(overlayInk(octave ? 0.8f : 0.53f));
-        const float box_w = std::max(x1 - x0, text_w);
-        g.drawText(label,
-                   juce::Rectangle<float>(0.5f * (x0 + x1 - box_w), bottom - label_h, box_w,
-                                          label_h),
-                   juce::Justification::centred, false);
-      }
+      g.setColour(overlayInk(octave ? 0.8f : 0.45f));
+      const float box_w = std::max(x1 - x0, text_w);
+      g.drawText(label,
+                 juce::Rectangle<float>(0.5f * (x0 + x1 - box_w), bottom - label_h, box_w,
+                                        label_h),
+                 juce::Justification::centred, false);
     }
   }
 }
 
 void BounceView::resized() {
-  // B5.7: the header: the switches at its right end.
+  // The header: play / pause and reset in the middle; the trace switch at the right.
+  play_btn_.setBounds(kBaseWidth / 2 - 39, 10, 38, 38);
+  reset_btn_.setBounds(kBaseWidth / 2 + 11, 13, 32, 32);
+  trace_btn_.setBounds(kBaseWidth - 22 - 84, 14, 84, 30);
+
+  // The paper, full width; its world as wide as the paper makes it, a unit as long across
+  // as up.
   {
-    auto head = getLocalBounds().removeFromTop(kHeaderHeight).reduced(14, 12);
-    trace_btn_.setBounds(head.removeFromRight(122)); // B5.5
+    const auto r = canvasBounds();
+    ink_canvas_.setBounds(r);
+    const double k = r.getHeight() / (kWorldTop - kWorldBottom);
+    const double half = 0.5 * r.getWidth() / k;
+    vp_ = {-half, half, kWorldBottom, kWorldTop};
   }
-  auto top = getLocalBounds().withTrimmedTop(kHeaderHeight).removeFromTop(48).reduced(8, 6);
-  play_btn_.setBounds(top.removeFromLeft(72));
-  top.removeFromLeft(6);
-  pause_btn_.setBounds(top.removeFromLeft(72));
-  top.removeFromLeft(6);
-  reset_btn_.setBounds(top.removeFromLeft(72));
-  top.removeFromLeft(16);
-  gravity_label_.setBounds(top.removeFromLeft(58));
-  gravity_slider_.setBounds(top.removeFromLeft(show_transport_ ? 150 : 200));
-  top.removeFromLeft(12);
-  balls_label_.setBounds(top.removeFromLeft(42));
-  balls_slider_.setBounds(top.removeFromLeft(show_transport_ ? 150 : 200));
-  if (show_transport_) {
-    top.removeFromLeft(12);
-    follow_btn_.setBounds(top.removeFromLeft(100));
-    top.removeFromLeft(4);
-    restart_label_.setBounds(top.removeFromLeft(54));
-    restart_box_.setBounds(top.removeFromLeft(90).withSizeKeepingCentre(90, 24));
+  status_->setBounds(kPaperX + 10, kHeaderHeight + kPaperH - 20, 700, 16);
+
+  const int top = kRackTop + 12 + 26; // under a panel's title and its rule
+  // ---- Motion.
+  {
+    const auto col = panel(0);
+    Row row{col.getX(), top};
+    row.add(*balls_num_, balls_num_->idealWidth(), 4);
+    row.add(*balls_caption_, balls_caption_->idealWidth());
+    rings_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 22);
+    Row r2{col.getX(), top + kRowH + 30};
+    r2.right = col.getRight();
+    r2.addRight(*bpm_caption_, bpm_caption_->idealWidth(), 3);
+    r2.addRight(*tempo_num_, tempo_num_->idealWidth(), 6);
+    r2.add(*time_words_, time_words_->idealWidth(), 10);
+    const int after_time = r2.x;
+    r2.add(*g_caption_, g_caption_->idealWidth(), 2);
+    r2.add(*gravity_num_, gravity_num_->idealWidth());
+    r2.x = after_time;
+    r2.add(*fall_words_, fall_words_->idealWidth());
+    fall_draw_->setBounds(col.getX(), top + 2 * kRowH + 32, col.getWidth(), 92);
   }
-
-  // B2.6: the tempo row.
-  auto row = getLocalBounds().withTrimmedTop(kHeaderHeight + 44).removeFromTop(40).reduced(8, 6);
-  lock_btn_.setBounds(row.removeFromLeft(110));
-  row.removeFromLeft(4);
-  fall_label_.setBounds(row.removeFromLeft(34));
-  fall_box_.setBounds(row.removeFromLeft(96).withSizeKeepingCentre(96, 24));
-  row.removeFromLeft(16);
-  tempo_label_.setBounds(row.removeFromLeft(50));
-  tempo_slider_.setBounds(row.removeFromLeft(200));
-
-  ink_canvas_.setBounds(canvasBounds()); // B5.2
-
-  // B2.7: the mapping panel; each label sits left of its control (attachToComponent).
-  auto panel = panelBounds();
-  constexpr int kLabelW = 72;
-  constexpr int kRowH = 28;
-  auto header = [&](juce::Label& h) {
-    h.setBounds(panel.removeFromTop(22));
-  };
-  auto line = [&](juce::Component& c) {
-    auto r = panel.removeFromTop(kRowH).withTrimmedLeft(kLabelW).reduced(0, 2);
-    c.setBounds(r);
-  };
-  header(pitch_header_);
-  line(source_box_);
-  line(root_slider_);
-  line(scale_box_);
-  line(range_slider_);
-  line(transpose_slider_);
-  panel.removeFromTop(10);
-  header(notes_header_);
-  line(length_mode_box_);
-  line(length_ms_slider_);
-  line(air_slider_);
-  line(vel_min_slider_);
-  line(vel_max_slider_);
-  line(vel_curve_slider_);
-  panel.removeFromTop(10);
-  header(rhythm_header_);
-  line(quantize_box_);
-  line(swing_slider_);
-
-  auto bottom = getLocalBounds().removeFromBottom(26).reduced(8, 2);
-  status_label_.setBounds(bottom);
+  // ---- Pitch.
+  {
+    const auto col = panel(1);
+    Row row{col.getX(), top};
+    row.add(*source_words_, source_words_->idealWidth());
+    range_text_->setBounds(row.x, top, col.getRight() - row.x, kRowH);
+    Row r2{col.getX(), top + kRowH};
+    r2.add(*scale_words_, std::min(col.getWidth(), scale_words_->idealWidth()));
+    keys_->setBounds(col.getX(), top + 2 * kRowH + 8, col.getWidth(), 16 + 60 + 13);
+    Row r3{col.getX(), keys_->getBottom() + 8};
+    r3.add(*pitch_captions_[0], pitch_captions_[0]->idealWidth(), 2);
+    r3.add(*root_num_, root_num_->idealWidth(), 6);
+    r3.add(*pitch_captions_[1], pitch_captions_[1]->idealWidth(), 2);
+    r3.add(*range_num_, range_num_->idealWidth(), 6);
+    r3.add(*pitch_captions_[2], pitch_captions_[2]->idealWidth(), 2);
+    r3.add(*transpose_num_, transpose_num_->idealWidth(), 0);
+  }
+  // ---- Notes.
+  {
+    const auto col = panel(2);
+    Row row{col.getX(), top};
+    row.add(*length_words_, length_words_->idealWidth());
+    for (juce::Component* c : std::initializer_list<juce::Component*>{length_num_, air_num_}) {
+      const int w = dynamic_cast<DragNumber*>(c)->idealWidth();
+      c->setBounds(col.getRight() - w, top, w, kRowH);
+    }
+    legato_caption_->setBounds(col.getRight() - legato_caption_->idealWidth(), top,
+                               legato_caption_->idealWidth(), kRowH);
+    length_draw_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 40);
+    vel_draw_->setBounds(col.getX(), length_draw_->getBottom() + 6, col.getWidth(), 82);
+    Row r3{col.getX(), vel_draw_->getBottom() + 2};
+    r3.add(*vel_captions_[0], vel_captions_[0]->idealWidth(), 2);
+    r3.add(*vmin_num_, vmin_num_->idealWidth(), 2);
+    r3.add(*vel_captions_[1], vel_captions_[1]->idealWidth(), 2);
+    r3.add(*vmax_num_, vmax_num_->idealWidth(), 6);
+    r3.add(*vel_captions_[2], vel_captions_[2]->idealWidth(), 2);
+    r3.add(*vcurve_num_, vcurve_num_->idealWidth());
+  }
+  // ---- Rhythm, then Host.
+  {
+    const auto col = panel(3);
+    Row row{col.getX(), top};
+    row.add(*grid_caption_, grid_caption_->idealWidth(), 2);
+    row.add(*grid_words_, grid_words_->idealWidth(), 6);
+    row.add(triplets_btn_, col.getRight() - row.x);
+    grid_draw_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 70);
+    Row r2{col.getX(), grid_draw_->getBottom() + 2};
+    r2.add(*swing_caption_, swing_caption_->idealWidth(), 2);
+    r2.add(*swing_num_, swing_num_->idealWidth(), 4);
+    r2.add(*swing_hint_, col.getRight() - r2.x);
+    const int host = r2.y + kRowH + 14 + 26; // the Host title above it (paintRack)
+    follow_btn_.setBounds(col.getX() - 4, host, 140, kRowH);
+    Row r4{col.getX(), host + kRowH};
+    r4.add(*restart_caption_, restart_caption_->idealWidth(), 2);
+    r4.add(*restart_words_, restart_words_->idealWidth(), 2);
+    r4.add(*bars_caption_, bars_caption_->idealWidth());
+  }
 }
 
 void BounceView::mouseDown(const juce::MouseEvent& e) {
@@ -853,6 +957,7 @@ void BounceView::timerCallback() {
     edit_setup_ = proc_.getSetup();
     drag_ = {};
     peer_snap_active_ = false;
+    fall_dirty_ = true;
     applyView(edit_setup_.view); // B5.7: the restored trace and size
     if (onViewRestored) {
       onViewRestored(edit_setup_.view);
@@ -872,77 +977,152 @@ void BounceView::timerCallback() {
     overlay_pitch_ = edit_setup_.pitch;
     repaint(canvasBounds());
   }
-  playing_local_ = proc_.isPlaying();
-  const auto& shown = proc_.pullDisplay();
+  updateParts();
+}
 
-  // Nothing changes without a visible reason: a ball count set while running waits for
-  // the next Play (or the host's next start or restart), and says so.
-  juce::String waiting;
-  if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
-      shown.ball_count != edit_setup_.line_count) {
-    waiting = "  (Balls " + juce::String(edit_setup_.line_count) +
-              (shown.host_in_charge ? " from the next restart)" : " from the next Play)");
+// B5.9: the parts' context (the tempo, the mapping, the fall), which parts apply now, and
+// the status line; then every part reads its parameters again.
+void BounceView::updateParts() {
+  const auto& shown = proc_.pullDisplay();
+  auto& params = proc_.parameters();
+  const auto value = [&](const char* id) {
+    auto* p = params.getParameter(id);
+    return p->convertFrom0to1(p->getValue());
+  };
+
+  ctx_.now = juce::Time::getMillisecondCounterHiRes() * 1.0e-3;
+  ctx_.calm = calm_;
+  ctx_.playing = proc_.isPlaying();
+  ctx_.bpm_from_host = shown.bpm_from_host;
+  ctx_.bpm = shown.bpm_from_host ? shown.bpm : static_cast<double>(value(param_id::kTempo));
+  ctx_.lock_active = shown.lock_active;
+  ctx_.gravity = shown.lock_active ? shown.gravity : proc_.gravity();
+  ctx_.pitch = sanitized(proc_.pitchMap());
+  ctx_.ball_count = proc_.ballCount();
+  if (fall_dirty_) {
+    ctx_.fall = tempo_lock_reference(edit_setup_);
+    fall_dirty_ = false;
   }
-  // B1.4: who drives the balls. While the host does, Play and Pause are not used.
-  juce::String transport;
-  if (shown.host_in_charge) {
-    transport = shown.host_playing
-                    ? "  host: playing, bar " + juce::String(shown.host_bar)
-                    : "  host: stopped (start the host to play)";
-    if (const int bars = proc_.restartBars(); bars > 0) {
-      transport += ", restart every " + juce::String(bars) + (bars == 1 ? " bar" : " bars");
-    }
+  notes_.length = static_cast<LengthMode>(std::clamp(
+      static_cast<int>(std::lround(value(param_id::kNoteLength))), 0, kLengthModeCount - 1));
+  notes_.length_ms = value(param_id::kLengthMs);
+  notes_.air_percent = value(param_id::kAirPercent);
+  notes_.velocity_min = static_cast<int>(std::lround(value(param_id::kVelocityMin)));
+  notes_.velocity_max = static_cast<int>(std::lround(value(param_id::kVelocityMax)));
+  notes_.velocity_curve = value(param_id::kVelocityCurve);
+  notes_ = sanitized(notes_);
+
+  // Which parts apply now. What does not apply keeps its value, greyed or put away.
+  const bool locked = value(param_id::kTempoLock) > 0.5f;
+  g_caption_->setVisible(!locked);
+  gravity_num_->setVisible(!locked);
+  fall_words_->setVisible(locked);
+  tempo_num_->setEnabled(!shown.bpm_from_host);
+  tempo_num_->setTip(shown.bpm_from_host
+                         ? "The host's tempo is used: " + juce::String(shown.bpm, 1) + " BPM"
+                         : "Tempo, used when the host gives none (the Standalone app)");
+  const bool position = ctx_.pitch.source == PitchSource::Position;
+  for (juce::Component* c : std::initializer_list<juce::Component*>{
+           scale_words_, root_num_, range_num_, transpose_num_, pitch_captions_[0],
+           pitch_captions_[1], pitch_captions_[2]}) {
+    c->setEnabled(position);
   }
-  // B2.6: the tempo in use; while the lock is on, the gravity it sets (or why it cannot).
-  juce::String tempo = "  " + juce::String(shown.bpm, 1) + " BPM" +
-                       (shown.bpm_from_host ? " (host)" : "");
-  if (shown.lock_on) {
-    tempo += shown.lock_active
-                 ? "  locked: g=" + juce::String(shown.gravity, 2)
-                 : "  lock off: no line under the ball line at the centre";
-  }
-  // B2.7: what does not apply now is greyed (it keeps its value): Root, Scale, Range and
-  // Transpose in Classic; Air share outside Air time; Swing without a quantize grid.
   {
-    const PitchMap pm = proc_.pitchMap();
-    const bool position = pm.source == PitchSource::Position;
-    for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &root_slider_, &scale_box_, &range_slider_, &transpose_slider_}) {
-      c->setEnabled(position);
+    juce::String text = "by ball";
+    if (position) {
+      int lo = 127;
+      int hi = 0;
+      for (int z = 0; z < zone_count(ctx_.pitch); ++z) {
+        lo = std::min(lo, zone_pitch(ctx_.pitch, z));
+        hi = std::max(hi, zone_pitch(ctx_.pitch, z));
+      }
+      text = juce::String(note_name(lo).c_str()) + juce::String::fromUTF8(" \xe2\x80\x93 ") +
+             juce::String(note_name(hi).c_str());
     }
-    const auto* mode = proc_.parameters().getParameter(param_id::kNoteLength);
-    air_slider_.setEnabled(mode != nullptr &&
-                           static_cast<int>(std::lround(mode->convertFrom0to1(
-                               mode->getValue()))) == static_cast<int>(LengthMode::AirTime));
-    swing_slider_.setEnabled(quantize_box_.getSelectedItemIndex() > 0);
+    range_text_->setText(text);
   }
-  tempo_slider_.setEnabled(!shown.bpm_from_host);
-  gravity_slider_.setEnabled(!shown.lock_active);
+  const auto mode = notes_.length;
+  length_num_->setVisible(mode == LengthMode::Fixed);
+  air_num_->setVisible(mode == LengthMode::AirTime);
+  legato_caption_->setVisible(mode == LengthMode::NextHit);
+  {
+    const int q = static_cast<int>(std::lround(value(param_id::kQuantize)));
+    const bool grid = q > 0;
+    swing_num_->setEnabled(grid);
+    swing_caption_->setEnabled(grid);
+    swing_hint_->setEnabled(grid);
+    triplets_btn_.setEnabled(grid_has_triplet(grid_word(q)));
+    triplets_btn_.setToggleState(grid_triplet(q), juce::dontSendNotification);
+  }
   play_btn_.setEnabled(!shown.host_in_charge);
-  pause_btn_.setEnabled(!shown.host_in_charge);
-  status_label_.setText(
-      "t=" + juce::String(shown.play_time, 3) + "s  collisions=" +
-          juce::String(shown.collision_count) + "  N=" + juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
-          (shown.lock_active ? juce::String() : "  g=" + juce::String(edit_setup_.gravity, 2)) +
-          (proc_.isPlaying() ? "  [PLAY MIDI]" : "  [EDIT line]") + tempo + transport + waiting +
-          ink_stats_,
-      juce::dontSendNotification);
+  play_btn_.setPlaying(proc_.isPlaying());
+
+  // The status line: the clock, the hits, the balls, the tempo, and why anything waits.
+  {
+    juce::String s = "t " + juce::String(shown.play_time, 2) + " s" + juce::String::fromUTF8(" \xc2\xb7 ") +
+                     juce::String(shown.collision_count) + " hits" +
+                     juce::String::fromUTF8(" \xc2\xb7 ") +
+                     juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
+                     " balls" + juce::String::fromUTF8(" \xc2\xb7 ") + juce::String(ctx_.bpm, 1) +
+                     " BPM" + (shown.bpm_from_host ? " (host)" : "");
+    const juce::String dot = juce::String::fromUTF8(" \xc2\xb7 ");
+    if (shown.host_in_charge) {
+      s += dot + (shown.host_playing ? "host playing, bar " + juce::String(shown.host_bar)
+                                     : juce::String("host stopped: start the host to play"));
+      if (const int bars = proc_.restartBars(); bars > 0) {
+        s += ", restart every " + juce::String(bars) + (bars == 1 ? " bar" : " bars");
+      }
+    }
+    if (shown.lock_on && !shown.lock_active) {
+      s += dot + "tempo lock waiting: no line under the ball line at the centre";
+    }
+    // Nothing changes without a visible reason: a ball count set while running waits for
+    // the next Play (or the host's next start or restart), and says so.
+    if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
+        shown.ball_count != edit_setup_.line_count) {
+      s += dot + juce::String(edit_setup_.line_count) + " balls from the next " +
+           (shown.host_in_charge ? "restart" : "Play");
+    }
+    if (!proc_.isPlaying()) {
+      s += dot + "drag the line's ends and handles to shape it";
+    }
+    status_->setText(s);
+  }
+
+  for (auto* p : parts_) {
+    if (p->isVisible()) {
+      p->refresh();
+    }
+  }
+}
+
+bool BounceView::keyPressed(const juce::KeyPress& k) {
+  // Space plays and pauses, unless the host runs the balls (then the key is the host's).
+  if (k == juce::KeyPress::spaceKey && !proc_.display().host_in_charge) {
+    buttonClicked(&play_btn_);
+    return true;
+  }
+  return false;
 }
 
 void BounceView::buttonClicked(juce::Button* b) {
   // B1.3: Play and Pause set the Run parameter (a host sees and can record them).
   if (b == &play_btn_) {
-    proc_.play();
-    playing_local_ = false;
-  } else if (b == &pause_btn_) {
-    proc_.pause();
-    playing_local_ = false;
+    if (proc_.isPlaying()) {
+      proc_.pause();
+    } else {
+      proc_.play();
+    }
+    play_btn_.setPlaying(proc_.isPlaying());
   } else if (b == &reset_btn_) {
     proc_.resetPlay();
-    playing_local_ = false;
     edit_setup_ = proc_.getSetup();
+    ctx_.hits.clear();
+    play_btn_.setPlaying(false);
+  } else if (b == &trace_btn_) {
+    storeView();
   }
-  repaint();
+  repaint(canvasBounds());
 }
 
 // B5.7: the Orbit trace switch as the setup's view says.
@@ -957,6 +1137,7 @@ void BounceView::storeView() {
 }
 
 // ---- the editor ---------------------------------------------------------------------------
+
 
 BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
     : AudioProcessorEditor(&p), proc_(p), view_(p, look_) {

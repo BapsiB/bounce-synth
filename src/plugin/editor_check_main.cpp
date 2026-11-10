@@ -6,11 +6,15 @@
 //      canvas draws at that scale (times the display's).
 //   2. Controls: every control is on the keyboard's Tab path, has a name for screen readers,
 //      lies inside the editor, and is drawn by the ink LookAndFeel (controls in a sans serif,
-//      the header's name in IM Fell).
+//      the header's name in IM Fell). B5.9 (mock B): no slider or list left; every host
+//      parameter has a control on the Tab path (in one mode or the other), and the keys move
+//      them (arrows on numbers and words).
 //   3. The view: white paper only; the trace switch and the size go into the host's state and
 //      come back from it, also into an editor that is open when the host restores.
 //   4. Reduced motion: an edit of the line is raked over many frames (eased), or with reduced
 //      motion jumps into place within the per-frame cap's few frames.
+//   5. B5.9: the parts get the real hits: after 3 s of processBlock, the view's hit feed holds
+//      hits whose notes are the zones' and whose velocities lie between Vel min and max.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -96,6 +100,16 @@ void sizes() {
     check(density == std::clamp(std::round(s * 4.0) / 4.0, 1.0, 4.0),
           "the ink is drawn at that scale");
   }
+  // D47: on a Retina screen (2x) the 1.5x and 2x editors ask 3 and 4; the ink stops at 3.
+  {
+    const double d15 = InkCanvas::densityFor(2.0 * 1.5);
+    const double d20 = InkCanvas::densityFor(2.0 * 2.0);
+    const double d075 = InkCanvas::densityFor(2.0 * 0.75);
+    std::printf("editor_check: on a 2x display: editor 0.75x -> density %.2f, 1.5x -> %.2f, 2x -> %.2f "
+                "(cap %.1f)\n", d075, d15, d20, InkCanvas::kMaxDensity);
+    check(!(d075 < 1.5) && !(d075 > 1.5) && !(d15 < 3.0) && !(d15 > 3.0) && !(d20 < 3.0) && !(d20 > 3.0),
+          "the ink density stops at 3 (D47)");
+  }
   BounceAudioProcessor proc;
   auto ed = open_editor(proc);
   auto* c = ed->getConstrainer();
@@ -124,48 +138,133 @@ void sizes() {
   }
 }
 
+// The editor's clock (the view's vblank uses the same), seconds.
+double clock_s() { return juce::Time::getMillisecondCounterHiRes() * 1.0e-3; }
+
+// B5.9: a parameter's value in its own units.
+float value_of(BounceAudioProcessor& proc, const char* id) {
+  auto* p = proc.parameters().getParameter(id);
+  return p->convertFrom0to1(p->getValue());
+}
+
+void set_value(BounceAudioProcessor& proc, const char* id, float v) {
+  auto* p = proc.parameters().getParameter(id);
+  p->setValueNotifyingHost(p->convertTo0to1(v));
+}
+
 void controls() {
   std::printf("-- controls\n");
   BounceAudioProcessor proc;
   auto ed = open_editor(proc);
   auto& view = ed->view();
   auto traverser = view.createKeyboardFocusTraverser();
-  const auto path = traverser->getAllComponents(&view);
-  int on_path = 0;
   int controls_seen = 0;
-  bool all_named = true;
-  bool all_inside = true;
-  bool all_ink = true;
-  juce::String order;
-  for (auto* c : path) {
-    ++on_path;
-    order << (order.isEmpty() ? "" : " > ") << c->getTitle();
-    all_named = all_named && c->getTitle().isNotEmpty();
-    all_inside = all_inside && view.getLocalBounds().contains(c->getBoundsInParent());
-    all_ink = all_ink && &c->getLookAndFeel() == &ed->look();
-  }
-  // Every control of the view, whether or not shown (the Standalone app hides the host's
-  // transport): buttons, sliders and lists.
-  int missing = 0;
+  juce::StringArray reached; // the parameters of the controls on the Tab path
+  auto walk = [&](const char* state) {
+    view.refreshParts();
+    const auto path = traverser->getAllComponents(&view);
+    int on_path = 0;
+    bool all_named = true;
+    bool all_inside = true;
+    bool all_ink = true;
+    juce::String order;
+    for (auto* c : path) {
+      ++on_path;
+      order << (order.isEmpty() ? "" : " > ") << c->getTitle();
+      all_named = all_named && c->getTitle().isNotEmpty();
+      all_inside = all_inside && view.getLocalBounds().contains(c->getBoundsInParent());
+      all_ink = all_ink && &c->getLookAndFeel() == &ed->look();
+      if (const auto id = c->getProperties()["param"].toString(); id.isNotEmpty()) {
+        reached.addIfNotAlreadyThere(id);
+      }
+    }
+    // Every control of the view that is shown now: whatever takes the keyboard's focus.
+    int missing = 0;
+    int seen = 0;
+    for (auto* c : view.getChildren()) {
+      if (!c->getWantsKeyboardFocus() || !c->isVisible()) {
+        continue;
+      }
+      ++seen;
+      if (std::find(path.begin(), path.end(), c) == path.end()) {
+        ++missing;
+        std::printf("editor_check: not on the Tab path: %s\n", c->getTitle().toRawUTF8());
+      }
+    }
+    controls_seen = std::max(controls_seen, seen);
+    std::printf("editor_check: %s: Tab path (%d): %s\n", state, on_path, order.toRawUTF8());
+    std::printf("editor_check: %s: visible controls %d, missing from the path %d\n", state, seen,
+                missing);
+    check(missing == 0 && seen >= 18, "every visible control is on the Tab path");
+    check(all_named, "every control on the path has a name");
+    check(all_inside, "every control lies inside the editor");
+    check(all_ink, "every control is drawn by the ink LookAndFeel");
+  };
+  walk("free, fixed length");
+  // The other modes show the controls the first one put away.
+  set_value(proc, bounce::plugin::param_id::kTempoLock, 1.0f);
+  set_value(proc, bounce::plugin::param_id::kNoteLength,
+            static_cast<float>(bounce::plugin::LengthMode::AirTime));
+  walk("tempo, air time");
+  // Swing and Triplets apply (and take the focus) only with a grid.
+  set_value(proc, bounce::plugin::param_id::kQuantize, 2.0f);
+  walk("1/8 grid");
+  set_value(proc, bounce::plugin::param_id::kTempoLock, 0.0f);
+  set_value(proc, bounce::plugin::param_id::kNoteLength, 0.0f);
+  set_value(proc, bounce::plugin::param_id::kQuantize, 0.0f);
+
+  int sliders = 0;
   for (auto* c : view.getChildren()) {
-    const bool control = dynamic_cast<juce::Button*>(c) != nullptr ||
-                         dynamic_cast<juce::Slider*>(c) != nullptr ||
-                         dynamic_cast<juce::ComboBox*>(c) != nullptr;
-    if (!control || !c->isVisible()) {
-      continue;
-    }
-    ++controls_seen;
-    if (std::find(path.begin(), path.end(), c) == path.end()) {
-      ++missing;
-      std::printf("editor_check: not on the Tab path: %s\n", c->getTitle().toRawUTF8());
+    sliders += dynamic_cast<juce::Slider*>(c) != nullptr || dynamic_cast<juce::ComboBox*>(c) != nullptr;
+  }
+  juce::StringArray unreached;
+  for (auto* p : proc.getParameters()) {
+    if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(p);
+        r != nullptr && !reached.contains(r->getParameterID())) {
+      unreached.add(r->getParameterID());
     }
   }
-  std::printf("editor_check: Tab path (%d): %s\n", on_path, order.toRawUTF8());
-  std::printf("editor_check: visible controls %d, missing from the path %d\n", controls_seen, missing);
-  check(missing == 0 && controls_seen > 20, "every visible control is on the Tab path");
-  check(all_named, "every control on the path has a name");
-  check(all_inside, "every control lies inside the editor");
-  check(all_ink, "every control is drawn by the ink LookAndFeel");
+  std::printf("editor_check: sliders and lists left %d; parameters reached by the keyboard %d of "
+              "%d%s%s\n",
+              sliders, reached.size(), proc.getParameters().size(),
+              unreached.isEmpty() ? "" : ", not reached: ",
+              unreached.joinIntoString(", ").toRawUTF8());
+  check(sliders == 0, "no slider or list left (mock B's parts instead)");
+  check(unreached.isEmpty(), "every host parameter has a control on the Tab path");
+
+  // The keys move the parameters: arrows on a number (Shift: ten steps) and on words.
+  auto* balls = find_titled<juce::Component>(view, "Balls");
+  auto* vmin = find_titled<juce::Component>(view, "Velocity min");
+  auto* scale = find_titled<juce::Component>(view, "Scale");
+  auto* root = find_titled<juce::Component>(view, "Root");
+  if (balls == nullptr || vmin == nullptr || scale == nullptr || root == nullptr) {
+    check(false, "the Balls, Velocity min, Scale and Root controls exist");
+  } else {
+    using bounce::plugin::param_id::kBalls;
+    using bounce::plugin::param_id::kRoot;
+    using bounce::plugin::param_id::kScale;
+    using bounce::plugin::param_id::kVelocityMin;
+    set_value(proc, kBalls, 20.0f);
+    view.refreshParts();
+    const float b0 = value_of(proc, kBalls);
+    balls->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    const float b1 = value_of(proc, kBalls);
+    const float v0 = value_of(proc, kVelocityMin);
+    vmin->keyPressed(juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier, 0));
+    const float v1 = value_of(proc, kVelocityMin);
+    const float s0 = value_of(proc, kScale);
+    scale->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    const float s1 = value_of(proc, kScale);
+    const float r0 = value_of(proc, kRoot);
+    root->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    const float r1 = value_of(proc, kRoot);
+    std::printf("editor_check: keys: Balls %.0f -> %.0f (up), Velocity min %.0f -> %.0f "
+                "(shift up), Scale %.0f -> %.0f (right), Root %.0f -> %.0f (down)\n",
+                b0, b1, v0, v1, s0, s1, r0, r1);
+    check(b1 == b0 + 1.0f && v1 == v0 + 10.0f && s1 == s0 + 1.0f && r1 == r0 - 1.0f,
+          "arrows move numbers and words; Shift moves ten steps");
+  }
+
   const auto type = bounce::plugin::InkLookAndFeel::type(20.0f);
   const auto brand = bounce::plugin::InkLookAndFeel::brand(20.0f);
   std::printf("editor_check: type: controls %s, header name %s\n",
@@ -173,6 +272,111 @@ void controls() {
   check(!type.getTypefaceName().containsIgnoreCase("Fell") &&
             brand.getTypefaceName().containsIgnoreCase("Fell"),
         "the controls in a sans serif; the header's name in IM Fell, from the binary");
+}
+
+// B5.9: the parts' hits are the real ones: run the processor 3 s (24 balls), pulling the hits
+// as the ink frames do.
+void part_hits() {
+  std::printf("-- the parts' hits\n");
+  using namespace bounce::plugin;
+  BounceAudioProcessor proc;
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  set_value(proc, param_id::kVelocityMin, 40.0f);
+  set_value(proc, param_id::kVelocityMax, 90.0f);
+  set_value(proc, param_id::kBalls, 24.0f);
+  view.refreshParts();
+  constexpr int kBlock = 512;
+  constexpr double kRate = 48000.0;
+  proc.prepareToPlay(kRate, kBlock);
+  proc.play();
+  juce::AudioBuffer<float> audio(2, kBlock);
+  juce::MidiBuffer midi;
+  int notes = 0;
+  for (int i = 0; i < static_cast<int>(3.0 * kRate / kBlock); ++i) {
+    audio.clear();
+    midi.clear();
+    proc.processBlock(audio, midi);
+    for (const auto m : midi) {
+      notes += m.getMessage().isNoteOn() ? 1 : 0;
+    }
+    if (i % 8 == 0) {
+      ed->inkFrame(clock_s()); // the hits are pulled as the frames come
+    }
+  }
+  ed->inkFrame(clock_s());
+  view.refreshParts();
+  const auto& ctx = view.partContext();
+  const PitchMap m = ctx.pitch;
+  std::array<bool, 128> zone_note{};
+  for (int z = 0; z < zone_count(m); ++z) {
+    zone_note[static_cast<std::size_t>(zone_pitch(m, z))] = true;
+  }
+  int ok_note = 0;
+  int ok_vel = 0;
+  int balls_ok = 0;
+  for (int i = 0; i < ctx.hits.size(); ++i) {
+    const auto& h = ctx.hits[i];
+    ok_note += zone_note[static_cast<std::size_t>(std::clamp(h.note, 0, 127))] ? 1 : 0;
+    ok_vel += h.velocity >= 40 && h.velocity <= 90 ? 1 : 0;
+    balls_ok += h.ball >= 0 && h.ball < proc.ballCount() ? 1 : 0;
+  }
+  std::printf("editor_check: 3 s played: %d note-ons sent; the parts' feed holds %d hits (of "
+              "the last %d kept): %d on a zone's note, %d with velocity 40..90, %d of a ball on "
+              "the paper\n",
+              notes, ctx.hits.size(), HitFeed::kCapacity, ok_note, ok_vel, balls_ok);
+  check(ctx.hits.size() > 0 && ok_note == ctx.hits.size() && ok_vel == ctx.hits.size() &&
+            balls_ok == ctx.hits.size(),
+        "the parts see the real hits: their notes, velocities and balls");
+
+  // What the parts cost this thread, painted at 2x (the software renderer): the header and
+  // the whole rack (an opening or a resize), and a tick's share: the parts that move or
+  // light up at the view's timer (the fall, the playhead; the rings, keys, curve and grid
+  // while hits are fresh) and the status line. Measured, not checked.
+  auto timed = [&](const juce::RectangleList<int>& clip, const char* what) {
+    constexpr float kScale = 2.0f;
+    juce::Image img(juce::Image::ARGB, static_cast<int>(BounceView::kBaseWidth * kScale),
+                    static_cast<int>(BounceView::kBaseHeight * kScale), true);
+    std::vector<double> ms;
+    for (int i = 0; i < 120; ++i) {
+      view.refreshParts(); // the hits stay fresh: the feedback parts are lit
+      juce::Graphics g(img);
+      g.addTransform(juce::AffineTransform::scale(kScale));
+      g.reduceClipRegion(clip);
+      const double t0 = juce::Time::getMillisecondCounterHiRes();
+      view.paintEntireComponent(g, false);
+      ms.push_back(juce::Time::getMillisecondCounterHiRes() - t0);
+    }
+    std::sort(ms.begin(), ms.end());
+    double sum = 0.0;
+    for (const double m : ms) {
+      sum += m;
+    }
+    std::printf("editor_check: %s painted at 2x: mean %.3f ms, p50 %.3f, max %.3f (120 paints)\n",
+                what, sum / static_cast<double>(ms.size()), ms[ms.size() / 2], ms.back());
+  };
+  const double fresh = view.partContext().now - view.partContext().hits.newestWall();
+  std::printf("editor_check: the newest hit is %.0f ms old when the parts are painted\n",
+              fresh * 1000.0);
+  {
+    juce::RectangleList<int> all(juce::Rectangle<int>(0, 0, BounceView::kBaseWidth, 56));
+    all.add({0, 438, BounceView::kBaseWidth, 266}); // not the paper between them
+    timed(all, "the header and the rack");
+  }
+  {
+    juce::RectangleList<int> tick;
+    for (auto* c : view.getChildren()) {
+      const auto t = c->getTitle();
+      if (t.startsWith("Ball count") || t.startsWith("Fall:") || t.startsWith("Pitch:") ||
+          t.startsWith("Note length:") || t.startsWith("Velocity curve:") ||
+          t.startsWith("Quantize:")) {
+        tick.add(c->getBounds());
+      }
+    }
+    tick.add({22, 56 + 370 - 20, 700, 16}); // the status line
+    timed(tick, "a tick's parts (lit by hits)");
+  }
+  proc.releaseResources();
 }
 
 void view_state() {
@@ -183,7 +387,7 @@ void view_state() {
   check(find_titled<juce::ToggleButton>(view, "Dark paper") == nullptr &&
             ed->look().paper() == ink::Paper::White && ed->inkCanvas().paper() == ink::Paper::White,
         "white paper only (no Dark paper switch)");
-  auto* trace = find_titled<juce::ToggleButton>(view, "Orbit trace");
+  auto* trace = find_titled<juce::Button>(view, "Orbit trace");
   if (trace == nullptr) {
     check(false, "the Orbit trace switch exists");
     return;
@@ -205,7 +409,7 @@ void view_state() {
   other.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
   check(other.viewPrefs() == v, "the host's state carries the view");
   auto ed2 = open_editor(other);
-  auto* trace2 = find_titled<juce::ToggleButton>(ed2->view(), "Orbit trace");
+  auto* trace2 = find_titled<juce::Button>(ed2->view(), "Orbit trace");
   check(ed2->getWidth() == 1830 && ed2->getHeight() == 1056 && !trace2->getToggleState(),
         "a new editor opens as the state was left");
 
@@ -237,9 +441,9 @@ int frames_to_settle(bool calm) {
   // Drag the centre handle (segment 0's last control) 60 px up, as the bench does.
   const auto setup = proc.getSetup();
   const auto c = setup.curve.segments[0].control[2];
-  const auto r = ed->inkCanvas().getBounds().toFloat();
-  const float hx = r.getX() + static_cast<float>((c.x + 6.5) / 13.0) * r.getWidth();
-  const float hy = r.getBottom() - static_cast<float>((c.y + 1.0) / 9.0) * r.getHeight();
+  float hx = 0.0f;
+  float hy = 0.0f;
+  view.worldToScreen(c.x, c.y, hx, hy); // B5.9: the view's own mapping
   auto source = juce::Desktop::getInstance().getMainMouseSource();
   auto event = [&](juce::Point<float> at, juce::Point<float> down) {
     return juce::MouseEvent(source, at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
@@ -284,6 +488,7 @@ int main() {
   controls();
   view_state();
   reduced_motion();
+  part_hits();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

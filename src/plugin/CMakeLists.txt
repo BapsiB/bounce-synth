@@ -60,6 +60,7 @@ target_sources(BouncePlugin
     InkCanvas.cpp
     InkCanvas.hpp
     ink_look.cpp
+    ink_parts.cpp
     ink_look.hpp
     reduced_motion.cpp
     reduced_motion.hpp
@@ -196,6 +197,7 @@ if(APPLE)
       PluginEditor.cpp
       InkCanvas.cpp
       ink_look.cpp
+      ink_parts.cpp
       reduced_motion.cpp
   )
   target_include_directories(bounce-plugin-rt-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -233,6 +235,7 @@ if(APPLE)
       PluginEditor.cpp
       InkCanvas.cpp
       ink_look.cpp
+      ink_parts.cpp
       reduced_motion.cpp
   )
   target_include_directories(bounce-ink-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -267,6 +270,7 @@ if(APPLE)
       PluginEditor.cpp
       InkCanvas.cpp
       ink_look.cpp
+      ink_parts.cpp
       reduced_motion.cpp
   )
   target_include_directories(bounce-editor-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
