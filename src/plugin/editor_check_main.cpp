@@ -102,11 +102,11 @@ void sizes() {
   }
   // D47: on a Retina screen (2x) the 1.5x and 2x editors ask 3 and 4; the ink stops at 3.
   {
-    const double d15 = InkCanvas::densityFor(2.0 * 1.5);
-    const double d20 = InkCanvas::densityFor(2.0 * 2.0);
-    const double d075 = InkCanvas::densityFor(2.0 * 0.75);
+    const double d15 = bounce::plugin::InkCanvas::densityFor(2.0 * 1.5);
+    const double d20 = bounce::plugin::InkCanvas::densityFor(2.0 * 2.0);
+    const double d075 = bounce::plugin::InkCanvas::densityFor(2.0 * 0.75);
     std::printf("editor_check: on a 2x display: editor 0.75x -> density %.2f, 1.5x -> %.2f, 2x -> %.2f "
-                "(cap %.1f)\n", d075, d15, d20, InkCanvas::kMaxDensity);
+                "(cap %.1f)\n", d075, d15, d20, bounce::plugin::InkCanvas::kMaxDensity);
     check(!(d075 < 1.5) && !(d075 > 1.5) && !(d15 < 3.0) && !(d15 > 3.0) && !(d20 < 3.0) && !(d20 > 3.0),
           "the ink density stops at 3 (D47)");
   }
