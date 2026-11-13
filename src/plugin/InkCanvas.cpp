@@ -97,7 +97,11 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   view.width = getWidth();
   view.height = getHeight();
   scene_.update(buffer_, view, line, balls, count, now, calm, strikes, n_strikes);
+  st.scene_ms = ms_since(t0);
+  auto t1 = Clock::now();
   glow_.update(buffer_, view, line, zones_, strikes, n_strikes, now);
+  st.glow_ms = ms_since(t1);
+  t1 = Clock::now();
   if (!(view == trace_view_)) {
     trace_.drop(buffer_); // its grains are in the old view's pixels
     trace_view_ = view;
@@ -105,6 +109,7 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   if (motion != nullptr) {
     trace_.update(buffer_, view, *motion, balls, count, strikes, n_strikes);
   }
+  st.trace_ms = ms_since(t1);
   st.trace = trace_.grains();
   st.traced = trace_.last_laid();
   st.glow = glow_.lit();

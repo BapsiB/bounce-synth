@@ -485,6 +485,11 @@ void BounceView::paint(juce::Graphics& g) {
 // B5.7: as the site's header (cuicui-instruments.com): the name large in IM Fell, the beta
 // mark in a thin box, the house's name in italic after it. The switches sit on the right.
 void BounceView::paintHeader(juce::Graphics& g) const {
+  // B1.7: JUCE shapes text before it clips it; most paints (a tick's parts, the paper's
+  // tiles) do not reach the header, and shaping it there cost ≈ 0.3 ms a paint in a window.
+  if (!g.clipRegionIntersects({0, 0, kBaseWidth, 56})) {
+    return;
+  }
   const auto ink = look_.inkColour();
   const float base = 40.0f; // the baseline of the name
   float x = 20.0f;
@@ -517,6 +522,9 @@ void BounceView::paintRack(juce::Graphics& g) const {
     g.fillRect(kPaperX + i * (kPaperW / 4), kRackTop, 1, kRackH);
   }
   const auto title = [&](juce::Rectangle<int> col, int y, const char* text) {
+    if (!g.clipRegionIntersects({col.getX(), y, col.getWidth(), 20})) {
+      return; // B1.7: as the header, text not in the paint is not shaped
+    }
     auto f = InkLookAndFeel::type(part_type::kTitle, juce::Font::bold);
     f.setExtraKerningFactor(0.14f);
     g.setFont(f);
@@ -569,8 +577,12 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
                                                          static_cast<float>(-canvas.getY()))
                           .scaled(static_cast<float>(k)));
       paintStaticOverlay(og);
+      static_overlay_ink_ = inkedTiles(static_overlay_, canvas, k);
     }
-    g.drawImage(static_overlay_, canvas.toFloat());
+    const juce::Graphics::ScopedSaveState only_ink(g);
+    if (!overlay_clip_ || g.reduceClipRegion(static_overlay_ink_)) {
+      g.drawImage(static_overlay_, canvas.toFloat());
+    }
   }
 
   // Optional peer-snap feedback guides (C-004-T4).
@@ -637,6 +649,42 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
 
 }
 
+
+// B1.7: the 64 px tiles of `image` (drawn over `area` at `k` image px per px) holding any
+// pixel that is not fully transparent, in this view's coordinates, rounded outward. Run only
+// when the image is drawn again (a pitch, paper or size change), not per frame.
+juce::RectangleList<int> BounceView::inkedTiles(const juce::Image& image,
+                                                juce::Rectangle<int> area, double k) {
+  constexpr int kTile = 64;
+  juce::RectangleList<int> out;
+  const juce::Image::BitmapData bits(image, juce::Image::BitmapData::readOnly);
+  jassert(bits.pixelFormat == juce::Image::ARGB && bits.pixelStride == 4);
+  for (int ty = 0; ty < bits.height; ty += kTile) {
+    for (int tx = 0; tx < bits.width; tx += kTile) {
+      const int x1 = std::min(bits.width, tx + kTile);
+      const int y1 = std::min(bits.height, ty + kTile);
+      bool inked = false;
+      for (int y = ty; y < y1 && !inked; ++y) {
+        const auto* px = reinterpret_cast<const juce::PixelARGB*>(bits.getPixelPointer(tx, y));
+        for (int x = tx; x < x1; ++x, ++px) {
+          if (px->getAlpha() != 0) {
+            inked = true;
+            break;
+          }
+        }
+      }
+      if (inked) {
+        const int lx0 = static_cast<int>(std::floor(tx / k));
+        const int ly0 = static_cast<int>(std::floor(ty / k));
+        const int lx1 = static_cast<int>(std::ceil(x1 / k));
+        const int ly1 = static_cast<int>(std::ceil(y1 / k));
+        out.add(juce::Rectangle<int>(lx0, ly0, lx1 - lx0, ly1 - ly0) + area.getPosition());
+      }
+    }
+  }
+  out.consolidate();
+  return out;
+}
 
 // B5.2: the overlays that stay put while the balls run, drawn into static_overlay_. B5.9: no
 // frame round the paper any more (mock B): it runs into the page.

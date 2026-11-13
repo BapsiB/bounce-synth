@@ -16,6 +16,9 @@
 //                                              orbit trace off)
 //   bounce-ink-bench --glow-ab 1 [...]        (B5.6: each play scenario also run with the
 //                                              struck zones not lit)
+//   bounce-ink-bench --frames <prefix> [...]  (B1.7: every frame of each scenario written to
+//                                              <prefix><scenario>.csv: its parts' times, the
+//                                              process's instructions and cycles, the work)
 // B5.3: the drags rake the line's sand bank; after each, frames run until it has settled
 // (`settle`), and the drag events themselves (mouseDrag, which hands the setup to the
 // processor) are timed apart from the frames.
@@ -33,7 +36,10 @@
 
 #include <juce_events/juce_events.h>
 
+#include <libproc.h>
 #include <pthread.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #include <time.h>
 
 #include <juce_graphics/juce_graphics.h>
@@ -69,6 +75,25 @@ double thread_cpu_ms() {
   return static_cast<double>(ts.tv_sec) * 1000.0 + static_cast<double>(ts.tv_nsec) / 1.0e6;
 }
 
+// B1.7: the process's retired instructions and CPU cycles so far (Apple silicon counts both).
+// The bench does its frames on one thread, so a frame's difference is that frame's work
+// (instructions) and what it cost the core (cycles): a frame with the usual instructions but
+// many more cycles or more CPU time ran slower, not longer.
+struct Counters {
+  double instructions = 0.0;
+  double cycles = 0.0;
+};
+
+Counters counters() {
+  rusage_info_v4 ri{};
+  Counters c;
+  if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t*>(&ri)) == 0) {
+    c.instructions = static_cast<double>(ri.ri_instructions);
+    c.cycles = static_cast<double>(ri.ri_cycles);
+  }
+  return c;
+}
+
 struct Options {
   double density = 2.0;
   double seconds = 60.0;
@@ -78,6 +103,9 @@ struct Options {
   bool hits_ab = false;   // --hits-ab 1: the play scenarios again without hits (B5.4)
   bool trace_ab = false;  // --trace-ab 1: the play scenarios again without the trace (B5.5)
   bool glow_ab = false;   // --glow-ab 1: the play scenarios again without the lit zones (B5.6)
+  bool overlay_ab = false; // --overlay-ab 1: B1.7, frames alternate the clipped and the full
+                           // overlay blit (same pixels), reported apart
+  std::string frames;     // --frames <prefix>: every frame to <prefix><scenario>.csv (B1.7)
 };
 
 struct Series {
@@ -86,7 +114,14 @@ struct Series {
   std::vector<double> strikes, dust, resting; // B5.4
   std::vector<double> trace, traced;          // B5.5
   std::vector<double> glow;                   // B5.6
+  std::vector<double> scene, glow_ms, trace_ms, inst, cycles; // B1.7
   int idle = 0; // frames with nothing to do
+
+  void add_counts(const Counters& before) {
+    const Counters after = counters();
+    inst.push_back(after.instructions - before.instructions);
+    cycles.push_back(after.cycles - before.cycles);
+  }
 
   void add(const bounce::plugin::InkCanvas::FrameStats& st, double paint_ms, double image_ms,
            double cpu_ms) {
@@ -100,6 +135,9 @@ struct Series {
     trace.push_back(static_cast<double>(st.trace));
     traced.push_back(static_cast<double>(st.traced));
     glow.push_back(static_cast<double>(st.glow));
+    scene.push_back(st.scene_ms);
+    glow_ms.push_back(st.glow_ms);
+    trace_ms.push_back(st.trace_ms);
     if (!st.changed) {
       ++idle;
     }
@@ -130,7 +168,34 @@ double mean(const std::vector<double>& v) {
   return v.empty() ? 0.0 : s / static_cast<double>(v.size());
 }
 
+// B1.7: every frame of a scenario, one row each, for looking at the frames over budget.
+void dump(const char* name, const Series& s, const Options& o) {
+  if (o.frames.empty()) {
+    return;
+  }
+  const std::string path = o.frames + name + ".csv";
+  FILE* f = std::fopen(path.c_str(), "w");
+  if (f == nullptr) {
+    std::printf("ink_bench: could not write %s\n", path.c_str());
+    return;
+  }
+  std::fprintf(f, "frame,cpu_ms,wall_ms,update_ms,scene_ms,glow_ms,trace_ms,flush_ms,paint_ms,"
+                  "image_ms,instructions,cycles,stamps,patches,tiles,rake,strikes,dust,resting,"
+                  "traced\n");
+  for (std::size_t i = 0; i < s.cpu.size(); ++i) {
+    std::fprintf(f, "%zu,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.0f,%.0f,%.0f,%.0f,%.0f,"
+                    "%.0f,%.0f,%.0f,%.0f,%.0f\n",
+                 i, s.cpu[i], s.total[i], s.update[i], s.scene[i], s.glow_ms[i], s.trace_ms[i],
+                 s.flush[i], s.paint[i], s.image[i], s.inst[i], s.cycles[i], s.stamps[i],
+                 s.patches[i], s.tiles[i], s.rake[i], s.strikes[i], s.dust[i], s.resting[i],
+                 s.traced[i]);
+  }
+  std::fclose(f);
+  std::printf("ink_bench: %-10s   %zu frames written to %s\n", name, s.cpu.size(), path.c_str());
+}
+
 void report(const char* name, const Series& s, const Options& o) {
+  dump(name, s, o);
   std::printf("ink_bench: %-10s frames=%zu idle=%d  thread CPU ms: mean %.3f p50 %.3f p95 %.3f "
               "p99 %.3f max %.3f  (budget 4 ms: %s, %ld frames over)\n",
               name, s.cpu.size(), s.idle, mean(s.cpu), pct(s.cpu, 0.5), pct(s.cpu, 0.95),
@@ -201,7 +266,10 @@ LiveSetup with_balls(LiveSetup s, int balls, bool bowl) {
 }
 
 // 100 balls playing for `o.seconds`.
-Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bool glow = true) {
+// B1.7: with `full`, every other frame blits the cached overlay whole (as before B1.7) and is
+// recorded there; the frames between clip it to its ink and go to the returned series.
+Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bool glow = true,
+            Series* full = nullptr) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
   BounceAudioProcessor proc;
@@ -241,10 +309,14 @@ Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bo
       while (proc.pullHits(drop.data(), static_cast<int>(drop.size())) > 0) {
       }
     }
+    Series& into = full != nullptr && f % 2 == 1 ? *full : s;
+    ed.setOverlayClip(&into == &s);
+    const Counters k0 = counters();
     const double c0 = thread_cpu_ms();
     const auto st = ed.inkFrame(static_cast<double>(f + 1) / o.fps);
     const double paint_ms = paint_dirty(ed, target, o.density);
-    s.add(st, paint_ms, ed.inkCanvas().lastPaintMs(), thread_cpu_ms() - c0);
+    into.add(st, paint_ms, ed.inkCanvas().lastPaintMs(), thread_cpu_ms() - c0);
+    into.add_counts(k0);
   }
   return s;
 }
@@ -300,10 +372,12 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   };
   auto measure = [&](Series& into) {
     ++f;
+    const Counters k0 = counters();
     const double c0 = thread_cpu_ms();
     const auto st = ed.inkFrame(now());
     const double paint_ms = paint_dirty(ed, target, o.density);
     into.add(st, paint_ms, ed.inkCanvas().lastPaintMs(), thread_cpu_ms() - c0);
+    into.add_counts(k0);
     return st;
   };
   const juce::Point<float> down(hx, hy);
@@ -330,8 +404,49 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   return run;
 }
 
-// The editor in a window for 3 s, 100 balls playing, the canvas driven only by its vblank.
-bool window_check(const char* png) {
+// B1.7: the window's own paints, timed. The editor sits in this window (opaque, drawing
+// nothing of its own) over a first child that is painted unclipped, before anything else, on
+// every paint (JUCE would skip this window's own paint(): the editor covers it). Each paint
+// runs from that child's paint() to paintOverChildren() here: the whole editor as macOS asked
+// for it, with the area it asked for.
+class PaintTimer final : public juce::Component {
+public:
+  PaintTimer() {
+    start_.owner = this;
+    start_.setPaintingIsUnclipped(true);
+    start_.setInterceptsMouseClicks(false, false);
+    addAndMakeVisible(start_);
+  }
+  void resized() override { start_.setBounds(getLocalBounds()); }
+  void begin(juce::Graphics& g) {
+    clip_ = g.getClipBounds();
+    t0_ = Clock::now();
+    c0_ = thread_cpu_ms();
+  }
+  void paintOverChildren(juce::Graphics&) override {
+    ms.push_back(ms_since(t0_));
+    cpu.push_back(thread_cpu_ms() - c0_);
+    area.push_back(static_cast<double>(clip_.getWidth()) * clip_.getHeight() /
+                   std::max(1.0, static_cast<double>(getWidth()) * getHeight()));
+    // B5.9's rack starts at 438 px of the 704 px layout: a paint reaching below the paper.
+    rack.push_back(clip_.getBottom() > getHeight() * 438 / 704 ? 1.0 : 0.0);
+  }
+  std::vector<double> ms, cpu, area, rack;
+
+private:
+  struct Start final : juce::Component {
+    PaintTimer* owner = nullptr;
+    void paint(juce::Graphics& g) override { owner->begin(g); }
+  };
+  Start start_;
+  juce::Rectangle<int> clip_;
+  Clock::time_point t0_{};
+  double c0_ = 0.0;
+};
+
+// The editor in a window for `seconds` (3 by default), 100 balls playing, the canvas driven
+// only by its vblank. B1.7: at `scale` (the editor's size), its paints timed (PaintTimer).
+bool window_check(const char* png, double seconds = 3.0, double scale = 1.0) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
   BounceAudioProcessor proc;
@@ -340,10 +455,15 @@ bool window_check(const char* png) {
   proc.setSetup(with_balls(proc.getSetup(), 100, true));
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
-  ed.setOpaque(true);
-  ed.addToDesktop(0); // B5.7: no title bar (a fixed aspect ratio would count it in the height)
-  ed.setTopLeftPosition(60, 60);
-  ed.setVisible(true);
+  ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * scale)),
+             static_cast<int>(std::lround(BounceView::kBaseHeight * scale)));
+  PaintTimer window;
+  window.setOpaque(true); // the editor (not opaque, so this one's paint() runs) covers it all
+  window.setSize(ed.getWidth(), ed.getHeight());
+  window.addAndMakeVisible(ed);
+  window.addToDesktop(0); // B5.7: no title bar (a fixed aspect ratio would count it in the height)
+  window.setTopLeftPosition(60, 60);
+  window.setVisible(true);
   proc.play();
 
   std::atomic<bool> stop{false};
@@ -359,10 +479,42 @@ bool window_check(const char* png) {
       std::this_thread::sleep_until(next);
     }
   });
-  juce::Timer::callAfterDelay(3000, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
+  const double cpu0 = thread_cpu_ms();
+  const auto wall0 = Clock::now();
+  juce::Timer::callAfterDelay(static_cast<int>(seconds * 1000.0),
+                              [] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
   juce::MessageManager::getInstance()->runDispatchLoop();
+  const double busy = thread_cpu_ms() - cpu0;
+  const double wall = ms_since(wall0);
   stop.store(true);
   audio.join();
+  {
+    const auto& w = window;
+    double rack_paints = 0.0;
+    std::vector<double> rack_ms, paper_ms;
+    for (std::size_t i = 0; i < w.ms.size(); ++i) {
+      rack_paints += w.rack[i];
+      (w.rack[i] > 0.0 ? rack_ms : paper_ms).push_back(w.cpu[i]);
+    }
+    std::printf("ink_bench: window: %.1f s, message thread CPU %.0f ms (%.1f %% of the time)\n",
+                wall / 1000.0, busy, 100.0 * busy / wall);
+    std::printf("ink_bench: window: %zu paints (%.1f a second): thread CPU ms mean %.3f p50 %.3f "
+                "p95 %.3f max %.3f, %ld over 4 ms | wall ms mean %.3f max %.3f | area painted "
+                "mean %.0f %% of the window\n",
+                w.ms.size(), 1000.0 * static_cast<double>(w.ms.size()) / wall, mean(w.cpu),
+                pct(w.cpu, 0.5), pct(w.cpu, 0.95), pct(w.cpu, 1.0),
+                static_cast<long>(std::count_if(w.cpu.begin(), w.cpu.end(),
+                                                [](double v) { return v >= 4.0; })),
+                mean(w.ms), pct(w.ms, 1.0), 100.0 * mean(w.area));
+    std::printf("ink_bench: window:   paints reaching the rack: %.0f (mean %.3f ms, max %.3f, %ld "
+                "over 4 ms) | the paper alone: %zu (mean %.3f ms, max %.3f, %ld over 4 ms)\n",
+                rack_paints, mean(rack_ms), pct(rack_ms, 1.0),
+                static_cast<long>(std::count_if(rack_ms.begin(), rack_ms.end(),
+                                                [](double v) { return v >= 4.0; })),
+                paper_ms.size(), mean(paper_ms), pct(paper_ms, 1.0),
+                static_cast<long>(std::count_if(paper_ms.begin(), paper_ms.end(),
+                                                [](double v) { return v >= 4.0; })));
+  }
 
   const auto& canvas = ed.inkCanvas();
   double display = 0.0;
@@ -371,8 +523,8 @@ bool window_check(const char* png) {
     display = d->scale;
   }
   const auto& buf = canvas.buffer();
-  // B5.7: the canvas draws at the display's scale times the view's (the editor's size).
-  const double want = std::clamp(std::round(display * ed.viewScale() * 4.0) / 4.0, 1.0, 4.0);
+  // B5.7: the canvas draws at the display's scale times the view's (the editor's size), D47: at most 3.
+  const double want = bounce::plugin::InkCanvas::densityFor(display * ed.viewScale()); // D47: capped
   const bool built = buf.device_width() > 0 && canvas.density() == want;
   std::printf("ink_bench: window: editor %d x %d px (view scale %.3f), display scale %.2f, canvas "
               "density %.2f, paper %d x %d device px, last paint %.3f ms: %s\n",
@@ -391,17 +543,27 @@ bool window_check(const char* png) {
     std::printf("ink_bench: window: editor drawn at %.0fx into %s: %s\n", k, png,
                 saved ? "saved" : "NOT SAVED");
   }
-  ed.removeFromDesktop();
+  window.removeFromDesktop();
   return built;
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc == 3 && std::strcmp(argv[1], "--window") == 0) {
+  if (argc >= 3 && std::strcmp(argv[1], "--window") == 0) {
+    // --window <png> [--seconds S] [--scale K] (B1.7: the window's paints timed)
+    double seconds = 3.0;
+    double scale = 1.0;
+    for (int i = 3; i + 1 < argc; i += 2) {
+      if (std::strcmp(argv[i], "--seconds") == 0) {
+        seconds = std::atof(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--scale") == 0) {
+        scale = std::atof(argv[i + 1]);
+      }
+    }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;
-    return window_check(argv[2]) ? 0 : 1;
+    return window_check(argv[2], seconds, scale) ? 0 : 1;
   }
   Options o;
   if (argc >= 2 && std::strcmp(argv[1], "--only-drag") == 0) {
@@ -430,6 +592,10 @@ int main(int argc, char** argv) {
       o.trace_ab = v != 0.0;
     } else if (std::strcmp(argv[i], "--glow-ab") == 0) {
       o.glow_ab = v != 0.0;
+    } else if (std::strcmp(argv[i], "--overlay-ab") == 0) {
+      o.overlay_ab = v != 0.0;
+    } else if (std::strcmp(argv[i], "--frames") == 0) {
+      o.frames = argv[i + 1];
     }
   }
   // An app's message thread runs at this priority (and so on the performance cores); a
@@ -441,6 +607,15 @@ int main(int argc, char** argv) {
     const int h = static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale));
     std::printf("ink_bench: editor %d x %d px, density %.2f, %.0f s at %.0f fps, 100 balls\n", w,
                 h, o.density, o.seconds, o.fps);
+  }
+  if (o.overlay_ab) { // B1.7: only the A/B, the play scenarios
+    for (const bool bowl : {false, true}) {
+      Series full;
+      const Series clip = play(o, bowl, true, true, true, &full);
+      report(bowl ? "bowl-clip" : "play-clip", clip, o);
+      report(bowl ? "bowl-full" : "play-full", full, o);
+    }
+    return 0;
   }
   const Series line = play(o, false);
   report("play", line, o);
@@ -476,7 +651,7 @@ int main(int argc, char** argv) {
   const EditRun fast = edit(o, 240.0f, 0.3f);
   report("drag-fast", fast.drag, o);
   report_events("drag-fast", fast);
-  report("settle", fast.settle, o);
+  report("settle-fst", fast.settle, o);
   std::printf("ink_bench: settle     the bank in place %.0f ms after the handle was let go%s\n",
               1000.0 * static_cast<double>(fast.settle.cpu.size()) / o.fps,
               fast.settled ? "" : " (NOT SETTLED within 5 s)");

@@ -57,6 +57,9 @@ public:
   void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
   // B5.6: the struck zone lit on the line (on; off only for the bench's A/B).
   void setZoneGlow(bool on) { zone_glow_ = on; }
+  // B1.7: the cached overlay blitted only where it has ink (on; off only for the bench's A/B,
+  // which paints the same pixels the slower way).
+  void setOverlayClip(bool on) { overlay_clip_ = on; }
   // B5.7: reduced motion as the system asks for it (polled about once a second); a tool
   // may fix it.
   bool reducedMotion() const noexcept { return calm_; }
@@ -111,6 +114,8 @@ private:
   juce::Colour overlayInk(float alpha) const;
   // B5.2: the zones and the centre guide (cached in static_overlay_).
   void paintStaticOverlay(juce::Graphics& g) const;
+  static juce::RectangleList<int> inkedTiles(const juce::Image& image, juce::Rectangle<int> area,
+                                             double k);
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
@@ -151,6 +156,10 @@ private:
   };
   StaticOverlayKey static_overlay_key_{};
   juce::Image static_overlay_;
+  // B1.7: where static_overlay_ has ink (its 64 px tiles with any alpha, in this view's
+  // coordinates). Only there is it blitted: the rest is transparent, and blending it over the
+  // whole dirty box cost more than the canvas image itself.
+  juce::RectangleList<int> static_overlay_ink_;
   LiveSetup edit_setup_;
   std::uint64_t seen_setup_serial_ = 0; // processor's setupSerial() edit_setup_ came from
   bool fall_dirty_ = true;              // B5.9: the reference fall is measured again
@@ -164,6 +173,7 @@ private:
   double peer_snap_guide_y_ = 0.0;
   double peer_snap_guide_x_ = 0.0;
   bool zone_glow_ = true; // B5.6
+  bool overlay_clip_ = true; // B1.7
   bool show_transport_ = true; // B1.4: Follow host and Restart every (not in the Standalone)
 
   // B5.9: what the parts show (hits, tempo, the mapping) and their parameters.
@@ -253,6 +263,7 @@ public:
   InkCanvas& inkCanvas() noexcept { return view_.inkCanvas(); }
   void setOrbitTrace(bool on) { view_.setOrbitTrace(on); }
   void setZoneGlow(bool on) { view_.setZoneGlow(on); }
+  void setOverlayClip(bool on) { view_.setOverlayClip(on); }
 
 private:
   void setScale(double scale);

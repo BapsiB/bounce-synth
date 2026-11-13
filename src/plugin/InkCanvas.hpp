@@ -57,6 +57,9 @@ public:
     int traced = 0;       // B5.5: grains of it laid this frame
     int glow = 0;         // B5.6: grains of the lit zones on the paper
     double update_ms = 0.0; // lifting and stamping
+    double scene_ms = 0.0;  // B1.7: of update_ms, the scene (pebbles, bank, dust, spots)
+    double glow_ms = 0.0;   // B1.7: of update_ms, the lit zones
+    double trace_ms = 0.0;  // B1.7: of update_ms, the orbit trace
     double flush_ms = 0.0;  // tiles through the lookup table into the image, repaint asked
   };
 

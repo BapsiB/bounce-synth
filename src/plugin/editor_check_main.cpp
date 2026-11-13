@@ -329,14 +329,16 @@ void part_hits() {
             balls_ok == ctx.hits.size(),
         "the parts see the real hits: their notes, velocities and balls");
 
-  // What the parts cost this thread, painted at 2x (the software renderer): the header and
-  // the whole rack (an opening or a resize), and a tick's share: the parts that move or
-  // light up at the view's timer (the fall, the playhead; the rings, keys, curve and grid
-  // while hits are fresh) and the status line. Measured, not checked.
-  auto timed = [&](const juce::RectangleList<int>& clip, const char* what) {
+  // What the parts cost this thread, painted at 2x: the header and the whole rack (an
+  // opening or a resize), and a tick's share: the parts that move or light up at the view's
+  // timer (the fall, the playhead; the rings, keys, curve and grid while hits are fresh) and
+  // the status line. Measured, not checked. B1.7: twice, in JUCE's software renderer and
+  // through CoreGraphics (the path a window on macOS paints with).
+  auto timed_in = [&](const juce::RectangleList<int>& clip, const char* what,
+                      const juce::ImageType& type, const char* renderer) {
     constexpr float kScale = 2.0f;
     juce::Image img(juce::Image::ARGB, static_cast<int>(BounceView::kBaseWidth * kScale),
-                    static_cast<int>(BounceView::kBaseHeight * kScale), true);
+                    static_cast<int>(BounceView::kBaseHeight * kScale), true, type);
     std::vector<double> ms;
     for (int i = 0; i < 120; ++i) {
       view.refreshParts(); // the hits stay fresh: the feedback parts are lit
@@ -352,8 +354,14 @@ void part_hits() {
     for (const double m : ms) {
       sum += m;
     }
-    std::printf("editor_check: %s painted at 2x: mean %.3f ms, p50 %.3f, max %.3f (120 paints)\n",
-                what, sum / static_cast<double>(ms.size()), ms[ms.size() / 2], ms.back());
+    std::printf("editor_check: %s painted at 2x (%s): mean %.3f ms, p50 %.3f, max %.3f (120 "
+                "paints)\n",
+                what, renderer, sum / static_cast<double>(ms.size()), ms[ms.size() / 2],
+                ms.back());
+  };
+  auto timed = [&](const juce::RectangleList<int>& clip, const char* what) {
+    timed_in(clip, what, juce::SoftwareImageType(), "software");
+    timed_in(clip, what, juce::NativeImageType(), "CoreGraphics");
   };
   const double fresh = view.partContext().now - view.partContext().hits.newestWall();
   std::printf("editor_check: the newest hit is %.0f ms old when the parts are painted\n",
