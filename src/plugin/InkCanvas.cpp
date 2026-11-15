@@ -141,9 +141,11 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
     const int y1 = static_cast<int>(std::ceil((r.y + r.h) / k));
     repaint_.add(juce::Rectangle<int>(x0, y0, x1 - x0, y1 - y0));
   }
-  for (const auto& r : repaint_) {
-    repaint(r);
-  }
+  // B1.7: one rectangle a frame, their bounding box. macOS merges a window's dirty
+  // rectangles into one paint anyway (L-70), but each setNeedsDisplayInRect costs AppKit
+  // region work in its display cycle: with 100 balls, one box instead of the tile groups took
+  // the message thread from 41 % to 27 % busy at 1.4x (PROFILE.md § 6). Same pixels.
+  repaint(repaint_.getBounds());
   st.flush_ms = ms_since(t0);
   st.changed = true;
   return st;

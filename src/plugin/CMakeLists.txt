@@ -64,6 +64,8 @@ target_sources(BouncePlugin
     ink_look.hpp
     reduced_motion.cpp
     reduced_motion.hpp
+    perf_log.cpp
+    perf_log.hpp
     live_playback.cpp
     live_playback.hpp
     collision_midi.hpp
@@ -199,6 +201,7 @@ if(APPLE)
       ink_look.cpp
       ink_parts.cpp
       reduced_motion.cpp
+      perf_log.cpp
   )
   target_include_directories(bounce-plugin-rt-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(bounce-plugin-rt-check
@@ -237,6 +240,7 @@ if(APPLE)
       ink_look.cpp
       ink_parts.cpp
       reduced_motion.cpp
+      perf_log.cpp
   )
   target_include_directories(bounce-ink-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(bounce-ink-bench
@@ -272,6 +276,7 @@ if(APPLE)
       ink_look.cpp
       ink_parts.cpp
       reduced_motion.cpp
+      perf_log.cpp
   )
   target_include_directories(bounce-editor-check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(bounce-editor-check

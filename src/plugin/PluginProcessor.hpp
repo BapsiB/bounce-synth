@@ -133,6 +133,16 @@ public:
   // MIDI events left out because a block had more than the host's buffer holds.
   std::uint64_t midiEventsDropped() const { return midi_events_dropped_.load(); }
 
+  // B1.7: each block's cost, measured only while an editor's PerfLog asks (BOUNCE_PERF_LOG).
+  // The audio thread is the only writer; takeBlockStats (message thread) reads and clears.
+  struct BlockStats {
+    std::uint64_t blocks = 0, cpu_ns_sum = 0, cpu_ns_max = 0, wall_ns_max = 0;
+    std::uint64_t over_cpu = 0, over_wall = 0; // blocks longer than their audio
+    int last_samples = 0;
+  };
+  void setBlockTiming(bool on) noexcept { block_timing_.store(on, std::memory_order_relaxed); }
+  BlockStats takeBlockStats() noexcept;
+
 private:
   // Reads the parameters' atomics: what the audio thread sees of them.
   class ParamSource final : public RtParamSource {
@@ -196,6 +206,11 @@ private:
   LiveSetup setup_;
   std::atomic<std::uint64_t> midi_events_dropped_{0};
   std::atomic<std::uint64_t> setup_serial_{0};
+  std::atomic<bool> block_timing_{false};
+  std::atomic<std::uint64_t> blk_count_{0}, blk_cpu_sum_{0}, blk_cpu_max_{0}, blk_wall_max_{0},
+      blk_over_cpu_{0}, blk_over_wall_{0};
+  std::atomic<int> blk_samples_{0};
+  void recordBlock(std::uint64_t cpu_ns, std::uint64_t wall_ns, int samples) noexcept;
   SetupLoadReport last_restore_; // guarded by setup_mutex_
   static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
   double sample_rate_ = 44100.0;

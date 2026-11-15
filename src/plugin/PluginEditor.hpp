@@ -5,6 +5,7 @@
 #include "PluginProcessor.hpp"
 #include "ink_look.hpp"
 #include "ink_parts.hpp"
+#include "perf_log.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -72,6 +73,8 @@ public:
   // B5.9 (tools): the parts' timer step, run at once (the parameters read again, every part
   // refreshed), and what the parts are showing.
   void refreshParts() { timerCallback(); }
+  // B1.7: time each vblank frame into this log (nullptr: not timed).
+  void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
 
 private:
@@ -236,6 +239,7 @@ private:
   std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> follow_attachment_;
   // B5.2: last, so it stops calling inkFrame() before anything else goes.
   juce::VBlankAttachment vblank_;
+  PerfLog* perf_ = nullptr; // B1.7: the editor's, when BOUNCE_PERF_LOG is set
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceView)
 };
@@ -249,6 +253,7 @@ public:
   ~BounceAudioProcessorEditor() override;
 
   void paint(juce::Graphics&) override;
+  void paintOverChildren(juce::Graphics&) override;
   void resized() override;
   // B5.9: keys no control took (space plays and pauses) go to the view.
   bool keyPressed(const juce::KeyPress& k) override { return view_.keyPressed(k); }
@@ -274,6 +279,18 @@ private:
   juce::TooltipWindow tooltips_{this, 700};
   double scale_ = 1.0;
   bool sizing_done_ = false;
+  std::unique_ptr<PerfLog> perf_; // B1.7: only when BOUNCE_PERF_LOG is set
+  // B1.7: the editor's first child, painted unclipped before anything else on every paint
+  // (the opaque view would make JUCE skip the editor's own paint): starts the paint's timing.
+  struct PaintStart final : juce::Component {
+    PerfLog* log = nullptr;
+    void paint(juce::Graphics&) override {
+      if (log != nullptr) {
+        log->paintBegin();
+      }
+    }
+  };
+  PaintStart paint_start_;
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BounceAudioProcessorEditor)
 };

@@ -330,8 +330,13 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   // vertical blank, and only when something on it moved.
   startTimerHz(30);
   // Our own clock, not the vblank's: its time base is per display (B5.3 rakes in time).
-  vblank_ = juce::VBlankAttachment(
-      this, [this] { inkFrame(juce::Time::getMillisecondCounterHiRes() * 1.0e-3); });
+  vblank_ = juce::VBlankAttachment(this, [this] {
+    const std::uint64_t t0 = perf_ != nullptr ? PerfLog::threadCpuNs() : 0;
+    inkFrame(juce::Time::getMillisecondCounterHiRes() * 1.0e-3);
+    if (perf_ != nullptr) {
+      perf_->frameDone(PerfLog::threadCpuNs() - t0);
+    }
+  });
 }
 
 BounceView::~BounceView() {
@@ -1194,6 +1199,15 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   addAndMakeVisible(view_);
   setLookAndFeel(&look_); // after the view is a child: its controls take it at once
   view_.onViewRestored = [this](const ViewPrefs& v) { setScale(v.scale); };
+  perf_ = PerfLog::fromEnvironment(proc_);
+  if (perf_ != nullptr) {
+    view_.setPerfLog(perf_.get());
+    paint_start_.log = perf_.get();
+    paint_start_.setPaintingIsUnclipped(true);
+    paint_start_.setInterceptsMouseClicks(false, false);
+    addAndMakeVisible(paint_start_);
+    paint_start_.toBack();
+  }
   // B5.7: resizable from 0.75 to 2 times the base size, in its proportions.
   constexpr double w = BounceView::kBaseWidth;
   constexpr double h = BounceView::kBaseHeight;
@@ -1209,7 +1223,11 @@ BounceAudioProcessorEditor::BounceAudioProcessorEditor(BounceAudioProcessor& p)
   sizing_done_ = true; // from now on a new size is the user's (or the host's): saved
 }
 
-BounceAudioProcessorEditor::~BounceAudioProcessorEditor() { setLookAndFeel(nullptr); }
+BounceAudioProcessorEditor::~BounceAudioProcessorEditor() {
+  view_.setPerfLog(nullptr);
+  paint_start_.log = nullptr;
+  setLookAndFeel(nullptr);
+}
 
 void BounceAudioProcessorEditor::setScale(double scale) {
   scale = std::clamp(std::isfinite(scale) ? scale : 1.0, kMinViewScale, kMaxViewScale);
@@ -1219,12 +1237,22 @@ void BounceAudioProcessorEditor::setScale(double scale) {
 
 void BounceAudioProcessorEditor::paint(juce::Graphics& g) { g.fillAll(look_.paperColour()); }
 
+void BounceAudioProcessorEditor::paintOverChildren(juce::Graphics&) {
+  if (perf_ != nullptr) {
+    perf_->paintEnd();
+  }
+}
+
 void BounceAudioProcessorEditor::resized() {
   // The view keeps its base size and is scaled to fit the editor (the constrainer keeps the
   // proportions; a host that sizes the window its own way gets the view fitted inside).
   const double sx = static_cast<double>(getWidth()) / BounceView::kBaseWidth;
   const double sy = static_cast<double>(getHeight()) / BounceView::kBaseHeight;
   scale_ = std::clamp(std::min(sx, sy), 0.25, 4.0);
+  if (perf_ != nullptr) {
+    perf_->setScale(scale_);
+  }
+  paint_start_.setBounds(getLocalBounds());
   view_.setBounds(0, 0, BounceView::kBaseWidth, BounceView::kBaseHeight);
   view_.setTransform(juce::AffineTransform::scale(static_cast<float>(scale_)));
   if (!sizing_done_) {

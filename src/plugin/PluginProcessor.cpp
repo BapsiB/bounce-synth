@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "PluginProcessor.hpp"
 #include "PluginEditor.hpp"
+#include "perf_log.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace bounce::plugin {
 
 namespace {
+// B1.7: the wall clock for block timing (steady; no allocation, no lock).
+std::uint64_t wallNs() noexcept {
+  return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now().time_since_epoch())
+                                        .count());
+}
 // Normalise a setup the way the live path expects it (shared junctions, domain, g).
 void normalise(LiveSetup& setup) {
   sync_shared_controls(setup);
@@ -383,6 +391,14 @@ void BounceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
   // kMaxHostMidiEventsPerBlock events are added, so it never has to grow.
   // No ScopedNoDenormals: Bounce makes no audio, and the physics must keep subnormals
   // (RtEngine::process sets that itself, whatever the host's thread has).
+  // B1.7: timed only while an editor's PerfLog asks (two clock reads; no syscall that
+  // allocates or locks).
+  const bool timed = block_timing_.load(std::memory_order_relaxed);
+  std::uint64_t cpu0 = 0, wall0 = 0;
+  if (timed) {
+    cpu0 = PerfLog::threadCpuNs();
+    wall0 = wallNs();
+  }
   buffer.clear();
   midi.clear();
 
@@ -403,6 +419,44 @@ void BounceAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     midi_events_dropped_.fetch_add(static_cast<std::uint64_t>(dropped),
                                    std::memory_order_relaxed);
   }
+  if (timed) {
+    recordBlock(PerfLog::threadCpuNs() - cpu0, wallNs() - wall0, buffer.getNumSamples());
+  }
+}
+
+void BounceAudioProcessor::recordBlock(std::uint64_t cpu_ns, std::uint64_t wall_ns,
+                                       int samples) noexcept {
+  // One writer (the audio thread): a plain load and store is enough; a reader clearing in
+  // between loses at most one block's maximum.
+  constexpr auto r = std::memory_order_relaxed;
+  const auto budget_ns = static_cast<std::uint64_t>(1e9 * samples / sample_rate_);
+  blk_count_.fetch_add(1, r);
+  blk_cpu_sum_.fetch_add(cpu_ns, r);
+  if (cpu_ns > blk_cpu_max_.load(r)) {
+    blk_cpu_max_.store(cpu_ns, r);
+  }
+  if (wall_ns > blk_wall_max_.load(r)) {
+    blk_wall_max_.store(wall_ns, r);
+  }
+  if (cpu_ns > budget_ns) {
+    blk_over_cpu_.fetch_add(1, r);
+  }
+  if (wall_ns > budget_ns) {
+    blk_over_wall_.fetch_add(1, r);
+  }
+  blk_samples_.store(samples, r);
+}
+
+BounceAudioProcessor::BlockStats BounceAudioProcessor::takeBlockStats() noexcept {
+  BlockStats s;
+  s.blocks = blk_count_.exchange(0);
+  s.cpu_ns_sum = blk_cpu_sum_.exchange(0);
+  s.cpu_ns_max = blk_cpu_max_.exchange(0);
+  s.wall_ns_max = blk_wall_max_.exchange(0);
+  s.over_cpu = blk_over_cpu_.exchange(0);
+  s.over_wall = blk_over_wall_.exchange(0);
+  s.last_samples = blk_samples_.load();
+  return s;
 }
 
 juce::AudioProcessorEditor* BounceAudioProcessor::createEditor() {
