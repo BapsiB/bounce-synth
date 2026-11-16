@@ -15,6 +15,10 @@
 //      motion jumps into place within the per-frame cap's few frames.
 //   5. B5.9: the parts get the real hits: after 3 s of processBlock, the view's hit feed holds
 //      hits whose notes are the zones' and whose velocities lie between Vel min and max.
+//   6. B1.8 (D49): a drag hands its setup to the processor at most once a frame (the vertical
+//      blank's handOverSetup) and once at release, however many mouse events come between;
+//      a state the host saves mid-drag is the one handed over at the last frame; a state the
+//      host restores mid-drag wins over the edit not yet handed over.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -488,6 +492,122 @@ void reduced_motion() {
   check(calm >= 1 && calm <= 5 && calm * 5 < raked, "with reduced motion it lands at once (no easing)");
 }
 
+// Mouse events on the view, as JUCE would send them.
+struct Mouse {
+  BounceView& view;
+  juce::MouseInputSource source = juce::Desktop::getInstance().getMainMouseSource();
+  juce::MouseEvent at(juce::Point<float> p, juce::Point<float> down) const {
+    return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  }
+};
+
+juce::MemoryBlock saved(BounceAudioProcessor& proc) {
+  juce::MemoryBlock m;
+  proc.getStateInformation(m);
+  return m;
+}
+
+void drag_handover() {
+  std::printf("-- the drag's hand-over (B1.8)\n");
+  BounceAudioProcessor proc;
+  proc.setBallCount(100);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  ed->inkCanvas().setFixedDensity(1.0);
+  view.refreshParts(); // the 100 balls into the editor's copy
+  view.handOverSetup();
+  double t = 0.0;
+  ed->inkFrame(t);
+  const auto c = proc.getSetup().curve.segments[0].control[2];
+  float hx = 0.0f;
+  float hy = 0.0f;
+  view.worldToScreen(c.x, c.y, hx, hy);
+  const Mouse mouse{view};
+  const juce::Point<float> down(hx, hy);
+  view.mouseDown(mouse.at(down, down));
+
+  constexpr int kFrames = 30;
+  constexpr int kEvents = 4; // mouse events a frame (a fast mouse on a 60 Hz display)
+  const std::uint64_t s0 = proc.setupStageCount();
+  int events = 0;
+  int frame_stages_max = 0;
+  int stale_saves = 0;  // a save mid-drag other than the last frame's hand-over
+  int moved = 0;        // hand-overs that changed the saved state
+  int idle_stages = 0;  // hand-overs with nothing pending that staged
+  juce::MemoryBlock last = saved(proc);
+  for (int f = 0; f < kFrames; ++f) {
+    const std::uint64_t before = proc.setupStageCount();
+    for (int k = 0; k < kEvents; ++k) {
+      const float dy = -3.0f * static_cast<float>(f * kEvents + k + 1);
+      view.mouseDrag(mouse.at(down + juce::Point<float>(0.0f, dy), down));
+      ++events;
+      if (saved(proc) != last) {
+        ++stale_saves;
+      }
+    }
+    view.handOverSetup(); // the vertical blank, before its frame
+    if (view.handOverSetup()) {
+      ++idle_stages;
+    }
+    frame_stages_max =
+        std::max(frame_stages_max, static_cast<int>(proc.setupStageCount() - before));
+    const juce::MemoryBlock now = saved(proc);
+    moved += now != last ? 1 : 0;
+    last = now;
+    t += 1.0 / 60.0;
+    ed->inkFrame(t);
+  }
+  const auto during = static_cast<int>(proc.setupStageCount() - s0);
+  // One more event, then let go: the last edit is handed over at release.
+  view.mouseDrag(mouse.at(down + juce::Point<float>(0.0f, -1.0f), down));
+  ++events;
+  const bool pending = view.setupPending();
+  const std::uint64_t r0 = proc.setupStageCount();
+  view.mouseUp(mouse.at(down, down));
+  const auto at_release = static_cast<int>(proc.setupStageCount() - r0);
+  const bool released_new = saved(proc) != last && !view.setupPending();
+  std::printf("editor_check: %d drag events over %d frames: %d setups staged (at most %d a "
+              "frame), %d at release; %d of %d mid-drag saves not the last frame's; %d of %d "
+              "hand-overs changed the saved state\n",
+              events, kFrames, during, frame_stages_max, at_release, stale_saves,
+              kFrames * kEvents, moved, kFrames);
+  check(during == kFrames && frame_stages_max == 1 && idle_stages == 0,
+        "while dragging, one stage a frame however many events (none with nothing new)");
+  check(pending && at_release == 1 && released_new, "the last edit is staged at release");
+  check(stale_saves == 0 && moved == kFrames,
+        "a state saved mid-drag holds the setup handed over at the last frame");
+  {
+    // Released with nothing new since the last frame: nothing more to stage.
+    view.mouseDown(mouse.at(down, down));
+    view.mouseDrag(mouse.at(down + juce::Point<float>(0.0f, -30.0f), down));
+    view.handOverSetup();
+    const std::uint64_t q0 = proc.setupStageCount();
+    view.mouseUp(mouse.at(down, down));
+    check(proc.setupStageCount() == q0, "released after a frame's hand-over: no second stage");
+  }
+  {
+    // A host restores a state mid-drag: the restored setup stays, the pending edit is dropped.
+    BounceAudioProcessor other;
+    other.setBallCount(7);
+    other.setSetup(other.getSetup());
+    const juce::MemoryBlock restore = saved(other);
+    view.mouseDown(mouse.at(down, down));
+    view.mouseDrag(mouse.at(down + juce::Point<float>(0.0f, -45.0f), down));
+    proc.setStateInformation(restore.getData(), static_cast<int>(restore.getSize()));
+    view.refreshParts(); // the view's timer: it reloads the restored setup
+    const bool dropped = !view.setupPending();
+    view.handOverSetup();
+    view.mouseUp(mouse.at(down, down));
+    const auto now = proc.getSetup();
+    const auto want = other.getSetup();
+    check(dropped && now.line_count == 7 &&
+              now.curve.segments[0].control[2].y == want.curve.segments[0].control[2].y,
+          "a state restored mid-drag wins over the edit not yet handed over");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -497,6 +617,7 @@ int main() {
   view_state();
   reduced_motion();
   part_hits();
+  drag_handover();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

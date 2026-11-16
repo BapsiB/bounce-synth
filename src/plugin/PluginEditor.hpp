@@ -53,6 +53,11 @@ public:
   // each vertical blank of the display; public so a tool can drive it without a window.
   // `now`: seconds on a monotonic clock (B5.3: the line's grains are raked in time).
   InkCanvas::FrameStats inkFrame(double now);
+  // B1.8 (D49): a drag edits the view's own copy of the setup at every event; the processor
+  // gets it (a whole program staged: ≈ 6 ms with 100 balls) at most once a frame, here,
+  // called at each vertical blank before inkFrame(), and at release. True when it staged.
+  bool handOverSetup();
+  bool setupPending() const noexcept { return setup_pending_; }
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.
   void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
@@ -168,6 +173,7 @@ private:
   bool fall_dirty_ = true;              // B5.9: the reference fall is measured again
   Viewport vp_{};
   HandleId drag_{};
+  bool setup_pending_ = false; // B1.8: edit_setup_ changed by a drag, not yet handed over
   bool snapped_last_drag_ = false;
   // Optional light feedback while a curve peer snap is active (C-004-T4).
   bool peer_snap_active_ = false;

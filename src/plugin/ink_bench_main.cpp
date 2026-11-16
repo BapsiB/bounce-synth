@@ -9,7 +9,9 @@
 // Not a ctest: timings depend on the machine. Run it by hand; the numbers go into the journal.
 //   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
 //   bounce-ink-bench --window <file.png>
-//   bounce-ink-bench --only-drag              (the slow drag alone for 60 s, to profile it)
+//   bounce-ink-bench --only-drag [--drag-events N]
+//                                             (the slow drag alone for 60 s, to profile it;
+//                                              B1.8: N mouse events a frame, default 1)
 //   bounce-ink-bench --hits-ab 1 [...]        (B5.4: each play scenario also run with its hits
 //                                              taken away before the editor sees them)
 //   bounce-ink-bench --trace-ab 1 [...]       (B5.5: each play scenario also run with the
@@ -22,6 +24,9 @@
 // B5.3: the drags rake the line's sand bank; after each, frames run until it has settled
 // (`settle`), and the drag events themselves (mouseDrag, which hands the setup to the
 // processor) are timed apart from the frames.
+// B1.8: a drag event only edits the editor's copy; the processor gets the setup at most once
+// a frame (BounceView::handOverSetup, called before each frame as the vertical blank does)
+// and at release. Those hand-overs are timed and counted apart too.
 // B5.4: in the play scenarios every hit throws dust and darkens its spot; the hits per
 // second, the dust in flight and the resting grains are reported.
 // B5.5: every flight prints the orbit trace; its grains on the paper and laid a frame are
@@ -106,6 +111,7 @@ struct Options {
   bool overlay_ab = false; // --overlay-ab 1: B1.7, frames alternate the clipped and the full
                            // overlay blit (same pixels), reported apart
   std::string frames;     // --frames <prefix>: every frame to <prefix><scenario>.csv (B1.7)
+  int drag_events = 1;    // --drag-events N: mouse events a frame in the drags (B1.8)
 };
 
 struct Series {
@@ -327,14 +333,24 @@ Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bo
 // frames run until the bank has settled (`settle`), then `still` frames with nothing moving.
 struct EditRun {
   Series drag, settle, still;
-  std::vector<double> event_cpu; // each mouseDrag (the setup handed to the processor), ms
+  std::vector<double> event_cpu; // each mouseDrag (B1.8: the editor's copy only), ms
+  std::vector<double> handover_cpu; // B1.8: each hand-over that staged (one a frame at most), ms
+  long events = 0;           // mouse drag events sent
+  std::uint64_t stages = 0;  // setups the processor staged during the drag
+  std::uint64_t release_stages = 0; // and at release (B1.8: one if the last edit was pending)
   bool settled = false;
 };
 
 void report_events(const char* name, const EditRun& run) {
-  std::printf("ink_bench: %-10s   the drag event itself (mouseDrag: snaps, setSetup), thread CPU "
-              "ms: mean %.3f p50 %.3f max %.3f  (outside the frame above)\n",
+  std::printf("ink_bench: %-10s   the drag event itself (mouseDrag: snaps, the editor's copy), "
+              "thread CPU ms: mean %.3f p50 %.3f max %.3f  (outside the frame above)\n",
               name, mean(run.event_cpu), pct(run.event_cpu, 0.5), pct(run.event_cpu, 1.0));
+  std::printf("ink_bench: %-10s   hand-overs (setSetup, at most one a frame): %llu staged for %ld "
+              "events in %zu frames, %llu at release; thread CPU ms: mean %.3f p50 %.3f max %.3f  "
+              "(outside the frame above)\n",
+              name, static_cast<unsigned long long>(run.stages), run.events, run.drag.cpu.size(),
+              static_cast<unsigned long long>(run.release_stages), mean(run.handover_cpu),
+              pct(run.handover_cpu, 0.5), pct(run.handover_cpu, 1.0));
 }
 
 EditRun edit(const Options& o, float amplitude, float rate) {
@@ -383,14 +399,28 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   const juce::Point<float> down(hx, hy);
   view.mouseDown(event(down, down));
   const long frames = static_cast<long>((o.drag_only ? o.seconds : std::min(o.seconds, 10.0)) * o.fps);
+  const int per_frame = std::max(1, o.drag_events);
+  const std::uint64_t stages0 = proc.setupStageCount();
   for (long i = 0; i < frames; ++i) {
-    const float dy = amplitude * std::sin(static_cast<float>(i) * rate) - 60.0f;
-    const double e0 = thread_cpu_ms();
-    view.mouseDrag(event(down + juce::Point<float>(0.0f, dy), down));
-    run.event_cpu.push_back(thread_cpu_ms() - e0);
+    for (int k = 0; k < per_frame; ++k) { // the same swing, finer in time
+      const float phase = (static_cast<float>(i) + static_cast<float>(k) / per_frame) * rate;
+      const float dy = amplitude * std::sin(phase) - 60.0f;
+      const double e0 = thread_cpu_ms();
+      view.mouseDrag(event(down + juce::Point<float>(0.0f, dy), down));
+      run.event_cpu.push_back(thread_cpu_ms() - e0);
+      ++run.events;
+    }
+    // B1.8: as the vertical blank does, before the frame.
+    const double h0 = thread_cpu_ms();
+    if (view.handOverSetup()) {
+      run.handover_cpu.push_back(thread_cpu_ms() - h0);
+    }
     measure(run.drag);
   }
+  run.stages = proc.setupStageCount() - stages0;
+  const std::uint64_t stages1 = proc.setupStageCount();
   view.mouseUp(event(down, down));
+  run.release_stages = proc.setupStageCount() - stages1;
   // Let go: the grains carry on to their places (at most 5 s).
   for (long i = 0; i < static_cast<long>(o.fps * 5.0); ++i) {
     if (measure(run.settle).raking == 0) {
@@ -571,6 +601,9 @@ int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI juce_init;
     o.seconds = 60.0;
     o.drag_only = true;
+    if (argc >= 4 && std::strcmp(argv[2], "--drag-events") == 0) {
+      o.drag_events = std::atoi(argv[3]);
+    }
     const EditRun run = edit(o, 120.0f, 0.05f);
     report("drag", run.drag, o);
     report_events("drag", run);
@@ -594,6 +627,8 @@ int main(int argc, char** argv) {
       o.glow_ab = v != 0.0;
     } else if (std::strcmp(argv[i], "--overlay-ab") == 0) {
       o.overlay_ab = v != 0.0;
+    } else if (std::strcmp(argv[i], "--drag-events") == 0) {
+      o.drag_events = static_cast<int>(v);
     } else if (std::strcmp(argv[i], "--frames") == 0) {
       o.frames = argv[i + 1];
     }

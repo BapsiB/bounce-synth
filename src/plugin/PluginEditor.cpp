@@ -331,6 +331,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   startTimerHz(30);
   // Our own clock, not the vblank's: its time base is per display (B5.3 rakes in time).
   vblank_ = juce::VBlankAttachment(this, [this] {
+    handOverSetup(); // B1.8: the drag's latest edit, once a frame (outside the frame's timing)
     const std::uint64_t t0 = perf_ != nullptr ? PerfLog::threadCpuNs() : 0;
     inkFrame(juce::Time::getMillisecondCounterHiRes() * 1.0e-3);
     if (perf_ != nullptr) {
@@ -340,6 +341,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
 }
 
 BounceView::~BounceView() {
+  handOverSetup(); // B1.8: closed mid-drag, the edit is kept
   for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_}) {
     b->removeListener(this);
   }
@@ -475,8 +477,19 @@ void BounceView::applyDrag(HandleId id, double wx, double wy) {
   }
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
-  proc_.setSetup(edit_setup_);
+  // B1.8 (D49): handed to the processor at the next vertical blank (handOverSetup), not at
+  // every event: each hand-over stages a whole program that the next event would replace.
+  setup_pending_ = true;
   fall_dirty_ = true; // B5.9: the fall drawing measures the new line
+}
+
+bool BounceView::handOverSetup() {
+  if (!setup_pending_) {
+    return false;
+  }
+  setup_pending_ = false;
+  proc_.setSetup(edit_setup_);
+  return true;
 }
 
 void BounceView::paint(juce::Graphics& g) {
@@ -996,6 +1009,7 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
 }
 
 void BounceView::mouseUp(const juce::MouseEvent&) {
+  handOverSetup(); // B1.8: the last edit, at release
   drag_ = {};
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
@@ -1009,6 +1023,7 @@ void BounceView::timerCallback() {
     seen_setup_serial_ = serial;
     edit_setup_ = proc_.getSetup();
     drag_ = {};
+    setup_pending_ = false; // B1.8: the restored setup wins over a drag not yet handed over
     peer_snap_active_ = false;
     fall_dirty_ = true;
     applyView(edit_setup_.view); // B5.7: the restored trace and size
@@ -1160,6 +1175,9 @@ bool BounceView::keyPressed(const juce::KeyPress& k) {
 
 void BounceView::buttonClicked(juce::Button* b) {
   // B1.3: Play and Pause set the Run parameter (a host sees and can record them).
+  if (b == &play_btn_ || b == &reset_btn_) {
+    handOverSetup(); // B1.8: a run starts from the line as last edited, not a frame before
+  }
   if (b == &play_btn_) {
     if (proc_.isPlaying()) {
       proc_.pause();

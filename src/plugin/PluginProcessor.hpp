@@ -86,6 +86,8 @@ public:
   // Sets Gravity and Balls from the setup. Applies at once while stopped; while running,
   // kept for the next start.
   void setSetup(const LiveSetup& setup);
+  // B1.8 (tools): how many setups setSetup has handed to the audio side so far.
+  std::uint64_t setupStageCount() const { return setup_stages_.load(std::memory_order_relaxed); }
   // B1.4: Follow host and Restart every (saved with the setup). With Follow host on and a
   // host that reports a song position, the host's transport drives and Run is not used.
   bool followHost() const { return follow_param_->get(); }
@@ -206,6 +208,7 @@ private:
   LiveSetup setup_;
   std::atomic<std::uint64_t> midi_events_dropped_{0};
   std::atomic<std::uint64_t> setup_serial_{0};
+  std::atomic<std::uint64_t> setup_stages_{0}; // B1.8: setSetup calls (counted for tools)
   std::atomic<bool> block_timing_{false};
   std::atomic<std::uint64_t> blk_count_{0}, blk_cpu_sum_{0}, blk_cpu_max_{0}, blk_wall_max_{0},
       blk_over_cpu_{0}, blk_over_wall_{0};

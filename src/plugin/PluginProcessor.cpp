@@ -539,6 +539,7 @@ void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
   syncSetupFromParamsLocked();
   // Stopped: the audio side shows it at t = 0 at once. Running: kept for the next start.
   rt_->stage(setup_);
+  setup_stages_.fetch_add(1, std::memory_order_relaxed);
 }
 
 ViewPrefs BounceAudioProcessor::viewPrefs() const {
