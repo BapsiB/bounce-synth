@@ -1,0 +1,105 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Groove",
+  "about": "1/16, swung 62 %; in a host it restarts every 2 bars",
+  "order": 6
+ },
+ "gravity": 11.0,
+ "line": {
+  "count": 7,
+  "p0": [
+   -4.7,
+   7.3
+  ],
+  "p1": [
+   4.3,
+   6.6
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 2
+ },
+ "pitch": {
+  "source": "position",
+  "root": 45,
+  "scale": "minor",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 1,
+  "transpose": 0,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 90,
+  "air_percent": 50,
+  "velocity_min": 25,
+  "velocity_max": 120,
+  "velocity_curve": 0.25
+ },
+ "tempo": {
+  "lock": true,
+  "fall_beats": 1,
+  "bpm": 108,
+  "quantize": "1/16",
+  "swing": 62
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.5
+     ],
+     [
+      -3.6,
+      -0.2
+     ],
+     [
+      0,
+      1.8
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      1.8
+     ],
+     [
+      3.6,
+      -0.2
+     ],
+     [
+      6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -48,6 +49,19 @@ struct ViewPrefs {
   bool operator==(const ViewPrefs&) const = default;
 };
 
+// B6.1: the preset a setup came from (saved with it, so a reopened project names it). Text
+// only: nothing here reaches the audio thread or the MIDI. `order` places a factory preset
+// in the menu (0: none).
+struct PresetTag {
+  std::string name;
+  std::string about;
+  int order = 0;
+  // A hash of the setup as the preset gave it (preset_fingerprint, presets.hpp), saved with
+  // a host's state so a reopened project knows whether it was edited since. 0: unknown.
+  std::uint64_t sum = 0;
+  bool operator==(const PresetTag&) const = default;
+};
+
 struct LiveSetup {
   bounce::core::curve::CompiledPiecewiseBezier curve{};
   double domain_min = -6.0;
@@ -69,6 +83,8 @@ struct LiveSetup {
   TempoSettings tempo{};
   // B5.7: the editor's paper, trace and size, saved with the setup.
   ViewPrefs view{};
+  // B6.1: the preset it came from (empty name: none).
+  PresetTag preset{};
 };
 
 // B5.4: where a hit struck, for the editor's dust and struck spots: the contact point
@@ -308,13 +324,16 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //   7  B5.7: "view": {"orbit_trace": bool, "scale": 0.75…2}, how the editor shows the
 //      setup (display only). A state of version 1–6 has none and opens with the trace, at the
 //      base size. (A "paper" field, written by B5.7's first, uncommitted build, is skipped.)
+//   8  B6.1: "preset": {"name": text, "about": text, "order": 0…, "sum": "16 hex digits"},
+//      the preset the setup came from (written only when it has a name; text as UTF-8, \" \\ and control characters
+//      escaped). A state of version 1–7 has none.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 7;
+inline constexpr int kSetupSchemaVersion = 8;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

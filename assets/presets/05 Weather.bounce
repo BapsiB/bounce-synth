@@ -1,0 +1,105 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Weather",
+  "about": "16 balls over a peak: chaos, never the same",
+  "order": 5
+ },
+ "gravity": 14.0,
+ "line": {
+  "count": 16,
+  "p0": [
+   -5.0,
+   7.5
+  ],
+  "p1": [
+   5.0,
+   7.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 45,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 3,
+  "transpose": 0,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 140,
+  "air_percent": 50,
+  "velocity_min": 1,
+  "velocity_max": 127,
+  "velocity_curve": -0.25
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.5
+     ],
+     [
+      -3.4,
+      -0.6
+     ],
+     [
+      0,
+      2.4
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      2.4
+     ],
+     [
+      3.4,
+      -0.6
+     ],
+     [
+      6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ }
+}

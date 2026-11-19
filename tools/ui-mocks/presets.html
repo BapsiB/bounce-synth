@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bounce — preset menu mocks (B6.1)</title>
+<link rel="stylesheet" href="mocks.css">
+<style>
+  .frame { height: 470px; }
+  .paper-ph { position: absolute; left: 12px; top: 56px; width: 1196px; height: 400px; border-top: 1px solid var(--rule); }
+  .paper-ph svg { position: absolute; left: 0; top: 0; }
+  .ctl { position: absolute; top: 10px; }
+  .play { left: 571px; width: 38px; height: 38px; border: 1.6px solid var(--ink); border-radius: 50%; display: grid; place-items: center; }
+  .reset { left: 621px; top: 13px; width: 32px; height: 32px; border: 1px solid #bbb; border-radius: 50%; display: grid; place-items: center; }
+  .trace { right: 22px; top: 20px; color: var(--ink); }
+  .pname { font: italic 17px/1 var(--sans); border-bottom: 1px dotted var(--faint); padding-bottom: 3px; cursor: pointer; }
+  .edited { font: 12px/1 var(--sans); color: var(--faint); margin-left: 6px; }
+  .arrow { font: 18px/1 var(--sans); color: var(--faint); padding: 0 8px; cursor: pointer; user-select: none; }
+  .presetA { position: absolute; left: 700px; top: 20px; display: flex; align-items: baseline; }
+  .menu { position: absolute; background: #fff; border: 1px solid var(--ink); box-shadow: 0 6px 24px rgba(24,33,27,.12); font: 14px/1 var(--sans); z-index: 5; }
+  .menu .grp { font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); padding: 12px 16px 6px; }
+  .menu .it { padding: 7px 16px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .menu .it:hover, .menu .it.cur { background: #f1f3f0; }
+  .menu .it .hint { margin-left: auto; color: var(--faint); font-size: 12px; }
+  .menu .it .tick { width: 12px; }
+  .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 0; }
+  .menuA { left: 700px; top: 48px; width: 290px; }
+  .presetB { position: absolute; left: 700px; top: 20px; display: flex; align-items: baseline; gap: 14px; }
+  .drawer { position: absolute; left: 12px; right: 12px; top: 56px; height: 168px; background: #fff; border-bottom: 1px solid var(--ink); z-index: 5; display: flex; gap: 12px; padding: 14px 16px; overflow-x: auto; }
+  .card { flex: 0 0 132px; border: 1px solid var(--rule); padding: 8px; cursor: pointer; }
+  .card.cur { border-color: var(--ink); }
+  .card .nm { font: 13px/1.2 var(--sans); margin-top: 6px; }
+  .card .kind { font: 11px/1 var(--sans); color: var(--faint); margin-top: 3px; }
+  .card.act { display: grid; place-items: center; color: var(--faint); border-style: dashed; font: 13px/1.3 var(--sans); text-align: center; }
+  .label { position: absolute; left: 0; top: -24px; font: 600 11px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  .wrap { position: relative; margin: 40px 0 10px; }
+</style>
+</head>
+<body>
+<div class="page-head">
+  <h1>Bounce — the preset menu</h1>
+  <p>Two looks for B6.1, in the header (mock B's layout, 1× size). The paper is only a sketch. Click the name or the word to open and close.</p>
+</div>
+
+<div class="stage">
+  <!-- A: the name between arrows, a list under it -->
+  <div class="wrap">
+    <div class="label">A — the preset's name, arrows, a list</div>
+    <div class="frame" id="fA">
+      <div class="head"><span class="word">Bounce</span><span class="beta">beta</span><span class="maker">Cuicui Instruments</span></div>
+      <div class="ctl play">❚❚</div><div class="ctl reset">↻</div>
+      <div class="ctl trace">∿ Trace</div>
+      <div class="presetA">
+        <span class="arrow" title="Previous preset">‹</span>
+        <span class="pname" id="nA">Closed loop</span><span class="edited">· edited</span>
+        <span class="arrow" title="Next preset">›</span>
+      </div>
+      <div class="menu menuA" id="mA">
+        <div class="grp">Factory</div>
+        <div class="it cur"><span class="tick">✓</span>Closed loop<span class="hint">one figure, forever</span></div>
+        <div class="it"><span class="tick"></span>Chaos<span class="hint">never repeats</span></div>
+        <div class="it"><span class="tick"></span>Pulse<span class="hint">tempo-locked</span></div>
+        <div class="it"><span class="tick"></span>Swung groove<span class="hint">1/16, 62 %</span></div>
+        <div class="it"><span class="tick"></span>Mirrored run<span class="hint">a scale, both sides</span></div>
+        <div class="it"><span class="tick"></span>Rain<span class="hint">100 balls</span></div>
+        <div class="grp">Yours</div>
+        <div class="it"><span class="tick"></span>Tuesday sketch</div>
+        <div class="it"><span class="tick"></span>Bass well</div>
+        <hr>
+        <div class="it"><span class="tick"></span>Save<span class="hint">⌘S</span></div>
+        <div class="it"><span class="tick"></span>Save as…</div>
+        <div class="it"><span class="tick"></span>Open a file…</div>
+        <div class="it"><span class="tick"></span>Show the folder</div>
+      </div>
+      <div class="paper-ph"><svg width="1196" height="400"><path d="M330 60 Q598 600 866 60" fill="none" stroke="#18211b" stroke-width="5" opacity=".85"/><line x1="598" y1="0" x2="598" y2="400" stroke="#ddd"/></svg></div>
+    </div>
+  </div>
+
+  <!-- B: a word, a drawer of cards with each preset's line -->
+  <div class="wrap">
+    <div class="label">B — a drawer of cards, each with its line drawn</div>
+    <div class="frame" id="fB">
+      <div class="head"><span class="word">Bounce</span><span class="beta">beta</span><span class="maker">Cuicui Instruments</span></div>
+      <div class="ctl play">❚❚</div><div class="ctl reset">↻</div>
+      <div class="ctl trace">∿ Trace</div>
+      <div class="presetB"><span class="pname" id="nB">Closed loop</span><span class="edited">edited</span></div>
+      <div class="drawer" id="mB"></div>
+      <div class="paper-ph"><svg width="1196" height="400"><path d="M330 60 Q598 600 866 60" fill="none" stroke="#18211b" stroke-width="5" opacity=".85"/><line x1="598" y1="0" x2="598" y2="400" stroke="#ddd"/></svg></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>What is the same in both</h2>
+  <ul>
+    <li>The menu sits in the header, right of play and reset. It shows the preset's name; after any change, <em>edited</em> appears beside it until you save or load.</li>
+    <li>Factory presets cannot be overwritten: <em>Save</em> on one asks for a new name. <em>Save</em> on one of yours writes over it.</li>
+    <li>A file that is damaged or from an older Bounce loads as far as it can; what it could not read is written on the paper, in the status line.</li>
+    <li>Loading a preset stops the balls and puts them back on the ball line (as opening a project does).</li>
+    <li>Keyboard: Tab reaches it after reset; Enter opens; arrows move; Esc closes. In A the ‹ › arrows step through the list without opening it.</li>
+  </ul>
+  <h2>Differences</h2>
+  <ul>
+    <li><strong>A</strong> is small and quick, a plain list like a synth's; the list covers a corner of the paper only while open.</li>
+    <li><strong>B</strong> shows each preset's line as a small drawing, so you choose by shape; the drawer covers the top of the paper while open, and there is no ‹ › stepping.</li>
+  </ul>
+</div>
+
+<script>
+  const cards = [
+    ['Closed loop', 'Factory', 'M10 10 Q56 110 102 10'],
+    ['Chaos', 'Factory', 'M10 20 Q30 90 56 60 Q80 30 102 90'],
+    ['Pulse', 'Factory', 'M10 10 L56 80 L102 10'],
+    ['Swung groove', 'Factory', 'M10 30 Q35 90 56 50 Q77 90 102 30'],
+    ['Mirrored run', 'Factory', 'M10 80 L30 40 L56 85 L82 40 L102 80'],
+    ['Rain', 'Factory', 'M10 60 Q56 95 102 60'],
+    ['Tuesday sketch', 'Yours', 'M10 20 Q56 70 102 50'],
+  ];
+  const mB = document.getElementById('mB');
+  cards.forEach(([n, k, d], i) => {
+    const c = document.createElement('div');
+    c.className = 'card' + (i === 0 ? ' cur' : '');
+    c.innerHTML = `<svg width="114" height="96"><path d="${d}" fill="none" stroke="#18211b" stroke-width="2.4"/></svg><div class="nm">${n}</div><div class="kind">${k}</div>`;
+    mB.appendChild(c);
+  });
+  const act = document.createElement('div');
+  act.className = 'card act';
+  act.innerHTML = 'Save as…<br><br>Open a file…<br><br>Show the folder';
+  mB.appendChild(act);
+  const fit = () => {
+    const z = Math.min(1, (window.innerWidth - 48) / 1220);
+    document.querySelectorAll('.frame').forEach(f => { f.style.zoom = z; });
+  };
+  window.addEventListener('resize', fit);
+  fit();
+  for (const [n, m] of [['nA', 'mA'], ['nB', 'mB']]) {
+    document.getElementById(n).onclick = () => {
+      const el = document.getElementById(m);
+      el.style.display = el.style.display === 'none' ? '' : 'none';
+    };
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Rain",
+  "about": "100 balls, short soft notes on 1/16 triplets",
+  "order": 7
+ },
+ "gravity": 12.0,
+ "line": {
+  "count": 100,
+  "p0": [
+   -5.2,
+   7.6
+  ],
+  "p1": [
+   4.9,
+   7.25
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 60,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 3,
+  "transpose": 0,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 35,
+  "air_percent": 50,
+  "velocity_min": 10,
+  "velocity_max": 90,
+  "velocity_curve": -0.5
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 96,
+  "quantize": "1/16t",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": false,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.0
+     ],
+     [
+      -3,
+      0.5
+     ],
+     [
+      0,
+      0.5
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      0.5
+     ],
+     [
+      3,
+      0.5
+     ],
+     [
+      6,
+      9.0
+     ]
+    ]
+   }
+  ]
+ }
+}

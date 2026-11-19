@@ -327,7 +327,13 @@ void InkLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<
                                        bool hasSubMenu, const juce::String& text,
                                        const juce::String& shortcut, const juce::Drawable* icon,
                                        const juce::Colour* textColour) {
-  if (separator || hasSubMenu || icon != nullptr || shortcut.isNotEmpty()) {
+  if (separator) { // B6.1: a hairline, as the rack's rules
+    g.setColour(ink_colour_.withAlpha(0.15f));
+    g.fillRect(juce::Rectangle<float>(area.toFloat().getX() + 10.0f, area.getCentreY() - 0.5f,
+                                      static_cast<float>(area.getWidth()) - 20.0f, 1.0f));
+    return;
+  }
+  if (hasSubMenu || icon != nullptr) {
     LookAndFeel_V4::drawPopupMenuItem(g, area, separator, active, highlighted, ticked,
                                       hasSubMenu, text, shortcut, icon, textColour);
     return;
@@ -344,8 +350,33 @@ void InkLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<
     g.fillEllipse(r.getX() + 9.0f, r.getCentreY() - d * 0.5f, d, d);
   }
   g.setFont(getPopupMenuFont());
-  g.drawText(text, r.withTrimmedLeft(24.0f).withTrimmedRight(8.0f),
-             juce::Justification::centredLeft, true);
+  auto text_area = r.withTrimmedLeft(24.0f).withTrimmedRight(12.0f);
+  // B6.1: the item's hint (a preset's about), small and faint at the right.
+  if (shortcut.isNotEmpty()) {
+    const auto hint = forText(type(12.5f), shortcut);
+    const float hw = juce::GlyphArrangement::getStringWidth(hint, shortcut);
+    const float name_w = juce::GlyphArrangement::getStringWidth(getPopupMenuFont(), text);
+    const auto hint_area = text_area.withTrimmedLeft(std::min(name_w + 24.0f, text_area.getWidth()));
+    g.drawText(text, text_area, juce::Justification::centredLeft, true);
+    g.setColour(ink_colour_.withAlpha(active ? 0.5f : 0.25f));
+    g.setFont(hint);
+    g.drawText(shortcut, hint_area.withLeft(std::max(hint_area.getX(), hint_area.getRight() - hw)),
+               juce::Justification::centredRight, true);
+    return;
+  }
+  g.drawText(text, text_area, juce::Justification::centredLeft, true);
+}
+
+// B6.1: a section's title in small spaced capitals, as the rack's panel titles.
+void InkLookAndFeel::drawPopupMenuSectionHeaderWithOptions(juce::Graphics& g,
+                                                           const juce::Rectangle<int>& area,
+                                                           const juce::String& name,
+                                                           const juce::PopupMenu::Options&) {
+  const auto f = type(10.5f, juce::Font::bold).withExtraKerningFactor(0.14f);
+  g.setColour(ink_colour_.withAlpha(0.5f));
+  g.setFont(forText(f, name.toUpperCase()));
+  g.drawText(name.toUpperCase(), area.toFloat().withTrimmedLeft(24.0f).withTrimmedTop(6.0f),
+             juce::Justification::centredLeft, false);
 }
 
 juce::Rectangle<int> InkLookAndFeel::getTooltipBounds(const juce::String& tip,

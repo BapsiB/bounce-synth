@@ -1,0 +1,105 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Chimes",
+  "about": "Classic pitch: each of 24 balls rings its own note",
+  "order": 9
+ },
+ "gravity": 6.0,
+ "line": {
+  "count": 24,
+  "p0": [
+   -4.6,
+   8.0
+  ],
+  "p1": [
+   4.4,
+   6.3
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "classic",
+  "root": 48,
+  "scale": "major",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 2,
+  "transpose": 0,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 400,
+  "air_percent": 50,
+  "velocity_min": 1,
+  "velocity_max": 127,
+  "velocity_curve": 0.5
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.5
+     ],
+     [
+      -3.4,
+      -0.6
+     ],
+     [
+      0,
+      2.4
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      2.4
+     ],
+     [
+      3.4,
+      -0.6
+     ],
+     [
+      6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ }
+}

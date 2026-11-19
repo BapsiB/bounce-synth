@@ -1,0 +1,98 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Glass",
+  "about": "fast and high; a five-note scale, harder hits softer",
+  "order": 10
+ },
+ "gravity": 25.0,
+ "line": {
+  "count": 12,
+  "p0": [
+   -3.0,
+   7.4
+  ],
+  "p1": [
+   2.6,
+   7.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 60,
+  "scale": "custom",
+  "custom": [
+   0,
+   2,
+   3,
+   7,
+   8
+  ],
+  "range_octaves": 4,
+  "transpose": 12,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 60,
+  "air_percent": 50,
+  "velocity_min": 100,
+  "velocity_max": 30,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.5
+     ],
+     [
+      -1.2,
+      -2.5
+     ],
+     [
+      0,
+      0.4
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      0.4
+     ],
+     [
+      1.2,
+      -2.5
+     ],
+     [
+      6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,131 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Figures",
+  "about": "three melodies that almost repeat, slowly turning",
+  "order": 4
+ },
+ "gravity": 9.0,
+ "line": {
+  "count": 3,
+  "p0": [
+   1.1237727786960392,
+   7.0
+  ],
+  "p1": [
+   3.1957797109672375,
+   7.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 57,
+  "scale": "minor",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 2,
+  "transpose": 0,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "next_hit",
+  "length_ms": 100,
+  "air_percent": 50,
+  "velocity_min": 30,
+  "velocity_max": 110,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.0
+     ],
+     [
+      -3,
+      0.5
+     ],
+     [
+      0,
+      0.5
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      0.5
+     ],
+     [
+      3,
+      0.5
+     ],
+     [
+      6,
+      9.0
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 1.1237727786960392,
+   "y": 7.0,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0
+  },
+  {
+   "ball_id": 1,
+   "x": 2.384475328550688,
+   "y": 7.0,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0
+  },
+  {
+   "ball_id": 2,
+   "x": 3.1957797109672375,
+   "y": 7.0,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0
+  }
+ ]
+}

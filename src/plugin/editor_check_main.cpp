@@ -23,6 +23,13 @@
 //      unclipped (no clip change a part, L-73); a paint with nothing changed draws no still
 //      image again; a number, a word or a caption changed draws its own again; the font
 //      helper turns JUCE's fallback off only for text the font covers.
+//   8. B6.1: presets through the real processor and the header's menu: each factory preset
+//      loads (its name shown, not edited), plays bit-identically twice through processBlock,
+//      and saved as a user preset (Save as…) and loaded back plays the same MIDI; an edit
+//      shows "edited", a load clears it; ‹ › step through the list and wrap; a host's state
+//      keeps the preset and whether it was edited; damaged or old files say so on the paper
+//      and change nothing, or load as far as they can. Uses a temporary preset folder
+//      (BOUNCE_PRESET_DIR), never the user's.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -31,6 +38,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -695,6 +704,182 @@ void paint_caches() {
   check(plain_off && cjk_on, "the font helper keeps fallback only where the font lacks a character");
 }
 
+// B6.1: MIDI of `seconds` of processBlock from Play at t = 0, hashed (bytes, sample positions).
+struct MidiRun {
+  long note_on = 0;
+  std::uint64_t hash = 1469598103934665603ull;
+};
+MidiRun play_hash(BounceAudioProcessor& proc, double seconds) {
+  constexpr double kSr = 48000.0;
+  constexpr int kBlock = 256;
+  proc.prepareToPlay(kSr, kBlock);
+  juce::AudioBuffer<float> buffer(0, kBlock);
+  juce::MidiBuffer midi;
+  midi.ensureSize(2048);
+  // A reset's note-offs for what still sounds come in the next block: flushed (stopped)
+  // before the run, so a run never begins with the previous run's tail.
+  proc.resetPlay();
+  for (int k = 0; k < 4; ++k) {
+    proc.processBlock(buffer, midi);
+  }
+  proc.play();
+  MidiRun r;
+  const long blocks = static_cast<long>(seconds * kSr / kBlock);
+  for (long b = 0; b < blocks; ++b) {
+    proc.processBlock(buffer, midi);
+    for (const auto meta : midi) {
+      const auto* d = meta.data;
+      r.note_on += ((d[0] & 0xF0) == 0x90 && d[2] > 0) ? 1 : 0;
+      for (int k = 0; k < meta.numBytes; ++k) {
+        r.hash = (r.hash ^ d[k]) * 1099511628211ull;
+      }
+      r.hash = (r.hash ^ static_cast<std::uint64_t>(b * kBlock + meta.samplePosition)) *
+               1099511628211ull;
+    }
+  }
+  proc.resetPlay();
+  for (int k = 0; k < 4; ++k) {
+    proc.processBlock(buffer, midi);
+  }
+  return r;
+}
+
+void presets() {
+  std::printf("-- presets (B6.1)\n");
+  const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                       .getChildFile("bounce-editor-check-presets");
+  dir.deleteRecursively();
+  setenv("BOUNCE_PRESET_DIR", dir.getFullPathName().toRawUTF8(), 1);
+  BounceAudioProcessor proc;
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  auto& bar = view.presetBar();
+  check(bar.shownName() == "No preset" && !bar.shownEdited(), "a new instance: no preset");
+  check(bar.entries().size() == bounce::plugin::factory_presets().size(),
+        "the menu lists the factory presets (no user folder yet)");
+
+  // Each factory preset: loaded, named, not edited, the same MIDI twice; saved and loaded back.
+  bool all_named = true, all_clean = true, all_twice = true, all_heard = true, all_saved = true;
+  const auto factory = bounce::plugin::factory_presets();
+  for (const auto& e : factory) {
+    bar.loadEntry(e);
+    run_messages(60);
+    bar.refresh();
+    const bool named = bar.shownName() == juce::String::fromUTF8(e.name.c_str());
+    const bool clean = !proc.presetEdited() && !bar.shownEdited();
+    const auto a = play_hash(proc, 12.0);
+    const auto b = play_hash(proc, 12.0);
+    // Save as… "<name> copy", load another preset, load the copy: the same MIDI.
+    bar.beginSaveAs();
+    const bool saved = bar.commitSaveAs(juce::String::fromUTF8(e.name.c_str()) + " copy");
+    bar.loadEntry(factory[(&e == &factory.front()) ? 1 : 0]);
+    bool back = false;
+    for (const auto& u : bar.entries()) {
+      if (u.kind == bounce::plugin::PresetEntry::Kind::User && u.name == e.name + " copy") {
+        back = bar.loadEntry(u);
+      }
+    }
+    const auto c = play_hash(proc, 12.0);
+    std::printf("editor_check: %-14s note-ons %ld, hash %016llx, again %016llx, saved and loaded "
+                "%016llx%s%s\n",
+                e.name.c_str(), a.note_on, static_cast<unsigned long long>(a.hash),
+                static_cast<unsigned long long>(b.hash), static_cast<unsigned long long>(c.hash),
+                named ? "" : " (name not shown)", clean ? "" : " (edited at load)");
+    all_named = all_named && named;
+    all_clean = all_clean && clean;
+    all_twice = all_twice && a.hash == b.hash && a.note_on == b.note_on;
+    all_heard = all_heard && a.note_on > 10;
+    all_saved = all_saved && saved && back && c.hash == a.hash && !proc.presetEdited();
+  }
+  check(all_named && all_clean, "each factory preset loads with its name, not edited");
+  check(all_heard && all_twice, "each factory preset plays bit-identically twice (processBlock)");
+  check(all_saved, "each, saved (Save as…) and loaded back, plays the same MIDI, not edited");
+  check(bar.entries().size() == 2 * factory.size(), "the saved presets are listed under Yours");
+
+  // An edit shows "edited"; loading clears it; the host's state keeps both.
+  bar.loadEntry(factory[0]);
+  set_value(proc, bounce::plugin::param_id::kBalls, static_cast<float>(proc.ballCount() + 1));
+  bar.refresh();
+  run_messages(300);
+  bar.refresh();
+  const bool edited = bar.shownEdited();
+  juce::MemoryBlock state;
+  proc.getStateInformation(state);
+  BounceAudioProcessor other;
+  other.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+  const bool kept = other.presetTag().name == factory[0].name && other.presetEdited();
+  bar.loadEntry(factory[0]);
+  run_messages(300);
+  bar.refresh();
+  check(edited && !bar.shownEdited(), "an edit shows edited; loading the preset again clears it");
+  proc.getStateInformation(state);
+  BounceAudioProcessor clean_copy;
+  clean_copy.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+  check(kept && clean_copy.presetTag().name == factory[0].name && !clean_copy.presetEdited(),
+        "the host's state keeps the preset's name and whether it was edited");
+
+  // ‹ › step through the list, factory then the user's, and wrap.
+  const auto list = bar.entries();
+  bar.loadEntry(list.front());
+  bar.step(-1);
+  const bool wrapped_back = bar.currentIndex(list) == static_cast<int>(list.size()) - 1;
+  bar.step(+1);
+  const bool wrapped_on = bar.currentIndex(list) == 0;
+  bar.step(+1);
+  const bool stepped = bar.currentIndex(list) == 1 &&
+                       bar.shownName() == juce::String::fromUTF8(list[1].name.c_str());
+  check(wrapped_back && wrapped_on && stepped, "the arrows step through the list and wrap");
+
+  // Save as… over a name that exists asks for a second Enter; a factory preset is never
+  // written over (Save on it is Save as…).
+  bar.loadEntry(factory[2]);
+  bar.saveCurrent();
+  const bool save_is_save_as = bar.namingOpen();
+  const bool first = bar.commitSaveAs(juce::String::fromUTF8(factory[0].name.c_str()) + " copy");
+  const bool second = bar.commitSaveAs(juce::String::fromUTF8(factory[0].name.c_str()) + " copy");
+  bar.beginSaveAs();
+  const bool empty_refused = !bar.commitSaveAs("  ../ ");
+  bar.cancelSaveAs();
+  check(save_is_save_as && !first && second && empty_refused && !bar.namingOpen(),
+        "Save on a factory preset asks for a name; replacing a file takes a second Enter");
+
+  // Damaged files: refused with a reason on the paper, nothing changed; an old or odd file
+  // loads as far as it can and says so.
+  const auto before = proc.getSetup();
+  dir.getChildFile("Broken.bounce").replaceWithText("{\"schema\": \"bounce-plugin-setup\", ");
+  dir.getChildFile("Odd.bounce").replaceWithText(
+      R"({"schema": "bounce-plugin-setup", "version": 3, "gravity": 9,
+          "line": {"count": 4, "p0": [-3, 7], "p1": [3, 7]},
+          "tempo": {"quantize": "1/5"}})");
+  bool broken_ok = false, odd_ok = false;
+  juce::String broken_status, odd_status;
+  for (const auto& u : bar.entries()) {
+    if (u.name == "Broken") {
+      broken_ok = !bar.loadEntry(u);
+      view.refreshParts();
+      run_messages(80);
+      broken_status = view.statusText();
+    }
+  }
+  const bool unchanged = bounce::plugin::preset_fingerprint(proc.getSetup()) ==
+                         bounce::plugin::preset_fingerprint(before);
+  for (const auto& u : bar.entries()) {
+    if (u.name == "Odd") {
+      odd_ok = bar.loadEntry(u);
+      run_messages(80);
+      odd_status = view.statusText();
+    }
+  }
+  std::printf("editor_check: broken file: \"%s\"\n", broken_status.toRawUTF8());
+  std::printf("editor_check: odd file: \"%s\"\n", odd_status.toRawUTF8());
+  check(broken_ok && unchanged && broken_status.contains("could not open"),
+        "a damaged file is refused, says why on the paper, and changes nothing");
+  check(odd_ok && proc.ballCount() == 4 && odd_status.contains("as far as it could"),
+        "an old or odd file loads as far as it can and says so on the paper");
+  ed.reset();
+  dir.deleteRecursively();
+}
+
 } // namespace
 
 int main() {
@@ -706,6 +891,7 @@ int main() {
   part_hits();
   drag_handover();
   paint_caches();
+  presets();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

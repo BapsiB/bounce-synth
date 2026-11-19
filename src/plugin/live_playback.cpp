@@ -344,11 +344,56 @@ void recompute_domain(LiveSetup& setup) {
   setup.domain_max = xmax;
 }
 
+namespace {
+// B6.1: a JSON string literal: UTF-8 bytes as they are; quote, backslash and control
+// characters escaped.
+std::string json_text(const std::string& in) {
+  std::string out = "\"";
+  for (const char c : in) {
+    const auto u = static_cast<unsigned char>(c);
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else if (c == '\r') {
+      out += "\\r";
+    } else if (c == '\b') {
+      out += "\\b";
+    } else if (c == '\f') {
+      out += "\\f";
+    } else if (u < 0x20) { // read back as '?' (the reader keeps setup text ASCII-safe)
+      char buf[8];
+      std::snprintf(buf, sizeof buf, "\\u%04x", static_cast<unsigned>(u));
+      out += buf;
+    } else {
+      out += c;
+    }
+  }
+  return out + "\"";
+}
+} // namespace
+
 std::string setup_to_json(const LiveSetup& setup) {
   std::ostringstream out;
   out << "{\n";
   out << "  \"schema\": \"" << kSetupSchema << "\",\n";
   out << "  \"version\": " << kSetupSchemaVersion << ",\n";
+  if (!setup.preset.name.empty()) {
+    out << "  \"preset\": {\"name\": " << json_text(setup.preset.name)
+        << ", \"about\": " << json_text(setup.preset.about);
+    if (setup.preset.order > 0) {
+      out << ", \"order\": " << setup.preset.order;
+    }
+    if (setup.preset.sum != 0) {
+      char hex[24];
+      std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(setup.preset.sum));
+      out << ", \"sum\": \"" << hex << "\"";
+    }
+    out << "},\n";
+  }
   out << "  \"gravity\": " << fmt_num(setup.gravity) << ",\n";
   out << "  \"domain_min\": " << fmt_num(setup.domain_min) << ",\n";
   out << "  \"domain_max\": " << fmt_num(setup.domain_max) << ",\n";
@@ -958,6 +1003,34 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
 
   // B5.7: how the editor shows the setup. Versions 1–6 have none: the trace on, the base
   // size.
+  if (const JsonValue* p = root.get("preset")) {
+    PresetTag tag;
+    bool ok = p->kind == JsonValue::Kind::Object;
+    if (ok) {
+      const JsonValue* name = p->get("name");
+      ok = name != nullptr && name->kind == JsonValue::Kind::String;
+      if (ok) {
+        tag.name = name->text;
+      }
+      if (const JsonValue* about = p->get("about");
+          about != nullptr && about->kind == JsonValue::Kind::String) {
+        tag.about = about->text;
+      }
+      if (const JsonValue* order = p->get("order")) {
+        int_number(order, 0, 1000000, tag.order);
+      }
+      if (const JsonValue* sum = p->get("sum");
+          sum != nullptr && sum->kind == JsonValue::Kind::String && sum->text.size() == 16) {
+        tag.sum = std::strtoull(sum->text.c_str(), nullptr, 16);
+      }
+    }
+    if (ok) {
+      out.preset = std::move(tag);
+    } else {
+      note("preset unusable: no name kept");
+    }
+  }
+
   if (const JsonValue* p = root.get("view")) {
     ViewPrefs vp = out.view;
     if (p->kind != JsonValue::Kind::Object) {

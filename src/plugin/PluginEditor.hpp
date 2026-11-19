@@ -5,6 +5,7 @@
 #include "PluginProcessor.hpp"
 #include "ink_look.hpp"
 #include "ink_parts.hpp"
+#include "preset_bar.hpp"
 #include "perf_log.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -57,6 +58,9 @@ public:
   // gets it (a whole program staged: ≈ 6 ms with 100 balls) at most once a frame, here,
   // called at each vertical blank before inkFrame(), and at release. True when it staged.
   bool handOverSetup();
+  // B6.1 (tools): the preset menu, and what the status line says now.
+  PresetBar& presetBar() { return *preset_bar_; }
+  juce::String statusText() const;
   bool setupPending() const noexcept { return setup_pending_; }
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.
@@ -199,6 +203,11 @@ private:
   GlyphButton play_btn_;
   GlyphButton reset_btn_;
   GlyphButton trace_btn_;
+  // B6.1: the preset menu, between reset and the trace switch; what it says on loading or
+  // saving shows in the status line for a few seconds.
+  std::unique_ptr<PresetBar> preset_bar_;
+  juce::String notice_;
+  double notice_until_ms_ = 0.0;
   // Motion.
   DragNumber* balls_num_ = nullptr;
   Caption* balls_caption_ = nullptr;

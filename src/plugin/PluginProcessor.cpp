@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "PluginProcessor.hpp"
+#include "presets.hpp"
 #include "PluginEditor.hpp"
 #include "perf_log.hpp"
 
@@ -483,6 +484,10 @@ void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes
     last_restore_ = report;
     return;
   }
+  applyRestored(std::move(restored), report);
+}
+
+void BounceAudioProcessor::applyRestored(LiveSetup restored, SetupLoadReport& report) {
   normalise(restored);
   setParam(*run_param_, 0.0f);
   pushTransportToParams(restored.follow_host, restored.restart_bars);
@@ -503,6 +508,35 @@ void BounceAudioProcessor::setStateInformation(const void* data, int sizeInBytes
   setup_serial_.fetch_add(1);
 }
 
+void BounceAudioProcessor::loadPreset(LiveSetup setup) {
+  SetupLoadReport report;
+  setup.view.scale = viewPrefs().scale; // the window keeps its size
+  setup.preset.sum = 0;
+  applyRestored(std::move(setup), report);
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  // The sum of what plays now (the parameters' values, as getSetup() gives them).
+  setup_.preset.sum = preset_sum(getSetupLocked());
+}
+
+PresetTag BounceAudioProcessor::presetTag() const {
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  return setup_.preset;
+}
+
+void BounceAudioProcessor::setPresetTag(PresetTag tag) {
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  setup_.preset = std::move(tag);
+  setup_.preset.sum = preset_sum(getSetupLocked());
+}
+
+bool BounceAudioProcessor::presetEdited() const {
+  std::lock_guard<std::mutex> lock(setup_mutex_);
+  if (setup_.preset.name.empty() || setup_.preset.sum == 0) {
+    return false;
+  }
+  return preset_sum(getSetupLocked()) != setup_.preset.sum;
+}
+
 SetupLoadReport BounceAudioProcessor::lastRestoreReport() const {
   std::lock_guard<std::mutex> lock(setup_mutex_);
   return last_restore_;
@@ -510,6 +544,10 @@ SetupLoadReport BounceAudioProcessor::lastRestoreReport() const {
 
 LiveSetup BounceAudioProcessor::getSetup() const {
   std::lock_guard<std::mutex> lock(setup_mutex_);
+  return getSetupLocked();
+}
+
+LiveSetup BounceAudioProcessor::getSetupLocked() const {
   auto copy = setup_;
   // The parameters may have moved since (host automation, generic editor).
   copy.follow_host = follow_param_->get();

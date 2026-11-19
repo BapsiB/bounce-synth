@@ -135,6 +135,15 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
                         "one figure, a chaotic one a fog");
   trace_btn_.getProperties().set("view", "orbit_trace");
 
+  // B6.1: the preset menu.
+  preset_bar_ = std::make_unique<PresetBar>(proc_, look_);
+  addAndMakeVisible(*preset_bar_);
+  preset_bar_->onBeforeSave = [this] { handOverSetup(); }; // a drag's last edit is saved
+  preset_bar_->onNotice = [this](const juce::String& text) {
+    notice_ = text;
+    notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + 8000.0;
+  };
+
   using Spec = DragNumber::Spec;
   auto& balls = link(param_id::kBalls);
   auto& gravity = link(param_id::kGravity);
@@ -311,7 +320,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &play_btn_, &reset_btn_, &trace_btn_, balls_num_, time_words_, gravity_num_,
+             &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, balls_num_, time_words_, gravity_num_,
              fall_words_, tempo_num_, source_words_, scale_words_, root_num_, range_num_,
              transpose_num_, length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
@@ -877,6 +886,7 @@ void BounceView::resized() {
   play_btn_.setBounds(kBaseWidth / 2 - 39, 10, 38, 38);
   reset_btn_.setBounds(kBaseWidth / 2 + 11, 13, 32, 32);
   trace_btn_.setBounds(kBaseWidth - 22 - 84, 14, 84, 30);
+  preset_bar_->setBounds(kBaseWidth / 2 + 70, 11, 400, 34); // B6.1: right of reset
 
   // The paper, full width; its world as wide as the paper makes it, a unit as long across
   // as up.
@@ -1043,6 +1053,7 @@ void BounceView::timerCallback() {
     }
     repaint(canvasBounds());
   }
+  preset_bar_->refresh(); // B6.1: its name and edited mark
   // B5.7: the system's reduced motion, about once a second (the timer runs at 30 Hz).
   if (!calm_fixed_ && ++calm_poll_ >= 30) {
     calm_poll_ = 0;
@@ -1165,6 +1176,10 @@ void BounceView::updateParts() {
     if (!proc_.isPlaying()) {
       s += dot + "drag the line's ends and handles to shape it";
     }
+    // B6.1: what a preset's load or save said, for a few seconds.
+    if (juce::Time::getMillisecondCounterHiRes() < notice_until_ms_) {
+      s = notice_;
+    }
     status_->setText(s);
   }
 
@@ -1174,6 +1189,8 @@ void BounceView::updateParts() {
     }
   }
 }
+
+juce::String BounceView::statusText() const { return status_->text(); }
 
 bool BounceView::keyPressed(const juce::KeyPress& k) {
   // Space plays and pauses, unless the host runs the balls (then the key is the host's).

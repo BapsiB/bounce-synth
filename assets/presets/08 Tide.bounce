@@ -1,0 +1,105 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Tide",
+  "about": "slow and low; each note holds through the flight",
+  "order": 8
+ },
+ "gravity": 2.25,
+ "line": {
+  "count": 3,
+  "p0": [
+   -4.2,
+   7.2
+  ],
+  "p1": [
+   3.0,
+   6.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 33,
+  "scale": "minor",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 1,
+  "transpose": 0,
+  "field_half_width": 6.0
+ },
+ "notes": {
+  "length": "air_time",
+  "length_ms": 100,
+  "air_percent": 95,
+  "velocity_min": 50,
+  "velocity_max": 100,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6,
+      9.5
+     ],
+     [
+      -2.5,
+      -3.0
+     ],
+     [
+      0,
+      0.3
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      0.3
+     ],
+     [
+      2.5,
+      -3.0
+     ],
+     [
+      6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ }
+}

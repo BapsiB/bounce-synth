@@ -1,0 +1,140 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 8,
+ "preset": {
+  "name": "Mirrored run",
+  "about": "a scale down to the centre and up again, and in thirds",
+  "order": 3
+ },
+ "gravity": 11.0,
+ "line": {
+  "count": 2,
+  "p0": [
+   -5.145,
+   7.5
+  ],
+  "p1": [
+   5.145,
+   7.5
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 48,
+  "scale": "major",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 1,
+  "transpose": 0,
+  "field_half_width": 5.6
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 110,
+  "air_percent": 50,
+  "velocity_min": 85,
+  "velocity_max": 112,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": true,
+  "fall_beats": 0.25,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -5.6,
+      9.5
+     ],
+     [
+      -5.6,
+      5.0
+     ],
+     [
+      -5.6,
+      0.5
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -5.6,
+      0.5
+     ],
+     [
+      0.0,
+      0.5
+     ],
+     [
+      5.6,
+      0.5
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      5.6,
+      0.5
+     ],
+     [
+      5.6,
+      5.0
+     ],
+     [
+      5.6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": -5.145,
+   "y": 7.5,
+   "vx": 2.8,
+   "vy": 0.0,
+   "restitution": 1.0
+  },
+  {
+   "ball_id": 1,
+   "x": 5.145,
+   "y": 7.5,
+   "vx": -5.6,
+   "vy": 0.0,
+   "restitution": 1.0
+  }
+ ]
+}

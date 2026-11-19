@@ -66,6 +66,9 @@ public:
                          bool active, bool highlighted, bool ticked, bool hasSubMenu,
                          const juce::String& text, const juce::String& shortcut,
                          const juce::Drawable* icon, const juce::Colour* textColour) override;
+  void drawPopupMenuSectionHeaderWithOptions(juce::Graphics&, const juce::Rectangle<int>& area,
+                                             const juce::String& name,
+                                             const juce::PopupMenu::Options&) override;
 
   juce::Rectangle<int> getTooltipBounds(const juce::String& tip, juce::Point<int> screenPos,
                                         juce::Rectangle<int> parentArea) override;

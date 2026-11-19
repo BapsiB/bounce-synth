@@ -37,6 +37,7 @@
 // density by its vertical-blank frames alone. Then the editor is drawn at that density into
 // <file.png> (through paint(), not a screen capture), to look at.
 #include "PluginEditor.hpp"
+#include "presets.hpp"
 #include "PluginProcessor.hpp"
 
 #include <juce_events/juce_events.h>
@@ -476,13 +477,24 @@ private:
 
 // The editor in a window for `seconds` (3 by default), 100 balls playing, the canvas driven
 // only by its vblank. B1.7: at `scale` (the editor's size), its paints timed (PaintTimer).
-bool window_check(const char* png, double seconds = 3.0, double scale = 1.0) {
+bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
+                  const std::string& preset = {}) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
   BounceAudioProcessor proc;
   proc.setRateAndBufferSizeDetails(kSr, kBlock);
   proc.prepareToPlay(kSr, kBlock);
   proc.setSetup(with_balls(proc.getSetup(), 100, true));
+  // B6.1: a factory preset by name instead of the 100-ball bowl.
+  for (const auto& e : bounce::plugin::factory_presets()) {
+    if (!preset.empty() && e.name == preset) {
+      bounce::plugin::LiveSetup s;
+      bounce::plugin::SetupLoadReport r;
+      if (bounce::plugin::load_preset(e, s, r)) {
+        proc.loadPreset(std::move(s));
+      }
+    }
+  }
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * scale)),
@@ -581,19 +593,23 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0) {
 
 int main(int argc, char** argv) {
   if (argc >= 3 && std::strcmp(argv[1], "--window") == 0) {
-    // --window <png> [--seconds S] [--scale K] (B1.7: the window's paints timed)
+    // --window <png> [--seconds S] [--scale K] [--preset NAME] (B1.7: the window's paints
+    // timed; B6.1: a factory preset playing)
     double seconds = 3.0;
     double scale = 1.0;
+    std::string preset;
     for (int i = 3; i + 1 < argc; i += 2) {
       if (std::strcmp(argv[i], "--seconds") == 0) {
         seconds = std::atof(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--scale") == 0) {
         scale = std::atof(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--preset") == 0) {
+        preset = argv[i + 1];
       }
     }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;
-    return window_check(argv[2], seconds, scale) ? 0 : 1;
+    return window_check(argv[2], seconds, scale, preset) ? 0 : 1;
   }
   Options o;
   if (argc >= 2 && std::strcmp(argv[1], "--only-drag") == 0) {

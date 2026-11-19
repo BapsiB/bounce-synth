@@ -132,6 +132,18 @@ public:
   std::uint64_t setupSerial() const { return setup_serial_.load(); }
   // What the last setStateInformation found (version, refusal, fields defaulted).
   SetupLoadReport lastRestoreReport() const;
+
+  // --- B6.1: presets (message thread) ---
+  // Loads a parsed preset as a host restore does (stopped at t = 0, the parameters set from
+  // it), keeping the editor's size; it becomes the current preset, not edited.
+  void loadPreset(LiveSetup setup);
+  // The preset the setup came from (empty name: none), with its sum as loaded or saved.
+  PresetTag presetTag() const;
+  // Names the current setup (after Save as…): it becomes that preset, not edited.
+  void setPresetTag(PresetTag tag);
+  // True when the setup no longer plays as its preset did (any parameter or the line, the
+  // balls; not the view). Formats the setup: call it a few times a second at most.
+  bool presetEdited() const;
   // MIDI events left out because a block had more than the host's buffer holds.
   std::uint64_t midiEventsDropped() const { return midi_events_dropped_.load(); }
 
@@ -177,6 +189,10 @@ private:
   PitchParams pitchFromParams() const noexcept;
   void pushPitchToParams(const PitchMap& pitch);
   static void setParam(juce::RangedAudioParameter& p, float value);
+  // getSetup() with setup_mutex_ held by the caller.
+  LiveSetup getSetupLocked() const;
+  // B1.2 / B6.1: a parsed setup takes the place of the current one (stopped, at t = 0).
+  void applyRestored(LiveSetup restored, SetupLoadReport& report);
 
   juce::AudioProcessorValueTreeState params_;
   juce::AudioParameterFloat* gravity_param_ = nullptr;
