@@ -19,6 +19,10 @@
 //      blank's handOverSetup) and once at release, however many mouse events come between;
 //      a state the host saves mid-drag is the one handed over at the last frame; a state the
 //      host restores mid-drag wins over the edit not yet handed over.
+//   7. B1.9: the parts' cached images: no part is opaque and every part and button paints
+//      unclipped (no clip change a part, L-73); a paint with nothing changed draws no still
+//      image again; a number, a word or a caption changed draws its own again; the font
+//      helper turns JUCE's fallback off only for text the font covers.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -608,6 +612,89 @@ void drag_handover() {
   }
 }
 
+// B1.9: the parts' still images, drawn again when (and only when) what they show changes.
+void paint_caches() {
+  std::printf("-- the parts' cached images (B1.9)\n");
+  using bounce::plugin::InkLookAndFeel;
+  using bounce::plugin::InkPart;
+  BounceAudioProcessor proc;
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  std::vector<InkPart*> parts;
+  bool none_opaque = true;
+  bool all_unclipped = true;
+  for (auto* c : view.getChildren()) {
+    if (auto* p = dynamic_cast<InkPart*>(c)) {
+      parts.push_back(p);
+    }
+    if (dynamic_cast<InkPart*>(c) != nullptr || dynamic_cast<juce::Button*>(c) != nullptr) {
+      none_opaque = none_opaque && !c->isOpaque();
+      all_unclipped = all_unclipped && c->isPaintingUnclipped();
+    }
+  }
+  check(!parts.empty() && none_opaque, "no part or button is opaque (no sibling cut from a clip)");
+  check(all_unclipped, "every part and button paints unclipped");
+
+  juce::Image img(juce::Image::ARGB, BounceView::kBaseWidth * 2, BounceView::kBaseHeight * 2,
+                  true, juce::NativeImageType());
+  const auto paint = [&] {
+    juce::Graphics g(img);
+    g.addTransform(juce::AffineTransform::scale(2.0f));
+    view.paintEntireComponent(g, false);
+  };
+  const auto draws = [&](juce::Component* only) {
+    int n = 0;
+    for (auto* p : parts) {
+      if (only == nullptr || p == only) {
+        n += p->stillDraws();
+      }
+    }
+    return n;
+  };
+  view.refreshParts();
+  paint();
+  const int d0 = draws(nullptr);
+  paint();
+  paint();
+  const int d1 = draws(nullptr);
+  std::printf("editor_check: %zu parts: %d still images drawn by the first paint, %d more by two "
+              "paints with nothing changed\n",
+              parts.size(), d0, d1 - d0);
+  check(d0 > 0 && d1 == d0, "a paint with nothing changed draws no still image again");
+
+  auto* balls = find_titled<juce::Component>(view, "Balls");
+  auto* scale = find_titled<juce::Component>(view, "Scale");
+  if (balls == nullptr || scale == nullptr) {
+    check(false, "the Balls and Scale controls exist");
+    return;
+  }
+  const int b0 = draws(balls);
+  const int s0 = draws(scale);
+  const int all0 = draws(nullptr);
+  balls->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+  scale->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  view.refreshParts();
+  paint();
+  const int b1 = draws(balls);
+  const int s1 = draws(scale);
+  const int all1 = draws(nullptr);
+  std::printf("editor_check: Balls up and Scale right: the number drawn %d more, the words %d "
+              "more, all parts %d more\n",
+              b1 - b0, s1 - s0, all1 - all0);
+  check(b1 == b0 + 1 && s1 == s0 + 1, "a number or a word changed draws its own image again");
+  check(all1 - all0 <= 6, "only the parts that show the change draw again");
+
+  const auto f = InkLookAndFeel::type(13.0f);
+  const juce::String status = juce::String::fromUTF8("t 1.25 s \xc2\xb7 12 hits \xc2\xb7 100 balls");
+  const bool plain_off = !InkLookAndFeel::forText(f, "Fixed 100 ms").getFallbackEnabled();
+  const bool status_off = !InkLookAndFeel::forText(f, status).getFallbackEnabled();
+  const bool cjk_on = InkLookAndFeel::forText(f, juce::String::fromUTF8("\xe9\x9f\xb3")).getFallbackEnabled();
+  std::printf("editor_check: fallback off for plain text: %s, for the status line: %s; kept on "
+              "for a character the font lacks: %s\n",
+              plain_off ? "yes" : "no", status_off ? "yes" : "no", cjk_on ? "yes" : "no");
+  check(plain_off && cjk_on, "the font helper keeps fallback only where the font lacks a character");
+}
+
 } // namespace
 
 int main() {
@@ -618,6 +705,7 @@ int main() {
   reduced_motion();
   part_hits();
   drag_handover();
+  paint_caches();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

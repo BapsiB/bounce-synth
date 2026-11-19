@@ -505,29 +505,34 @@ void BounceView::paint(juce::Graphics& g) {
 void BounceView::paintHeader(juce::Graphics& g) const {
   // B1.7: JUCE shapes text before it clips it; most paints (a tick's parts, the paper's
   // tiles) do not reach the header, and shaping it there cost ≈ 0.3 ms a paint in a window.
-  if (!g.clipRegionIntersects({0, 0, kBaseWidth, 56})) {
+  // B1.9: it is drawn once into an image (left of the play button), then blitted.
+  const juce::Rectangle<int> area(0, 0, kBaseWidth / 2 - 40, 56);
+  if (!g.clipRegionIntersects(area)) {
     return;
   }
-  const auto ink = look_.inkColour();
-  const float base = 40.0f; // the baseline of the name
-  float x = 20.0f;
-  const auto name = InkLookAndFeel::brand(38.0f); // the name keeps the site's IM Fell
-  g.setColour(ink);
-  g.setFont(name);
-  g.drawSingleLineText("Bounce", static_cast<int>(x), static_cast<int>(base));
-  x += juce::GlyphArrangement::getStringWidth(name, "Bounce") + 9.0f;
+  header_cache_.update(g, area, 1, juce::Colours::transparentBlack, [this](juce::Graphics& hg) {
+    const auto ink = look_.inkColour();
+    const float base = 40.0f; // the baseline of the name
+    float x = 20.0f;
+    const auto name = InkLookAndFeel::brand(38.0f); // the name keeps the site's IM Fell
+    hg.setColour(ink);
+    hg.setFont(name);
+    hg.drawSingleLineText("Bounce", static_cast<int>(x), static_cast<int>(base));
+    x += juce::GlyphArrangement::getStringWidth(name, "Bounce") + 9.0f;
 
-  const auto beta = InkLookAndFeel::brand(14.0f, true);
-  const float bw = juce::GlyphArrangement::getStringWidth(beta, "beta") + 14.0f;
-  const juce::Rectangle<float> badge(x, base - 24.0f, bw, 17.0f);
-  g.drawRoundedRectangle(badge, 3.0f, 1.0f);
-  g.setFont(beta);
-  g.drawText("beta", badge.translated(0.0f, -0.5f), juce::Justification::centred, false);
-  x += bw + 22.0f;
+    const auto beta = InkLookAndFeel::brand(14.0f, true);
+    const float bw = juce::GlyphArrangement::getStringWidth(beta, "beta") + 14.0f;
+    const juce::Rectangle<float> badge(x, base - 24.0f, bw, 17.0f);
+    hg.drawRoundedRectangle(badge, 3.0f, 1.0f);
+    hg.setFont(beta);
+    hg.drawText("beta", badge.translated(0.0f, -0.5f), juce::Justification::centred, false);
+    x += bw + 22.0f;
 
-  g.setColour(ink.withAlpha(0.75f));
-  g.setFont(InkLookAndFeel::brand(21.0f, true));
-  g.drawSingleLineText("Cuicui Instruments", static_cast<int>(x), static_cast<int>(base));
+    hg.setColour(ink.withAlpha(0.75f));
+    hg.setFont(InkLookAndFeel::brand(21.0f, true));
+    hg.drawSingleLineText("Cuicui Instruments", static_cast<int>(x), static_cast<int>(base));
+  });
+  header_cache_.drawTo(g);
 }
 
 // B5.9: the rack under the paper: a hairline over it, one between the panels; each panel's
@@ -539,24 +544,30 @@ void BounceView::paintRack(juce::Graphics& g) const {
   for (int i = 1; i < 4; ++i) {
     g.fillRect(kPaperX + i * (kPaperW / 4), kRackTop, 1, kRackH);
   }
-  const auto title = [&](juce::Rectangle<int> col, int y, const char* text) {
-    if (!g.clipRegionIntersects({col.getX(), y, col.getWidth(), 20})) {
+  // B1.9: each title and its rule drawn once into an image, then blitted.
+  const auto title = [&](std::size_t slot, juce::Rectangle<int> col, int y, const char* text) {
+    const juce::Rectangle<int> area(col.getX(), y, col.getWidth(), 20);
+    if (!g.clipRegionIntersects(area)) {
       return; // B1.7: as the header, text not in the paint is not shaped
     }
-    auto f = InkLookAndFeel::type(part_type::kTitle, juce::Font::bold);
-    f.setExtraKerningFactor(0.14f);
-    g.setFont(f);
-    g.setColour(look_.inkColour(0.55f));
-    g.drawText(text, col.getX(), y, col.getWidth(), 14, juce::Justification::centredLeft, false);
-    g.setColour(rule);
-    g.fillRect(col.getX(), y + 19, col.getWidth(), 1);
+    auto& cache = title_cache_[slot];
+    cache.update(g, area, 1, juce::Colours::transparentBlack, [&](juce::Graphics& tg) {
+      auto f = InkLookAndFeel::type(part_type::kTitle, juce::Font::bold);
+      f.setExtraKerningFactor(0.14f);
+      tg.setFont(f);
+      tg.setColour(look_.inkColour(0.55f));
+      tg.drawText(text, col.getX(), y, col.getWidth(), 14, juce::Justification::centredLeft, false);
+      tg.setColour(rule);
+      tg.fillRect(col.getX(), y + 19, col.getWidth(), 1);
+    });
+    cache.drawTo(g);
   };
-  title(panel(0), kRackTop + 12, "MOTION");
-  title(panel(1), kRackTop + 12, "PITCH");
-  title(panel(2), kRackTop + 12, "NOTES");
-  title(panel(3), kRackTop + 12, "RHYTHM");
+  title(0, panel(0), kRackTop + 12, "MOTION");
+  title(1, panel(1), kRackTop + 12, "PITCH");
+  title(2, panel(2), kRackTop + 12, "NOTES");
+  title(3, panel(3), kRackTop + 12, "RHYTHM");
   if (show_transport_) {
-    title(panel(3), follow_btn_.getY() - 26, "HOST");
+    title(4, panel(3), follow_btn_.getY() - 26, "HOST");
   }
 }
 

@@ -12,7 +12,7 @@ namespace {
 bool same(float a, float b) { return !(a < b) && !(b < a); }
 
 float textWidth(const juce::Font& f, const juce::String& s) {
-  return juce::GlyphArrangement::getStringWidth(f, s);
+  return juce::GlyphArrangement::getStringWidth(InkLookAndFeel::forText(f, s), s);
 }
 
 // 1 at `wall`, 0 `span` seconds later.
@@ -102,29 +102,40 @@ void ParamLink::setOnce(float v) {
   end();
 }
 
+// ---- ImageCache ---------------------------------------------------------------------------
+
+void ImageCache::drawTo(juce::Graphics& g) const {
+  if (!image_.isValid() || !(scale_ > 0.0f)) {
+    return;
+  }
+  // One image pixel to one device pixel: nothing to resample (the nearest pixel keeps the
+  // text sharp where the area does not start on a device pixel). Images take the context's
+  // opacity: the image's own alpha only.
+  g.setOpacity(1.0f);
+  g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+  g.drawImageTransformed(image_, juce::AffineTransform::scale(1.0f / scale_)
+                                     .translated(static_cast<float>(area_.getX()),
+                                                 static_cast<float>(area_.getY())));
+}
+
 // ---- InkPart ------------------------------------------------------------------------------
 
 InkPart::InkPart(const InkLookAndFeel& look, const PartContext& ctx) : look_(look), ctx_(ctx) {
   setOpaque(false);
+  setPaintingIsUnclipped(true); // B1.9: it draws only its images, inside its bounds
 }
 
 void InkPart::paint(juce::Graphics& g) {
-  const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-  const int w = std::max(1, static_cast<int>(std::ceil(static_cast<float>(getWidth()) * scale)));
-  const int h = std::max(1, static_cast<int>(std::ceil(static_cast<float>(getHeight()) * scale)));
-  if (!still_.isValid() || std::abs(scale - still_scale_) > 1e-4f || still_.getWidth() != w ||
-      still_.getHeight() != h) {
-    still_ = juce::Image(juce::Image::ARGB, w, h, true);
-    still_scale_ = scale;
-    juce::Graphics sg(still_);
-    if (isOpaque()) {
-      sg.fillAll(look_.paperColour());
-    }
-    sg.addTransform(juce::AffineTransform::scale(static_cast<float>(w) / static_cast<float>(getWidth()),
-                                                 static_cast<float>(h) / static_cast<float>(getHeight())));
-    paintStill(sg);
+  const auto area = getLocalBounds();
+  const auto key = LookKey().add(still_serial_).add(stillKey()).value();
+  const auto ground = drawing_ ? look_.paperColour() : juce::Colours::transparentBlack;
+  if (still_.update(g, area, key, ground, [this](juce::Graphics& sg) { paintStill(sg); })) {
+    ++still_draws_;
   }
-  g.drawImage(still_, getLocalBounds().toFloat());
+  still_.drawTo(g);
+  // The moving marks are drawn as they are: composed into an image they cost the message
+  // thread more (hundreds of dots rasterized at every tick) than AppKit's replay of them
+  // (B1.9, measured; L-73).
   paintMoving(g);
 }
 
@@ -214,17 +225,26 @@ void WordChoice::choose(int i) {
   refresh();
 }
 
-void WordChoice::paint(juce::Graphics& g) {
+int WordChoice::hovered() const {
+  return isMouseOver() && isEnabled() ? wordAt(getMouseXYRelative().toFloat().x) : -1;
+}
+
+std::uint64_t WordChoice::stillKey() const {
+  return LookKey().add(shown_).add(hovered()).add(hasKeyboardFocus(false)).value();
+}
+
+void WordChoice::paintStill(juce::Graphics& g) {
   const auto f = font(height_);
   g.setFont(f);
   const float pad = std::round(height_ * 0.34f);
   const float h = static_cast<float>(getHeight());
-  const int hover = isMouseOver() && isEnabled() ? wordAt(getMouseXYRelative().toFloat().x) : -1;
+  const int hover = hovered();
   for (int i = 0; i < words_.size(); ++i) {
     const float x = wordX(i);
     const float w = wordW(i);
     const bool on = i == shown_;
     g.setColour(ink(on || i == hover ? 1.0f : 0.42f));
+    g.setFont(InkLookAndFeel::forText(f, words_[i]));
     g.drawText(words_[i], juce::Rectangle<float>(x, 0.0f, w, h - 2.0f),
                juce::Justification::centred, false);
     if (on) {
@@ -312,17 +332,27 @@ void DragNumber::refresh() {
   }
 }
 
-void DragNumber::paint(juce::Graphics& g) {
+std::uint64_t DragNumber::stillKey() const {
+  return LookKey()
+      .add(text())
+      .add((isMouseOver() || dragging_) && isEnabled())
+      .add(hasKeyboardFocus(false))
+      .add(editor_ != nullptr)
+      .value();
+}
+
+void DragNumber::paintStill(juce::Graphics& g) {
   if (editor_ != nullptr) {
-    return;
+    return; // the typing field shows the value
   }
   const auto f = font(spec_.height);
   const auto r = getLocalBounds().toFloat();
-  g.setFont(f);
+  const auto t = text();
+  g.setFont(InkLookAndFeel::forText(f, t));
   g.setColour(ink());
-  g.drawText(text(), r.withTrimmedBottom(2.0f), juce::Justification::centred, false);
+  g.drawText(t, r.withTrimmedBottom(2.0f), juce::Justification::centred, false);
   // A dotted rule under it; a firm one while it is pointed at or dragged.
-  const float tw = std::min(r.getWidth() - 2.0f, textWidth(f, text()) + 6.0f);
+  const float tw = std::min(r.getWidth() - 2.0f, textWidth(f, t) + 6.0f);
   const float x0 = r.getCentreX() - 0.5f * tw;
   const float y = std::min(r.getBottom() - 2.0f, r.getCentreY() + 0.5f * f.getAscent() + 3.0f);
   if ((isMouseOver() || dragging_) && isEnabled()) {
@@ -496,8 +526,10 @@ int Caption::idealWidth() const {
   return static_cast<int>(std::ceil(textWidth(font(height_), text_) + 2.0f));
 }
 
-void Caption::paint(juce::Graphics& g) {
-  g.setFont(font(height_));
+std::uint64_t Caption::stillKey() const { return LookKey().add(text_).value(); }
+
+void Caption::paintStill(juce::Graphics& g) {
+  g.setFont(InkLookAndFeel::forText(font(height_), text_));
   g.setColour(ink(alpha_));
   g.drawText(text_, getLocalBounds().toFloat().withTrimmedBottom(2.0f), just_, true);
 }
@@ -507,6 +539,7 @@ void Caption::paint(juce::Graphics& g) {
 GlyphButton::GlyphButton(const InkLookAndFeel& look, Kind kind)
     : juce::Button({}), look_(look), kind_(kind) {
   setMouseClickGrabsKeyboardFocus(false);
+  setPaintingIsUnclipped(true); // B1.9: it draws only its image, inside its bounds
   setTitle(kind == Kind::PlayPause ? "Play" : kind == Kind::Reset ? "Reset" : "Orbit trace");
   if (kind == Kind::Trace) {
     setClickingTogglesState(true);
@@ -522,6 +555,35 @@ void GlyphButton::setPlaying(bool playing) {
 }
 
 void GlyphButton::paintButton(juce::Graphics& g, bool highlighted, bool down) {
+  const auto key = LookKey()
+                       .add(highlighted)
+                       .add(down)
+                       .add(isEnabled())
+                       .add(hasKeyboardFocus(false))
+                       .add(getToggleState())
+                       .add(playing_)
+                       .value();
+  cache_.update(g, getLocalBounds(), key, juce::Colours::transparentBlack,
+                [&](juce::Graphics& ig) { paintGlyph(ig, highlighted, down); });
+  cache_.drawTo(g);
+}
+
+void InkToggle::paintButton(juce::Graphics& g, bool highlighted, bool down) {
+  const auto key = LookKey()
+                       .add(highlighted)
+                       .add(down)
+                       .add(isEnabled())
+                       .add(hasKeyboardFocus(false))
+                       .add(getToggleState())
+                       .add(getButtonText())
+                       .value();
+  cache_.update(g, getLocalBounds(), key, juce::Colours::transparentBlack, [&](juce::Graphics& ig) {
+    getLookAndFeel().drawToggleButton(ig, *this, highlighted, down);
+  });
+  cache_.drawTo(g);
+}
+
+void GlyphButton::paintGlyph(juce::Graphics& g, bool highlighted, bool down) {
   const float a = isEnabled() ? 1.0f : 0.35f;
   const auto pen = (highlighted || down) && isEnabled() ? look_.accentColour()
                                                          : look_.inkColour(a);
@@ -590,7 +652,7 @@ constexpr double kRingFlash = 0.22; // s
 
 BallRings::BallRings(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& balls)
     : InkPart(look, ctx), link_(balls) {
-  setOpaque(true); // B5.9: the part paints its own paper, the view need not paint under it
+  setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Ball count: drag across the rings");
   setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
 }
@@ -677,7 +739,7 @@ const char* const kFallWords[] = {"\xc2\xbc", "\xc2\xbd", "1", "2", "4"}; // ¼ 
 FallDrawing::FallDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& gravity,
                          ParamLink& lock, ParamLink& fall)
     : InkPart(look, ctx), gravity_(gravity), lock_(lock), fall_(fall) {
-  setOpaque(true); // B5.9: the part paints its own paper, the view need not paint under it
+  setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Fall: the drop from the ball line to the line");
   setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
 }
@@ -782,7 +844,7 @@ void FallDrawing::paintStill(juce::Graphics& g) {
   const float tx = x0 + 64.0f;
   const float tw = static_cast<float>(getWidth()) - tx;
   auto line_at = [&](float y, const juce::String& s, float size, float alpha) {
-    g.setFont(font(size));
+    g.setFont(InkLookAndFeel::forText(font(size), s));
     g.setColour(ink(alpha));
     g.drawText(s, juce::Rectangle<float>(tx, y - size, tw, size + 4.0f),
                juce::Justification::bottomLeft, true);
@@ -852,7 +914,7 @@ constexpr double kKeyLit = 0.6;     // s
 KeysDrawing::KeysDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& root,
                          ParamLink& range)
     : InkPart(look, ctx), root_(root), range_(range) {
-  setOpaque(true); // B5.9: the part paints its own paper, the view need not paint under it
+  setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Pitch: the played range on a keyboard");
   setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
@@ -1099,7 +1161,7 @@ constexpr double kLengthSpan = 2.0; // s
 LengthDrawing::LengthDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& mode,
                              ParamLink& length_ms, ParamLink& air)
     : InkPart(look, ctx), mode_(mode), length_ms_(length_ms), air_(air) {
-  setOpaque(true); // B5.9: the part paints its own paper, the view need not paint under it
+  setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Note length: one ball's notes over two seconds");
   setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
 }
@@ -1243,7 +1305,7 @@ constexpr double kVelTick = 0.25; // s
 VelocityDrawing::VelocityDrawing(const InkLookAndFeel& look, const PartContext& ctx,
                                  ParamLink& vmin, ParamLink& vmax, ParamLink& curve)
     : InkPart(look, ctx), vmin_(vmin), vmax_(vmax), curve_(curve) {
-  setOpaque(true); // B5.9: the part paints its own paper, the view need not paint under it
+  setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Velocity curve: impact speed to velocity");
   setMouseCursor(juce::MouseCursor::DraggingHandCursor);
 }
@@ -1386,7 +1448,7 @@ constexpr double kGridDots = 2.2; // s
 GridDrawing::GridDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& quantize,
                          ParamLink& swing)
     : InkPart(look, ctx), quantize_(quantize), swing_(swing) {
-  setOpaque(true); // B5.9: the part paints its own paper, the view need not paint under it
+  setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Quantize: one bar of the grid, with each hit and where it lands");
   setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
 }

@@ -33,6 +33,12 @@ public:
   static juce::Font type(float height, int style = juce::Font::plain);
   // The house type, IM Fell English (D35), kept for the header's name only.
   static juce::Font brand(float height, bool italic = false);
+  // B1.9: `f` for drawing or measuring `text`, with JUCE's font fallback off when `f` has a
+  // glyph for every character of it (fallback would pick `f` for all of them anyway: the same
+  // glyphs, the same places). JUCE 8.0.4 checks fallback by making a CoreText font for every
+  // character of every text drawn (`isFontSuitableForCodepoint` → `getFontPtr`, L-73); here each
+  // character is checked once per typeface. Message thread only.
+  static juce::Font forText(juce::Font f, const juce::String& text);
 
   juce::Font getLabelFont(juce::Label&) override;
   juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override;

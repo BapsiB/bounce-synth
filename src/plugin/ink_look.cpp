@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <unordered_map>
 
 namespace bounce::plugin {
 
@@ -59,6 +61,33 @@ juce::Font InkLookAndFeel::brand(float height, bool italic) {
                                         italic ? juce::Font::italic : juce::Font::plain));
   }
   return juce::Font(juce::FontOptions(face).withHeight(height));
+}
+
+juce::Font InkLookAndFeel::forText(juce::Font f, const juce::String& text) {
+  const auto face = f.getTypefacePtr();
+  if (face == nullptr || !f.getFallbackEnabled()) {
+    return f;
+  }
+  // Whether the typeface has each character, as JUCE's fallback would judge it: asked once.
+  static std::map<juce::String, std::unordered_map<juce::juce_wchar, bool>> covered;
+  auto& has = covered[face->getName() + "|" + face->getStyle()];
+  for (auto p = text.getCharPointer(); !p.isEmpty();) {
+    const juce::juce_wchar c = p.getAndAdvance();
+    auto it = has.find(c);
+    if (it == has.end()) {
+      const auto pick = f.findSuitableFontForText(juce::String::charToString(c));
+      const auto pick_face = pick.getTypefacePtr();
+      const bool same = pick_face == face ||
+                        (pick_face != nullptr && pick_face->getName() == face->getName() &&
+                         pick_face->getStyle() == face->getStyle());
+      it = has.emplace(c, same).first;
+    }
+    if (!it->second) {
+      return f; // a character from another font: JUCE's fallback finds it
+    }
+  }
+  f.setFallbackEnabled(false);
+  return f;
 }
 
 void InkLookAndFeel::setPaper(ink::Paper paper) {
@@ -187,7 +216,7 @@ void InkLookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, 
                                             juce::PathStrokeType::rounded));
   }
   g.setColour(ink_colour_.withMultipliedAlpha(a));
-  g.setFont(type(std::min(15.0f, area.getHeight() * 0.62f)));
+  g.setFont(forText(type(std::min(15.0f, area.getHeight() * 0.62f)), b.getButtonText()));
   g.drawText(b.getButtonText(), area.withTrimmedLeft(side + 11.0f),
              juce::Justification::centredLeft, true);
 }

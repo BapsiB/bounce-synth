@@ -164,6 +164,9 @@ private:
   };
   StaticOverlayKey static_overlay_key_{};
   juce::Image static_overlay_;
+  // B1.9: the header's words and the rack's titles, drawn once (ink_parts.hpp, ImageCache).
+  mutable ImageCache header_cache_;
+  mutable std::array<ImageCache, 5> title_cache_;
   // B1.7: where static_overlay_ has ink (its 64 px tiles with any alpha, in this view's
   // coordinates). Only there is it blitted: the rest is transparent, and blending it over the
   // whole dirty box cost more than the canvas image itself.
@@ -230,13 +233,13 @@ private:
   // Rhythm.
   Caption* grid_caption_ = nullptr;
   WordChoice* grid_words_ = nullptr;
-  juce::ToggleButton triplets_btn_{"triplets"};
+  InkToggle triplets_btn_{"triplets"};
   GridDrawing* grid_draw_ = nullptr;
   Caption* swing_caption_ = nullptr;
   DragNumber* swing_num_ = nullptr;
   Caption* swing_hint_ = nullptr;
   // Host (B1.4; hidden in the Standalone app: no host transport).
-  juce::ToggleButton follow_btn_{"Follow host"};
+  InkToggle follow_btn_{"Follow host"};
   Caption* restart_caption_ = nullptr;
   WordChoice* restart_words_ = nullptr;
   Caption* bars_caption_ = nullptr;

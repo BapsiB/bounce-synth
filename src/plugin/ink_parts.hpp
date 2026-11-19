@@ -23,12 +23,87 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
 
 namespace bounce::plugin {
+
+// B1.9: a few values folded into one key (what a cached drawing shows).
+class LookKey {
+public:
+  LookKey& add(std::uint64_t v) noexcept {
+    h_ = (h_ ^ v) * 0x100000001b3ull;
+    h_ ^= h_ >> 29;
+    return *this;
+  }
+  LookKey& add(bool b) noexcept { return add(static_cast<std::uint64_t>(b ? 1 : 2)); }
+  LookKey& add(int v) noexcept { return add(static_cast<std::uint64_t>(static_cast<std::int64_t>(v))); }
+  LookKey& add(double v) noexcept { return add(std::bit_cast<std::uint64_t>(v)); }
+  LookKey& add(float v) noexcept { return add(static_cast<double>(v)); }
+  LookKey& add(const juce::String& s) noexcept { return add(static_cast<std::uint64_t>(s.hashCode64())); }
+  std::uint64_t value() const noexcept { return h_; }
+
+private:
+  std::uint64_t h_ = 0xcbf29ce484222325ull;
+};
+
+// B1.9 (P4, P10): a drawing kept as an image at the paint's physical pixel scale, drawn again
+// only when its key, its area or the scale changes. A paint then costs one image drawn pixel
+// for pixel instead of the drawing's texts and strokes: each text drawn makes a CoreText font
+// (L-70), and AppKit replays every recorded operation with its clip state on the main thread
+// (L-71). The image is drawn without resampling (nearest pixel, one image pixel to one device
+// pixel), so text stays as sharp as drawn directly, within half a device pixel of its place.
+class ImageCache {
+public:
+  // Draws `draw` (in the same coordinates as `g`, clipped to `area`) into the image when
+  // needed; true when it did. `fill`: the image's ground (transparent: none).
+  template <typename Draw>
+  bool update(juce::Graphics& g, juce::Rectangle<int> area, std::uint64_t key, juce::Colour fill,
+              Draw&& draw) {
+    const float s = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const int w = std::max(1, static_cast<int>(std::ceil(static_cast<float>(area.getWidth()) * s - 1e-3f)));
+    const int h = std::max(1, static_cast<int>(std::ceil(static_cast<float>(area.getHeight()) * s - 1e-3f)));
+    const bool fits = image_.isValid() && image_.getWidth() == w && image_.getHeight() == h;
+    if (fits && key == key_ && area == area_ && std::abs(s - scale_) <= 1e-4f) {
+      return false;
+    }
+    if (fits) {
+      image_.clear(image_.getBounds());
+    } else {
+      image_ = juce::Image(juce::Image::ARGB, w, h, true);
+    }
+    key_ = key;
+    area_ = area;
+    scale_ = s;
+    juce::Graphics ig(image_);
+    if (!fill.isTransparent()) {
+      ig.fillAll(fill);
+    }
+    ig.addTransform(juce::AffineTransform::translation(static_cast<float>(-area.getX()),
+                                                       static_cast<float>(-area.getY()))
+                        .scaled(s));
+    ig.reduceClipRegion(area);
+    draw(ig);
+    return true;
+  }
+  // The image at its area (call update first, in the same paint).
+  void drawTo(juce::Graphics& g) const;
+  const juce::Image& image() const noexcept { return image_; }
+  juce::Rectangle<int> area() const noexcept { return area_; }
+  void reset() { image_ = juce::Image(); }
+
+private:
+  juce::Image image_;
+  juce::Rectangle<int> area_;
+  float scale_ = 0.0f;
+  std::uint64_t key_ = 0;
+};
 
 // The type sizes of the rack (JUCE heights; the mock's CSS sizes × ≈ 1.17).
 namespace part_type {
@@ -98,10 +173,15 @@ private:
   bool active_ = false;
 };
 
-// The parts' base: the paper's ink and the context. A drawing paints in two layers: what
-// stays between ticks (paintStill: drawn once into an image at the screen's density, again
-// only after stillChanged(), a new size or density, or enabling) and what moves or lights up
-// over it (paintMoving, at every repaint). Words, numbers and captions paint as they are.
+// The parts' base: the paper's ink and the context. A part paints in two layers: what stays
+// between ticks (paintStill: drawn once into an image at the screen's density, again only
+// after stillChanged(), a change of stillKey(), a new size or density, or enabling) and, for a
+// drawing, what moves or lights up over it (paintMoving, drawn at every paint). B1.9: words,
+// numbers and captions are still layers too (their key: what they show): their paint is one
+// image drawn. The parts paint unclipped (they draw only inside their bounds, from their images), and none
+// is opaque: JUCE would cut every opaque sibling out of the clip of each part painted before
+// it (a rectangle-list clip each, replayed by AppKit, L-71). The drawings fill their images
+// with paper instead.
 class InkPart : public juce::Component {
 public:
   InkPart(const InkLookAndFeel& look, const PartContext& ctx);
@@ -109,11 +189,18 @@ public:
   virtual void refresh() {}
   void paint(juce::Graphics& g) override;
   void enablementChanged() override { stillChanged(); }
+  // B1.9 (tools): the still layer's images drawn since the part was made.
+  int stillDraws() const noexcept { return still_draws_; }
 
 protected:
   virtual void paintStill(juce::Graphics&) {}
   virtual void paintMoving(juce::Graphics&) {}
-  void stillChanged() { still_ = juce::Image(); }
+  // What the still layer shows beyond stillChanged(): the parts that follow a few values
+  // (the shown word, the number's text, the pointer over it, the focus) return their key.
+  virtual std::uint64_t stillKey() const { return 0; }
+  void stillChanged() { ++still_serial_; }
+  // A drawing: its still image is filled with paper.
+  void setDrawing() { drawing_ = true; }
   // The ink at `alpha`, paler when the part does not apply now (disabled).
   juce::Colour ink(float alpha = 1.0f) const;
   juce::Colour paper() const { return look_.paperColour(); }
@@ -126,8 +213,10 @@ protected:
   const PartContext& ctx_;
 
 private:
-  juce::Image still_;
-  float still_scale_ = 0.0f;
+  ImageCache still_;
+  std::uint64_t still_serial_ = 0;
+  int still_draws_ = 0;
+  bool drawing_ = false;
 };
 
 // Words in a row: the chosen one in ink and underlined, the others faint. A list's control.
@@ -146,7 +235,8 @@ public:
   int selected() const { return shown_; }
 
   void refresh() override;
-  void paint(juce::Graphics&) override;
+  void paintStill(juce::Graphics&) override;
+  std::uint64_t stillKey() const override;
   void mouseDown(const juce::MouseEvent&) override;
   void mouseMove(const juce::MouseEvent&) override { repaint(); }
   void mouseExit(const juce::MouseEvent&) override { repaint(); }
@@ -158,6 +248,7 @@ public:
 
 private:
   int wordAt(float x) const;
+  int hovered() const; // the word under the pointer, −1: none
   float wordX(int i) const; // left edge of word i
   float wordW(int i) const;
   void choose(int i);
@@ -188,7 +279,8 @@ public:
   int idealWidth() const;
 
   void refresh() override;
-  void paint(juce::Graphics&) override;
+  void paintStill(juce::Graphics&) override;
+  std::uint64_t stillKey() const override;
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
@@ -231,7 +323,9 @@ public:
   void setText(const juce::String& t);
   void setJustification(juce::Justification j) { just_ = j; }
   int idealWidth() const;
-  void paint(juce::Graphics&) override;
+  const juce::String& text() const noexcept { return text_; }
+  void paintStill(juce::Graphics&) override;
+  std::uint64_t stillKey() const override;
 
 private:
   juce::String text_;
@@ -250,9 +344,23 @@ public:
   void paintButton(juce::Graphics&, bool highlighted, bool down) override;
 
 private:
+  void paintGlyph(juce::Graphics&, bool highlighted, bool down);
   const InkLookAndFeel& look_;
   Kind kind_;
   bool playing_ = false;
+  ImageCache cache_; // B1.9
+};
+
+// B1.9: a tick box as the look draws it, kept as an image until what it shows changes.
+class InkToggle : public juce::ToggleButton {
+public:
+  explicit InkToggle(const juce::String& text) : juce::ToggleButton(text) {
+    setPaintingIsUnclipped(true);
+  }
+  void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+
+private:
+  ImageCache cache_;
 };
 
 // ---- the drawings -------------------------------------------------------------------------
