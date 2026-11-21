@@ -31,6 +31,7 @@ constexpr int kRackTop = 440;
 constexpr int kRackH = 256;
 constexpr int kPanelPad = 16;
 constexpr int kRowH = 26;
+constexpr int kNoteNameH = 16; // the note names' band along the paper's foot
 // The paper's world: the same heights as before (the ball line at 7, the line from 0); the
 // width follows the paper so a unit is as long across as up.
 constexpr double kWorldBottom = -0.8;
@@ -837,7 +838,7 @@ void BounceView::paintPitchZones(juce::Graphics& g) const {
   const int k = notes_per_octave(scale_mask(m));
   const double w = m.field_half_width;
   const float bottom = canvas.getBottom() - 1.0f;
-  const float label_h = 16.0f;
+  const float label_h = static_cast<float>(kNoteNameH); // noteNamesBand()
   const auto font = InkLookAndFeel::type(12.0f); // B5.7: the controls' type
   g.setFont(font);
 
@@ -897,7 +898,8 @@ void BounceView::resized() {
     const double half = 0.5 * r.getWidth() / k;
     vp_ = {-half, half, kWorldBottom, kWorldTop};
   }
-  status_->setBounds(kPaperX + 10, kHeaderHeight + kPaperH - 20, 700, 16);
+  // B7.1: along the paper's top, from its left edge, clear of the note names along its foot.
+  status_->setBounds(statusBounds());
 
   const int top = kRackTop + 12 + 26; // under a panel's title and its rule
   // ---- Motion.
@@ -1147,35 +1149,27 @@ void BounceView::updateParts() {
   play_btn_.setEnabled(!shown.host_in_charge);
   play_btn_.setPlaying(proc_.isPlaying());
 
-  // The status line: the clock, the hits, the balls, the tempo, and why anything waits.
+  // The status line (B7.1): only why the paper does what it does, or nothing. No counters
+  // (time, hits, balls, tempo: the paper and the rack show those).
   {
-    juce::String s = "t " + juce::String(shown.play_time, 2) + " s" + juce::String::fromUTF8(" \xc2\xb7 ") +
-                     juce::String(shown.collision_count) + " hits" +
-                     juce::String::fromUTF8(" \xc2\xb7 ") +
-                     juce::String(shown.running ? shown.ball_count : edit_setup_.line_count) +
-                     " balls" + juce::String::fromUTF8(" \xc2\xb7 ") + juce::String(ctx_.bpm, 1) +
-                     " BPM" + (shown.bpm_from_host ? " (host)" : "");
-    const juce::String dot = juce::String::fromUTF8(" \xc2\xb7 ");
-    if (shown.host_in_charge) {
-      s += dot + (shown.host_playing ? "host playing, bar " + juce::String(shown.host_bar)
-                                     : juce::String("host stopped: start the host to play"));
-      if (const int bars = proc_.restartBars(); bars > 0) {
-        s += ", restart every " + juce::String(bars) + (bars == 1 ? " bar" : " bars");
-      }
+    juce::StringArray why;
+    if (shown.host_in_charge && !shown.host_playing) {
+      why.add("host stopped: start the host to play");
     }
     if (shown.lock_on && !shown.lock_active) {
-      s += dot + "tempo lock waiting: no line under the ball line at the centre";
+      why.add("tempo lock waiting: no line under the ball line at the centre");
     }
     // Nothing changes without a visible reason: a ball count set while running waits for
     // the next Play (or the host's next start or restart), and says so.
     if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
         shown.ball_count != edit_setup_.line_count) {
-      s += dot + juce::String(edit_setup_.line_count) + " balls from the next " +
-           (shown.host_in_charge ? "restart" : "Play");
+      why.add(juce::String(edit_setup_.line_count) + " balls from the next " +
+              (shown.host_in_charge ? "restart" : "Play"));
     }
     if (!proc_.isPlaying()) {
-      s += dot + "drag the line's ends and handles to shape it";
+      why.add("drag the line's ends and handles to shape it");
     }
+    juce::String s = why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
     // B6.1: what a preset's load or save said, for a few seconds.
     if (juce::Time::getMillisecondCounterHiRes() < notice_until_ms_) {
       s = notice_;
@@ -1191,6 +1185,17 @@ void BounceView::updateParts() {
 }
 
 juce::String BounceView::statusText() const { return status_->text(); }
+
+juce::Rectangle<int> BounceView::statusBounds() const {
+  return {kPaperX + 10, kHeaderHeight + 6, kPaperW - 20, 16};
+}
+
+juce::Rectangle<int> BounceView::noteNamesBand() const {
+  const auto canvas = canvasBounds();
+  return canvas.withTop(canvas.getBottom() - 1 - kNoteNameH);
+}
+
+int BounceView::statusIdealWidth() const { return status_->idealWidth(); }
 
 bool BounceView::keyPressed(const juce::KeyPress& k) {
   // Space plays and pauses, unless the host runs the balls (then the key is the host's).

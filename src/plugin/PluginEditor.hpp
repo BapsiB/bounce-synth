@@ -61,6 +61,11 @@ public:
   // B6.1 (tools): the preset menu, and what the status line says now.
   PresetBar& presetBar() { return *preset_bar_; }
   juce::String statusText() const;
+  // B7.1: where the status line lies, and the band along the paper's foot where the note
+  // names are drawn (view coordinates, base size); the two never meet.
+  juce::Rectangle<int> statusBounds() const;
+  juce::Rectangle<int> noteNamesBand() const;
+  int statusIdealWidth() const;
   bool setupPending() const noexcept { return setup_pending_; }
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.

@@ -30,6 +30,11 @@
 //      keeps the preset and whether it was edited; damaged or old files say so on the paper
 //      and change nothing, or load as far as they can. Uses a temporary preset folder
 //      (BOUNCE_PRESET_DIR), never the user's.
+//   9. B7.1: the status line says only why: no counter (time, hits, balls, tempo, bar) in any
+//      state; each reason shows in its state, driven through the real processor (stopped:
+//      the hint to drag the line; playing: nothing; a ball count waiting for the next Play;
+//      Tempo lock waiting; host stopped; host playing: nothing); at 0.75, 1, 1.5 and 2× it
+//      lies clear of the note names' band, and its longest text fits its width.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -398,7 +403,7 @@ void part_hits() {
         tick.add(c->getBounds());
       }
     }
-    tick.add({22, 56 + 370 - 20, 700, 16}); // the status line
+    tick.add(view.statusBounds()); // the status line
     timed(tick, "a tick's parts (lit by hits)");
   }
   proc.releaseResources();
@@ -694,7 +699,7 @@ void paint_caches() {
   check(all1 - all0 <= 6, "only the parts that show the change draw again");
 
   const auto f = InkLookAndFeel::type(13.0f);
-  const juce::String status = juce::String::fromUTF8("t 1.25 s \xc2\xb7 12 hits \xc2\xb7 100 balls");
+  const juce::String status = juce::String::fromUTF8("host stopped: start the host to play \xc2\xb7 4 balls from the next Play");
   const bool plain_off = !InkLookAndFeel::forText(f, "Fixed 100 ms").getFallbackEnabled();
   const bool status_off = !InkLookAndFeel::forText(f, status).getFallbackEnabled();
   const bool cjk_on = InkLookAndFeel::forText(f, juce::String::fromUTF8("\xe9\x9f\xb3")).getFallbackEnabled();
@@ -880,6 +885,163 @@ void presets() {
   dir.deleteRecursively();
 }
 
+// B7.1: a host's transport, as rt-check fakes it.
+class FakePlayHead final : public juce::AudioPlayHead {
+public:
+  PositionInfo info;
+  juce::Optional<PositionInfo> getPosition() const override { return info; }
+};
+
+void status_line() {
+  std::printf("-- the status line\n");
+  using namespace bounce::plugin;
+  constexpr int kBlock = 512;
+  constexpr double kRate = 48000.0;
+  juce::AudioBuffer<float> audio(2, kBlock);
+  juce::MidiBuffer midi;
+  auto run = [&](BounceAudioProcessor& proc, int blocks) {
+    for (int i = 0; i < blocks; ++i) {
+      audio.clear();
+      midi.clear();
+      proc.processBlock(audio, midi);
+    }
+  };
+  int counters = 0;
+  auto said = [&](BounceView& view, const char* state) {
+    view.refreshParts();
+    const juce::String t = view.statusText();
+    std::printf("editor_check: %-34s \"%s\"\n", state, t.toRawUTF8());
+    // A counter: the clock, the hits, the balls on the paper, the tempo, the host's bar.
+    if (t.startsWith("t ") || t.contains(" hits") || t.contains("BPM") || t.contains(" bar") ||
+        t.contains("host playing") || (t.contains(" balls") && !t.contains("from the next"))) {
+      ++counters;
+    }
+    return t;
+  };
+
+  // The Standalone's own Run: stopped, playing, a ball count waiting for the next Play.
+  juce::String stopped, playing, waiting_balls, lock_waiting, host_stopped, host_playing;
+  {
+    BounceAudioProcessor proc;
+    proc.prepareToPlay(kRate, kBlock);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    run(proc, 2);
+    stopped = said(view, "stopped:");
+    proc.play();
+    run(proc, 8);
+    playing = said(view, "playing:");
+    set_value(proc, param_id::kBalls, static_cast<float>(proc.ballCount() + 3));
+    view.refreshParts();
+    run(proc, 8);
+    waiting_balls = said(view, "playing, Balls changed:");
+    ed.reset();
+    proc.releaseResources();
+  }
+  // Tempo lock on, the ball line set under the curve (no line under it at the centre); first
+  // with a host
+  // stopped (every reason at once: the longest the line gets), then playing.
+  juce::String everything;
+  int everything_w = 0;
+  {
+    BounceAudioProcessor proc;
+    FakePlayHead head;
+    head.info.setBpm(120.0);
+    head.info.setPpqPosition(0.0);
+    head.info.setIsPlaying(false);
+    proc.setPlayHead(&head);
+    proc.prepareToPlay(kRate, kBlock);
+    LiveSetup high = proc.getSetup();
+    SetupLoadReport report;
+    const bool parsed = parse_setup_json(
+        R"({"schema": "bounce-plugin-setup", "version": 8,
+            "line": {"count": 4, "p0": [-3, -0.6], "p1": [3, -0.6]}})",
+        high, report);
+    if (parsed) {
+      proc.setSetup(high);
+    }
+    set_value(proc, param_id::kTempoLock, 1.0f);
+    auto ed = open_editor(proc);
+    run(proc, 4);
+    everything = said(ed->view(), "host stopped, tempo lock waiting:");
+    everything_w = ed->view().statusIdealWidth();
+    head.info.setIsPlaying(true);
+    run(proc, 8);
+    lock_waiting = said(ed->view(), "tempo lock waiting, playing:");
+    check(parsed, "the low ball line's setup parses");
+    ed.reset();
+    proc.setPlayHead(nullptr);
+    proc.releaseResources();
+  }
+  // A host in charge (Follow host on): stopped, then playing.
+  {
+    BounceAudioProcessor proc;
+    FakePlayHead head;
+    head.info.setBpm(120.0);
+    head.info.setPpqPosition(0.0);
+    head.info.setTimeSignature(juce::AudioPlayHead::TimeSignature{4, 4});
+    head.info.setIsPlaying(false);
+    proc.setPlayHead(&head);
+    proc.prepareToPlay(kRate, kBlock);
+    auto ed = open_editor(proc);
+    run(proc, 4);
+    host_stopped = said(ed->view(), "host stopped:");
+    head.info.setIsPlaying(true);
+    for (int i = 0; i < 16; ++i) {
+      run(proc, 1);
+      head.info.setPpqPosition(head.info.getPpqPosition().orFallback(0.0) +
+                               kBlock / kRate * 2.0);
+    }
+    host_playing = said(ed->view(), "host playing:");
+    ed.reset();
+    proc.setPlayHead(nullptr);
+    proc.releaseResources();
+  }
+  check(counters == 0, "no counter in any state (time, hits, balls, tempo, bar)");
+  check(stopped == "drag the line's ends and handles to shape it",
+        "stopped: the hint to drag the line, alone");
+  check(playing.isEmpty(), "playing with nothing to explain: nothing shows");
+  check(waiting_balls.contains("balls from the next Play"),
+        "a ball count set while playing waits for the next Play, and says so");
+  check(lock_waiting.contains("tempo lock waiting"), "Tempo lock waiting says why");
+  check(host_stopped.startsWith("host stopped: start the host to play"),
+        "host stopped says so");
+  check(host_playing.isEmpty(), "host playing with nothing to explain: nothing shows");
+
+  // Where it lies: at every size, clear of the note names; the longest text fits.
+  {
+    BounceAudioProcessor proc;
+    auto ed = open_editor(proc);
+    const auto sb = ed->view().statusBounds();
+    const auto nb = ed->view().noteNamesBand();
+    std::printf("editor_check: status line at (%d, %d) %d x %d px; note names' band at (%d, %d) "
+                "%d x %d px; every reason at once is %d px wide\n",
+                sb.getX(), sb.getY(), sb.getWidth(), sb.getHeight(), nb.getX(), nb.getY(),
+                nb.getWidth(), nb.getHeight(), everything_w);
+    check(everything.contains("host stopped") && everything.contains("tempo lock waiting") &&
+              everything.contains("drag the line"),
+          "the reasons add up: host stopped, Tempo lock waiting and the hint together");
+    check(everything_w > 0 && everything_w <= sb.getWidth(),
+          "every reason at once fits the status line's width");
+  }
+  bool apart = true;
+  for (const double s : {0.75, 1.0, 1.5, 2.0}) {
+    BounceAudioProcessor proc;
+    ViewPrefs v = proc.viewPrefs();
+    v.scale = s;
+    proc.setViewPrefs(v);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    const auto t = view.getTransform();
+    const auto st = view.statusBounds().toFloat().transformedBy(t);
+    const auto names = view.noteNamesBand().toFloat().transformedBy(t);
+    std::printf("editor_check: at %.2fx: status line y %.1f-%.1f px, note names y %.1f-%.1f px\n",
+                s, st.getY(), st.getBottom(), names.getY(), names.getBottom());
+    apart = apart && !st.intersects(names);
+  }
+  check(apart, "the status line never meets the note names (0.75 to 2x)");
+}
+
 } // namespace
 
 int main() {
@@ -892,6 +1054,7 @@ int main() {
   drag_handover();
   paint_caches();
   presets();
+  status_line();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }
