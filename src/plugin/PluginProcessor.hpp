@@ -124,6 +124,12 @@ public:
   // B2.7: the mapping in use now: the setup's, with the Pitch parameters (the zones the
   // editor draws).
   PitchMap pitchMap() const;
+  // B7.3: the Custom scale's notes (bit i: i semitones above the Root; bit 0 always on).
+  // Not a host parameter: saved with the setup and the host's state, read by the audio
+  // thread at each block like the Pitch parameters, so the next hits follow a change.
+  // setCustomMask tells the host the state changed (no parameter moved). Message thread.
+  std::uint16_t customMask() const noexcept { return custom_mask_.load(std::memory_order_relaxed); }
+  void setCustomMask(std::uint16_t mask);
   // B5.7: the editor's paper, orbit trace and size, saved with the setup (setSetup keeps
   // them as they are). Message thread.
   ViewPrefs viewPrefs() const;
@@ -226,6 +232,8 @@ private:
   std::atomic<std::uint64_t> setup_serial_{0};
   std::atomic<std::uint64_t> setup_stages_{0}; // B1.8: setSetup calls (counted for tools)
   std::atomic<bool> block_timing_{false};
+  std::atomic<std::uint16_t> custom_mask_{kAllSemitones}; // B7.3; the audio thread reads it
+  static_assert(std::atomic<std::uint16_t>::is_always_lock_free);
   std::atomic<std::uint64_t> blk_count_{0}, blk_cpu_sum_{0}, blk_cpu_max_{0}, blk_wall_max_{0},
       blk_over_cpu_{0}, blk_over_wall_{0};
   std::atomic<int> blk_samples_{0};

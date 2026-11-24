@@ -206,8 +206,11 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
       look_, ctx_, "Scale", scale, {"Major", "Minor", "Penta", "Dorian", "Chrom", "Custom"},
       part_type::kSmall + 0.5f));
   scale_words_->setTips({"major", "natural minor", "major pentatonic", "dorian", "all twelve",
-                         "the setup's own (all twelve unless the setup says otherwise)"});
-  keys_ = &keep(std::make_unique<KeysDrawing>(look_, ctx_, root, range));
+                         "your own notes: click the keys below to turn them on and off"});
+  // B7.3: the strip turns the Custom notes on and off (the processor keeps them, saved with
+  // the setup; the next hits follow).
+  keys_ = &keep(std::make_unique<KeysDrawing>(
+      look_, ctx_, root, range, [this](std::uint16_t mask) { proc_.setCustomMask(mask); }));
   pitch_captions_[0] = &caption("root");
   root_num_ = &keep(std::make_unique<DragNumber>(look_, ctx_, "Root", root,
                                                  Spec{1.0f, 6.0f, false, {}}));
@@ -322,7 +325,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, balls_num_, time_words_, gravity_num_,
-             fall_words_, tempo_num_, source_words_, scale_words_, root_num_, range_num_,
+             fall_words_, tempo_num_, source_words_, scale_words_, keys_, root_num_, range_num_,
              transpose_num_, length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
              restart_words_}) {

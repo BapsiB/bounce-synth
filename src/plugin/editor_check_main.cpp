@@ -35,6 +35,13 @@
 //      the hint to drag the line; playing: nothing; a ball count waiting for the next Play;
 //      Tempo lock waiting; host stopped; host playing: nothing); at 0.75, 1, 1.5 and 2× it
 //      lies clear of the note names' band, and its longest text fits its width.
+//  10. B7.3: Custom notes on the keyboard strip, through the real processor and editor: the
+//      strip takes the focus (right after Scale on the Tab path) only with Custom chosen; a
+//      click on a key turns its note off and on in the processor, a drag still moves the Root,
+//      the Root's key stays on; Right then Space turns the next note off; the notes go into the
+//      host's state and come back from it (and into an editor that is open); a mask played
+//      twice through processBlock gives the same MIDI, every note-on in the mask, and a change
+//      while playing is heard from the next hits.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -1042,6 +1049,173 @@ void status_line() {
   check(apart, "the status line never meets the note names (0.75 to 2x)");
 }
 
+// B7.3: the Custom notes, by mouse and keyboard, saved and played.
+void custom_notes() {
+  std::printf("-- custom notes (B7.3)\n");
+  using bounce::plugin::KeysDrawing;
+  using bounce::plugin::kAllSemitones;
+  namespace pid = bounce::plugin::param_id;
+  BounceAudioProcessor proc;
+  proc.setBallCount(24);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto* keys = find_titled<KeysDrawing>(view, "Pitch: the played range on a keyboard");
+  const bool off_before = keys != nullptr && !keys->getWantsKeyboardFocus();
+  set_value(proc, pid::kScale, 5.0f); // Custom
+  view.refreshParts();
+  keys = find_titled<KeysDrawing>(view, "Custom notes");
+  if (keys == nullptr) {
+    check(false, "the strip is titled Custom notes with Custom chosen");
+    return;
+  }
+  auto traverser = view.createKeyboardFocusTraverser();
+  const auto path = traverser->getAllComponents(&view);
+  const auto at = std::find(path.begin(), path.end(), keys);
+  const bool after_scale = at != path.begin() && at != path.end() && (*(at - 1))->getTitle() == "Scale";
+  std::printf("editor_check: strip takes the focus: major %s, custom %s; on the Tab path after "
+              "Scale: %s\n",
+              off_before ? "no" : "yes", keys->getWantsKeyboardFocus() ? "yes" : "no",
+              after_scale ? "yes" : "no");
+  check(off_before && keys->getWantsKeyboardFocus() && after_scale,
+        "the strip is on the Tab path (after Scale) only with Custom chosen");
+
+  // Mouse: a click on a key of the Root's octave (C#3 over the C3 Root) turns it off, again on.
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  auto event = [&](juce::Point<float> p, juce::Point<float> down) {
+    return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, keys, keys,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  };
+  auto click = [&](int note) {
+    const auto c = keys->keyBounds(note).getCentre();
+    keys->mouseDown(event(c, c));
+    keys->mouseUp(event(c, c));
+    view.refreshParts();
+  };
+  const int root_note = keys->noteOfSemitone(0);
+  const std::uint16_t m0 = proc.customMask();
+  click(keys->noteOfSemitone(1));
+  const std::uint16_t m1 = proc.customMask();
+  click(keys->noteOfSemitone(1) + 24); // two octaves up: the same note
+  const std::uint16_t m2 = proc.customMask();
+  click(root_note);
+  const std::uint16_t m3 = proc.customMask();
+  std::printf("editor_check: mask %03x -> click C#3 %03x -> click C#5 %03x -> click the Root %03x\n",
+              m0, m1, m2, m3);
+  check(m0 == kAllSemitones && m1 == (kAllSemitones & ~2u) && m2 == kAllSemitones && m3 == m2,
+        "a click turns a note off and on in every octave; the Root stays on");
+  // A drag from a key moves the Root instead.
+  const float r0 = value_of(proc, pid::kRoot);
+  {
+    const auto c = keys->keyBounds(root_note).getCentre();
+    const auto to = keys->keyBounds(root_note + 2).getCentre().withY(c.y);
+    keys->mouseDown(event(c, c));
+    keys->mouseDrag(event(to, c));
+    keys->mouseUp(event(to, c));
+    view.refreshParts();
+  }
+  const float r1 = value_of(proc, pid::kRoot);
+  std::printf("editor_check: drag along the keys: Root %.0f -> %.0f, mask %03x\n", r0, r1,
+              proc.customMask());
+  check(r1 == r0 + 2.0f && proc.customMask() == kAllSemitones, "a drag moves the Root, no note changes");
+  set_value(proc, pid::kRoot, r0);
+  view.refreshParts();
+
+  // Keyboard: Right moves to the next note, Space turns it off; Left, Return back on.
+  keys->grabKeyboardFocus();
+  const int c0 = keys->cursor();
+  keys->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  keys->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  keys->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+  view.refreshParts();
+  const std::uint16_t k1 = proc.customMask();
+  keys->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  view.refreshParts();
+  const std::uint16_t k2 = proc.customMask();
+  keys->keyPressed(juce::KeyPress(juce::KeyPress::homeKey));
+  keys->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)); // the Root: stays on
+  view.refreshParts();
+  const std::uint16_t k3 = proc.customMask();
+  std::printf("editor_check: keys: cursor %d, right right space -> %03x, return -> %03x, home "
+              "space -> %03x\n", c0, k1, k2, k3);
+  check(c0 == 0 && k1 == (kAllSemitones & ~4u) && k2 == kAllSemitones && k3 == kAllSemitones,
+        "the arrows move along the notes, Space and Return turn one on and off");
+
+  // A pentatonic of the user's own: 0 3 5 7 10 (minor pentatonic), by clicks.
+  for (const int st : {1, 2, 4, 6, 8, 9, 11}) {
+    click(keys->noteOfSemitone(st));
+  }
+  const std::uint16_t mine = proc.customMask();
+  constexpr std::uint16_t kMinorPenta = (1u << 0) | (1u << 3) | (1u << 5) | (1u << 7) | (1u << 10);
+  std::printf("editor_check: seven clicks leave %03x (minor pentatonic %03x)\n", mine, kMinorPenta);
+  check(mine == kMinorPenta, "the clicks leave the notes chosen");
+
+  // The host's state keeps them; a restore brings them back, also into the open editor.
+  const auto blob = saved(proc);
+  const juce::String json = juce::String::fromUTF8(static_cast<const char*>(blob.getData()),
+                                                   static_cast<int>(blob.getSize()));
+  const bool in_json = json.contains("\"custom\": [0, 3, 5, 7, 10]");
+  BounceAudioProcessor other;
+  other.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+  proc.setCustomMask(kAllSemitones);
+  view.refreshParts();
+  proc.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+  run_messages(100);
+  view.refreshParts();
+  std::printf("editor_check: state: \"custom\": [0, 3, 5, 7, 10] in the JSON %s; restored into a "
+              "new processor %03x, into this one %03x, its open editor shows %03x\n",
+              in_json ? "yes" : "no", other.customMask(), proc.customMask(),
+              ed->view().pitchShown().custom_mask);
+  check(in_json && other.customMask() == kMinorPenta && proc.customMask() == kMinorPenta &&
+            ed->view().pitchShown().custom_mask == kMinorPenta,
+        "the Custom notes go into the host's state and come back from it");
+
+  // Played twice: the same MIDI, every note in the mask.
+  const auto a = play_hash(other, 10.0);
+  const auto b = play_hash(other, 10.0);
+  std::printf("editor_check: 10 s, 24 balls, Custom 0 3 5 7 10: %ld note-ons, hash %016llx / "
+              "%016llx\n", a.note_on, static_cast<unsigned long long>(a.hash),
+              static_cast<unsigned long long>(b.hash));
+  check(a.note_on > 0 && a.note_on == b.note_on && a.hash == b.hash,
+        "replayed twice, the same MIDI");
+  {
+    constexpr double kSr = 48000.0;
+    constexpr int kBlock = 256;
+    juce::AudioBuffer<float> buffer(0, kBlock);
+    juce::MidiBuffer midi;
+    midi.ensureSize(2048);
+    other.prepareToPlay(kSr, kBlock);
+    other.resetPlay();
+    other.play();
+    const int root = other.pitchMap().root;
+    int before_ok = 0, before = 0, after_ok = 0, after = 0;
+    const int blocks = static_cast<int>(6.0 * kSr / kBlock);
+    for (int k = 0; k < blocks; ++k) {
+      const bool late = k >= blocks / 2;
+      if (k == blocks / 2) {
+        other.setCustomMask((1u << 0) | (1u << 7)); // while playing: root and fifth only
+      }
+      other.processBlock(buffer, midi);
+      for (const auto meta : midi) {
+        const auto* d = meta.data;
+        if ((d[0] & 0xF0) != 0x90 || d[2] == 0) {
+          continue;
+        }
+        const int st = ((d[1] - root) % 12 + 12) % 12;
+        const std::uint16_t m = late ? static_cast<std::uint16_t>((1u << 0) | (1u << 7)) : kMinorPenta;
+        (late ? after : before) += 1;
+        (late ? after_ok : before_ok) += ((m >> st) & 1u) != 0 ? 1 : 0;
+      }
+    }
+    other.resetPlay();
+    std::printf("editor_check: 6 s playing, mask changed at 3 s: before %d/%d note-ons in "
+                "0 3 5 7 10, after %d/%d in 0 7\n", before_ok, before, after_ok, after);
+    check(before > 0 && after > 0 && before_ok == before && after_ok == after,
+          "every note-on is in the mask; a change while playing is heard from the next hits");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -1055,6 +1229,7 @@ int main() {
   paint_caches();
   presets();
   status_line();
+  custom_notes();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

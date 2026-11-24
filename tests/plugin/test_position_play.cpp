@@ -16,6 +16,7 @@ using bounce::plugin::MidiEmit;
 using bounce::plugin::MidiEmitBuffer;
 using bounce::plugin::MidiEmitKind;
 using bounce::plugin::PitchSource;
+using bounce::plugin::ScaleKind;
 using bounce::plugin::RtEngine;
 using bounce::plugin::test::same_bits;
 
@@ -337,4 +338,53 @@ TEST_CASE("B2.7 Pitch parameters change the notes from the next hit, while runni
       CHECK(e.pitch == 60 + e.ball_id % 24);
     }
   }
+}
+
+TEST_CASE("B7.3 Custom notes change from the next hit while running, replayed the same") {
+  LiveSetup s = flat_line();
+  s.balls.clear();
+  for (int i = 0; i < 6; ++i) {
+    bounce::plugin::LiveBallSpec b{};
+    b.ball_id = i;
+    b.init.x0 = -5.0 + 2.0 * i;
+    b.init.y0 = 2.0 + 0.4 * i;
+    b.init.g = s.gravity;
+    s.balls.push_back(b);
+  }
+  s.line_count = 6;
+  s.pitch.scale = ScaleKind::Custom;
+  s.pitch.custom_mask = bounce::plugin::kAllSemitones; // all twelve
+  const auto expected_before = play(s, 3.0, 64, 48000.0);
+
+  PitchParamsSource src;
+  src.v.has_pitch = true;
+  src.v.pitch = bounce::plugin::pitch_params_of(s.pitch);
+  auto fifths = src.v.pitch;
+  fifths.custom_mask = 0b0000'1000'0001; // the Root and its fifth (0, 7), as a click leaves it
+  const double sw = 1.5;
+  const auto a = play_bound(s, src, fifths, sw, 3.0, 64);
+  const auto b = play_bound(s, src, fifths, sw, 3.0, 64);
+  CHECK(same_emits(a, b)); // the same edit replays bit for bit
+  CHECK(offs_match_ons(a));
+
+  bounce::plugin::PitchMap after = s.pitch;
+  after.custom_mask = fifths.custom_mask;
+  REQUIRE(a.size() == expected_before.size());
+  int ons_after = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    CHECK(a[i].ball_id == expected_before[i].ball_id);
+    CHECK(same_bits(a[i].t, expected_before[i].t)); // the balls do not move differently
+    if (a[i].kind == MidiEmitKind::NoteOn) {
+      if (a[i].t >= sw) {
+        ++ons_after;
+        const int st = ((a[i].pitch - s.pitch.root) % 12 + 12) % 12;
+        CHECK((st == 0 || st == 7));
+      } else {
+        CHECK(a[i].pitch == expected_before[i].pitch);
+      }
+    }
+  }
+  CHECK(ons_after > 0);
+  MESSAGE("6 balls, 3 s, Custom all twelve -> {0, 7} at 1.5 s: " << ons_after
+                                                                  << " note-ons after, each a root or fifth");
 }

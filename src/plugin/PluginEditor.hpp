@@ -87,6 +87,8 @@ public:
   // B5.9 (tools): the parts' timer step, run at once (the parameters read again, every part
   // refreshed), and what the parts are showing.
   void refreshParts() { timerCallback(); }
+  // B7.3 (tools): the mapping the paper's zones and note names are drawn with.
+  const PitchMap& pitchShown() const { return edit_setup_.pitch; }
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }

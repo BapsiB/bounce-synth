@@ -334,15 +334,57 @@ TEST_CASE("B2.7 the Pitch parameters over a setup's mapping") {
   m.scale = ScaleKind::Custom;
   m.custom_mask = 0b0000'1001'0001; // 0 4 7
   m.field_half_width = 4.5;
-  const PitchParams p{PitchSource::Position, 60, ScaleKind::Minor, 3, -5};
+  const PitchParams p{PitchSource::Position, 60, ScaleKind::Minor, 3, -5, 0b0000'1001'0001};
   const PitchMap r = with_pitch_params(m, p);
   CHECK(pitch_params_of(r) == p);
-  CHECK(r.custom_mask == m.custom_mask);   // kept from the setup
+  CHECK(r.custom_mask == m.custom_mask);   // B7.3: carried by the live values too
   CHECK(r.field_half_width == 4.5);        // kept from the setup
+  // B7.3: a mask without the Root's bit comes back with it.
+  const PitchMap t = with_pitch_params(m, {PitchSource::Position, 60, ScaleKind::Custom, 1, 0, 0});
+  CHECK(t.custom_mask == 1u);
   // Out-of-range values come back sanitized, as the setup reader does.
   const PitchMap s = with_pitch_params(m, {PitchSource::Classic, 300, ScaleKind::Major, 9, 99});
   CHECK(s.root == 127);
   CHECK(s.range_octaves == 4);
   CHECK(s.transpose == 24);
   CHECK(s.source == PitchSource::Classic);
+}
+
+TEST_CASE("B7.3 Custom notes: a key's semitone and turning it on and off") {
+  using bounce::plugin::custom_semitone_of_note;
+  using bounce::plugin::kAllSemitones;
+  using bounce::plugin::toggle_custom_semitone;
+  PitchMap m{};
+  m.scale = ScaleKind::Custom;
+  m.root = 48; // C3
+  // Every octave of a key gives the same semitone above the Root.
+  for (int note = 0; note < 128; ++note) {
+    CHECK(custom_semitone_of_note(m, note) == note % 12);
+  }
+  m.transpose = -5; // the Root sounds at G2: G anywhere is 0, A is 2
+  CHECK(custom_semitone_of_note(m, 43) == 0);
+  CHECK(custom_semitone_of_note(m, 67) == 0);
+  CHECK(custom_semitone_of_note(m, 45) == 2);
+  CHECK(custom_semitone_of_note(m, 42) == 11);
+  // On and off; the Root stays on, so at least one note is always in the scale.
+  std::uint16_t mask = kAllSemitones;
+  mask = toggle_custom_semitone(mask, 1);
+  CHECK(mask == (kAllSemitones & ~(1u << 1)));
+  mask = toggle_custom_semitone(mask, 1);
+  CHECK(mask == kAllSemitones);
+  CHECK(toggle_custom_semitone(mask, 0) == mask);
+  CHECK(toggle_custom_semitone(mask, 12) == mask);
+  CHECK(toggle_custom_semitone(mask, -3) == mask);
+  for (int s = 1; s < 12; ++s) {
+    mask = toggle_custom_semitone(mask, s);
+  }
+  CHECK(mask == 1u); // every note off but the Root
+  m.custom_mask = mask;
+  m.transpose = 0;
+  CHECK(zone_count(m) == m.range_octaves * 1 + 1); // one zone an octave, plus the top Root
+  for (int z = 0; z < zone_count(m); ++z) {
+    CHECK(bounce::plugin::zone_pitch(m, z) == 48 + 12 * z);
+  }
+  // Toggling a sanitized mask keeps the high bits clear.
+  CHECK((toggle_custom_semitone(0xF000u, 5) & 0xF000u) == 0u);
 }

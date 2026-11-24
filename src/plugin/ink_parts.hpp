@@ -412,16 +412,30 @@ private:
 // Pitch: a keyboard strip of five octaves. The bracket over it is the played range: drag
 // along the keys to move the Root, drag its ring to set the octaves. Dots mark the notes the
 // zones play; each hit lights its key.
-class KeysDrawing : public InkPart {
+// B7.3: with the Custom scale (and Position), a click on a key turns its note on or off in
+// every octave (the Root stays on); a drag still moves the Root. The notes of the Root's own
+// octave that are off show a ring. The strip then takes the keyboard's focus: Left and Right
+// move along the 12 notes of that octave, Space or Return turns the one shown on or off.
+class KeysDrawing : public InkPart, public juce::SettableTooltipClient {
 public:
   KeysDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& root,
-              ParamLink& range);
+              ParamLink& range, std::function<void(std::uint16_t)> set_custom);
   void refresh() override;
   void paintStill(juce::Graphics&) override;
   void paintMoving(juce::Graphics&) override;
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
+  bool keyPressed(const juce::KeyPress&) override;
+  void focusGained(FocusChangeType) override { repaint(); }
+  void focusLost(FocusChangeType) override { repaint(); }
+  // B7.3: whether a click turns notes on and off (Custom scale, Position source).
+  bool customEditable() const;
+  // B7.3 (tools): the keyboard's place among the 12 notes (semitones above the Root), and
+  // the key a semitone of the Root's octave is drawn as.
+  int cursor() const noexcept { return cursor_; }
+  juce::Rectangle<float> keyBounds(int note) const;
+  int noteOfSemitone(int s) const;
 
 private:
   struct Geometry {
@@ -437,10 +451,19 @@ private:
   static bool isBlack(int note);
   void dragTo(juce::Point<float> p);
 
+  void toggleSemitone(int s);
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+
   ParamLink& root_;
   ParamLink& range_;
-  enum class Grab { None, Root, Range } grab_ = Grab::None;
+  std::function<void(std::uint16_t)> set_custom_;
+  // B7.3: Pending — pressed on a key in Custom; a click toggles it, a drag becomes Root.
+  enum class Grab { None, Root, Range, Pending } grab_ = Grab::None;
   Geometry grab_geo_{};
+  juce::Point<float> press_{};
+  int press_note_ = -1;
+  int cursor_ = 0; // B7.3: semitones above the Root, 0 … 11
+  std::uint16_t mask_ = kAllSemitones; // B7.3: the custom mask, ahead of the context's
   juce::String key_;
   bool lit_ = false;
 };

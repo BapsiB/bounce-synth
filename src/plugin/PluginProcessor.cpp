@@ -163,6 +163,7 @@ PitchParams BounceAudioProcessor::pitchFromParams() const noexcept {
   pp.scale = static_cast<ScaleKind>(std::clamp(scale_param_->getIndex(), 0, kScaleKindCount - 1));
   pp.range_octaves = range_param_->get();
   pp.transpose = transpose_param_->get();
+  pp.custom_mask = custom_mask_.load(std::memory_order_relaxed); // B7.3
   return pp;
 }
 
@@ -173,6 +174,20 @@ void BounceAudioProcessor::pushPitchToParams(const PitchMap& pitch) {
   setParam(*scale_param_, static_cast<float>(static_cast<int>(m.scale)));
   setParam(*range_param_, static_cast<float>(m.range_octaves));
   setParam(*transpose_param_, static_cast<float>(m.transpose));
+  custom_mask_.store(m.custom_mask, std::memory_order_relaxed); // B7.3
+}
+
+void BounceAudioProcessor::setCustomMask(std::uint16_t mask) {
+  mask = static_cast<std::uint16_t>((mask & kAllSemitones) | 1u); // the Root always on
+  if (custom_mask_.exchange(mask, std::memory_order_relaxed) == mask) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(setup_mutex_);
+    setup_.pitch.custom_mask = mask;
+  }
+  // No parameter moved: tell the host its saved state is out of date.
+  updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 }
 
 PitchMap BounceAudioProcessor::pitchMap() const {
@@ -314,6 +329,7 @@ BounceAudioProcessor::BounceAudioProcessor()
 
   setup_ = make_default_live_setup(); // gravity 11, one ball: the parameters' defaults
   normalise(setup_);
+  custom_mask_.store(sanitized(setup_.pitch).custom_mask); // B7.3
   syncSetupFromParamsLocked();
   rt_ = std::make_unique<RtEngine>(setup_);
   rt_->bind_params(param_source_.get());

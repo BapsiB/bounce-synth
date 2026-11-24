@@ -145,19 +145,22 @@ inline PitchMap sanitized(PitchMap m) {
 }
 
 // B2.7: the part of the mapping the host parameters hold (Pitch source, Root, Scale, Range,
-// Transpose). The custom scale's mask and the field's half-width stay in the setup only.
+// Transpose). B7.3: and the custom scale's mask, which is no host parameter (the processor
+// keeps it in an atomic, saved with the setup) but changes live the same way, from the next
+// hit. The field's half-width stays in the setup only.
 struct PitchParams {
   PitchSource source = PitchSource::Position;
   int root = kDefaultPitchRoot;
   ScaleKind scale = ScaleKind::Major;
   int range_octaves = 2;
   int transpose = 0;
+  std::uint16_t custom_mask = kAllSemitones; // B7.3
 
   bool operator==(const PitchParams&) const = default;
 };
 
 inline PitchParams pitch_params_of(const PitchMap& m) {
-  return {m.source, m.root, m.scale, m.range_octaves, m.transpose};
+  return {m.source, m.root, m.scale, m.range_octaves, m.transpose, m.custom_mask};
 }
 
 // `m` with the parameters' fields, sanitized. No allocation (the audio thread calls it).
@@ -167,7 +170,25 @@ inline PitchMap with_pitch_params(PitchMap m, const PitchParams& p) {
   m.scale = p.scale;
   m.range_octaves = p.range_octaves;
   m.transpose = p.transpose;
+  m.custom_mask = p.custom_mask;
   return sanitized(m);
+}
+
+// B7.3: the custom scale's semitone (0 … 11 above the Root, as the mask counts) that a key
+// plays in, whatever its octave: the note's distance from Root + Transpose, modulo 12.
+inline int custom_semitone_of_note(const PitchMap& m, int note) {
+  const int base = std::clamp(m.root, 0, 127) + std::clamp(m.transpose, kMinTranspose, kMaxTranspose);
+  return (((note - base) % 12) + 12) % 12;
+}
+
+// B7.3: the mask with semitone `s` turned on or off. The Root (s = 0) always stays on, so at
+// least one note is always in the scale; an `s` outside 0 … 11 changes nothing.
+inline std::uint16_t toggle_custom_semitone(std::uint16_t mask, int s) {
+  mask = static_cast<std::uint16_t>((mask & kAllSemitones) | 1u);
+  if (s <= 0 || s > 11) {
+    return mask;
+  }
+  return static_cast<std::uint16_t>(mask ^ (1u << s));
 }
 
 // N: the number of zones from the centre to the edge.
