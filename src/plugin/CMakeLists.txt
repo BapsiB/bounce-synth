@@ -157,6 +157,7 @@ add_library(bounce-plugin-ink STATIC
   ink_glow.cpp
   ink_scene.cpp
   ink_trace.cpp
+  note_guide.cpp
 )
 target_include_directories(bounce-plugin-ink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(bounce-plugin-ink PUBLIC bounce-core)
@@ -215,6 +216,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_trace.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_glow.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_presets.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_note_guide.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

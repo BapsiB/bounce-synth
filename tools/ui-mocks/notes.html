@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bounce — where each note is (B7.2 mocks)</title>
+<link rel="stylesheet" href="mocks.css">
+<style>
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: baseline; padding: 6px 24px 4px; max-width: 1260px; }
+  .bar label { color: var(--faint); font-size: 13px; }
+  .bar select, .bar input { font: 13px var(--sans); color: var(--ink); background: #fff; border: 1px solid var(--rule); padding: 3px 4px; }
+  .bar input[type=number] { width: 52px; }
+  .bar input[type=checkbox] { vertical-align: -2px; }
+  .wrap { position: relative; margin: 34px 0 6px; }
+  .label { position: absolute; left: 0; top: -22px; font: 600 11px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  .paperbox { width: 1196px; height: 370px; background: #fff; position: relative; box-shadow: 0 1px 0 #d8dbd8, 0 8px 30px rgba(24, 33, 27, 0.08); }
+  .paperbox canvas { position: absolute; left: 0; top: 0; }
+  .cap { max-width: 1196px; color: var(--faint); font-size: 13px; margin: 8px 0 0; }
+  .cap b { color: var(--ink); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="page-head">
+  <h1>Bounce — where each note is</h1>
+  <p>Three looks for B7.2, on the real paper (1196 × 370 px, 1×; the same world as the plugin). The sand here is a sketch. Hover the foot of the paper to light a note; "hits" lights random notes as balls would.</p>
+</div>
+<div class="bar" id="bar">
+  <label>Line <select id="shape"></select></label>
+  <label>Source <select id="source"><option>Position</option><option>Classic</option></select></label>
+  <label>Scale <select id="scale"></select></label>
+  <label>Range <select id="range"><option>1</option><option>2</option><option>3</option><option>4</option></select> oct</label>
+  <label>Root <input id="root" type="number" min="0" max="127"></label>
+  <label>Transpose <input id="transpose" type="number" min="-24" max="24"></label>
+  <label><input id="hits" type="checkbox"> hits</label>
+</div>
+<div class="stage" id="stage"></div>
+<div class="notes">
+  <h2>What each look does</h2>
+  <ul>
+    <li><b>A — keys under their zones.</b> The foot of the paper becomes a keyboard bent to the zones: each zone is one key, as wide as the stretch of |x| that plays it, sharp notes filled. It is mirrored, so the Root sits in the middle and both halves climb outward. A faint line rises from every key's edge to the line. The note names sit inside the keys: every Root, and the other notes where they fit.</li>
+    <li><b>B — a piano, and threads.</b> A real piano keyboard (every semitone, black keys short) runs from the middle outward on both sides, at a steady key width. Only the keys that play have a dot. From each of them two threads rise and fan out to the edges of the zone that plays it, so the threads cross the gap between the even keyboard and the zones.</li>
+    <li><b>C — guides only.</b> No keyboard: dotted guides rise from the foot to the line at each zone's edge, darker at each octave of the Root. The note names stay along the bottom as they are now.</li>
+    <li><b>Classic</b> (the note follows the ball, not the place): A and C show nothing. B keeps its piano faint, with the 24 notes the balls play (C4 to B5) marked and no threads.</li>
+    <li><b>Where the line dips into the foot</b> (try Tide or Weather): the keys stay under the line's ink.</li>
+  </ul>
+</div>
+<script>
+'use strict';
+const INK = '#18211b', ACC = '#4c6b3c';
+const PW = 1196, PH = 370, Y0 = -0.8, Y1 = 8.0, K = PH / (Y1 - Y0), CX = PW / 2;
+const X = (x) => CX + x * K, Y = (y) => PH - (y - Y0) * K;
+
+const SCALES = { major: 0b101010110101, minor: 0b010110101101, pentatonic: 0b001010010101, dorian: 0b011010101101, chromatic: 0xfff, custom: 0 };
+const SHAPES = {
+  'Default': { pts: [[[-6, 6], [-3, 0.5], [0, 0.5]], [[0, 0.5], [3, 0.5], [6, 6]]], pitch: { root: 48, scale: 'major', range: 2, transpose: 0, W: 6 } },
+  'Rain (bowl)': { pts: [[[-6, 9], [-3, 0.5], [0, 0.5]], [[0, 0.5], [3, 0.5], [6, 9]]], pitch: { root: 60, scale: 'pentatonic', range: 3, transpose: 0, W: 6 } },
+  'Weather (W)': { pts: [[[-6, 9.5], [-3.4, -0.6], [0, 2.4]], [[0, 2.4], [3.4, -0.6], [6, 9.5]]], pitch: { root: 45, scale: 'pentatonic', range: 3, transpose: 0, W: 6 } },
+  'Tide (deep)': { pts: [[[-6, 9.5], [-2.5, -3], [0, 0.3]], [[0, 0.3], [2.5, -3], [6, 9.5]]], pitch: { root: 33, scale: 'minor', range: 1, transpose: 0, W: 6 } },
+  'Glass (V)': { pts: [[[-6, 9.5], [-1.2, -2.5], [0, 0.4]], [[0, 0.4], [1.2, -2.5], [6, 9.5]]], pitch: { root: 60, scale: 'custom', custom: 0b000110001101, range: 4, transpose: 12, W: 6 } },
+  'Mirrored run (box)': { pts: [[[-5.6, 9.5], [-5.6, 5], [-5.6, 0.5]], [[-5.6, 0.5], [0, 0.5], [5.6, 0.5]], [[5.6, 0.5], [5.6, 5], [5.6, 9.5]]], pitch: { root: 48, scale: 'major', range: 1, transpose: 0, W: 5.6 } },
+};
+const S = { shape: 'Default', source: 'Position', scale: 'major', custom: 0xfff, range: 2, root: 48, transpose: 0, W: 6, hits: false };
+
+// ---- the pitch rule (pitch_map.hpp)
+const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = (m) => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+function mask() { return ((S.scale === 'custom' ? S.custom : SCALES[S.scale]) & 0xfff) | 1; }
+function perOct(mk) { let k = 0; for (let b = 0; b < 12; b++) k += (mk >> b) & 1; return k; }
+function zoneCount() { return S.range * perOct(mask()) + 1; }
+function degSemis(mk, d) { const k = perOct(mk), o = Math.floor(d / k); let st = d % k; for (let b = 0; b < 12; b++) if ((mk >> b) & 1) { if (st === 0) return 12 * o + b; st--; } return 12 * o; }
+function fold(n) { while (n > 127) n -= 12; while (n < 0) n += 12; return n; }
+function zonePitch(z) { return fold(S.root + S.transpose + degSemis(mask(), z)); }
+const lb = (z) => (z * S.W) / zoneCount();
+function zoneOfX(x) { const n = zoneCount(), q = (Math.abs(x) * n) / S.W; return q >= n ? n - 1 : Math.floor(q); }
+function zoneSpan(z) { const n = zoneCount(); const lo = lb(z); return [lo, z + 1 < n ? lb(z + 1) : lo + S.W / n]; }
+
+// ---- the line
+function segs() { return SHAPES[S.shape].pts; }
+function qpt(c, t) { const u = 1 - t; return [u * u * c[0][0] + 2 * u * t * c[1][0] + t * t * c[2][0], u * u * c[0][1] + 2 * u * t * c[1][1] + t * t * c[2][1]]; }
+let POLY = [];
+function buildPoly() { POLY = []; for (const c of segs()) for (let i = 0; i <= 300; i++) POLY.push(qpt(c, i / 300)); }
+// The lowest place the line crosses x (where a guide rising from the foot first meets it); null if none.
+function lineYAt(x) {
+  let best = null;
+  for (let i = 1; i < POLY.length; i++) {
+    const [ax, ay] = POLY[i - 1], [bx, by] = POLY[i];
+    if ((ax - x) * (bx - x) > 0 || ax === bx && ax !== x) continue;
+    const t = ax === bx ? 0 : (x - ax) / (bx - ax), y = ay + t * (by - ay);
+    if (best === null || y < best) best = y;
+  }
+  return best;
+}
+
+// ---- the paper (shared)
+let seed = 1;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function paperBase(g) {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, PW, PH);
+  g.strokeStyle = INK; g.globalAlpha = 0.12; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(CX + 0.5, 6); g.lineTo(CX + 0.5, PH - 22); g.stroke();
+  g.strokeStyle = ACC; g.globalAlpha = 0.6; g.setLineDash([4, 3]); g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(X(-5), Y(7)); g.lineTo(X(5), Y(7)); g.stroke(); g.setLineDash([]);
+}
+function paperLine(g) {
+  seed = 7; g.fillStyle = INK;
+  for (let i = 1; i < POLY.length; i++) {
+    const [ax, ay] = POLY[i - 1], [bx, by] = POLY[i];
+    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L; // outward (below) normal
+    const n = Math.round(L * K * 2.2);
+    for (let j = 0; j < n; j++) {
+      const t = rnd(), far = rnd() < 0.08, d = -Math.log(1 - rnd() * 0.999) * (far ? 15 : 4.2);
+      g.globalAlpha = far ? 0.3 : 0.18 + 0.6 * Math.exp(-d / 9);
+      g.fillRect(X(ax + t * dx) + nx * d, Y(ay + t * dy) - ny * d, 0.95, 0.95);
+    }
+  }
+  g.globalAlpha = 1; g.lineWidth = 2.1; g.strokeStyle = INK; g.lineJoin = 'round';
+  g.beginPath(); POLY.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+}
+function strokeLine(g, a, b) { // the line from |x| = a to b, both sides
+  for (const s of [-1, 1]) {
+    g.beginPath(); let on = false;
+    for (const [x, y] of POLY) { const ax = s * x; if (ax >= a && ax <= b) { on ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); on = true; } else on = false; }
+    g.stroke();
+  }
+}
+function guide(g, x, yFoot, alpha, dotted) { // from the foot up to the line at world x
+  const ly = lineYAt(x); if (ly === null) return;
+  const top = Y(ly) + 2; if (top >= yFoot) return;
+  g.globalAlpha = alpha;
+  if (dotted) { for (let y = yFoot; y > top; y -= 3) g.fillRect(X(x) - 0.5, y, 1, 1); }
+  else { g.beginPath(); g.moveTo(Math.round(X(x)) + 0.5, yFoot); g.lineTo(Math.round(X(x)) + 0.5, top); g.stroke(); }
+}
+function textFits(g, s, w) { return g.measureText(s).width + 3 <= w; }
+
+// ---- A: keys under their zones
+const A = {
+  title: 'A — keys under their zones',
+  cap: '<b>One key per zone</b>, as wide as the place that plays it; mirrored about the centre; sharp notes filled; names inside the keys. Faint lines from every key edge up to the line, darker at each octave.',
+  band: 18,
+  zoneAtPx(px, py) { if (S.source !== 'Position' || py < PH - this.band) return -1; const x = (px - CX) / K; return Math.abs(x) <= zoneSpan(zoneCount() - 1)[1] ? zoneOfX(x) : -1; },
+  draw(g, lit) {
+    if (S.source !== 'Position') return;
+    const n = zoneCount(), top = PH - this.band, k = perOct(mask());
+    g.font = '10px "Helvetica Neue", Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.strokeStyle = INK; g.fillStyle = INK; g.lineWidth = 1;
+    for (let z = 1; z < n; z++) for (const s of [-1, 1]) guide(g, s * lb(z), top, (z % k === 0 ? 0.26 : 0.12) + 0.5 * (lit.get(z) || 0) + 0.5 * (lit.get(z - 1) || 0) * 0, false);
+    for (let z = 0; z < n; z++) {
+      const [lo, hi] = zoneSpan(z), m = zonePitch(z), l = lit.get(z) || 0, root = z % k === 0;
+      for (const [a, b] of z === 0 ? [[-hi, hi]] : [[lo, hi], [-hi, -lo]]) {
+        const x0 = X(a), x1 = X(b), w = x1 - x0;
+        if (l) for (const e of [a, b]) if (e !== 0) guide(g, e, top, 0.55 * l, false);
+        g.globalAlpha = 1;
+        if (isBlack(m)) { g.globalAlpha = 0.55 + 0.4 * l; g.fillRect(x0, top, w, this.band); }
+        else if (l) { g.globalAlpha = 0.5 * l; g.fillRect(x0, top, w, this.band); }
+        g.globalAlpha = 0.35; g.strokeRect(Math.round(x0) + 0.5, top + 0.5, Math.max(1, Math.round(w) - 1), this.band - 1);
+        const name = noteName(m);
+        if (root || textFits(g, name, w)) {
+          g.globalAlpha = root ? 0.9 : 0.5; g.fillStyle = isBlack(m) || l > 0.5 ? '#fff' : INK;
+          if (!isBlack(m) && !(l > 0.5) && root && !textFits(g, name, w)) { g.fillStyle = '#fff'; g.globalAlpha = 0.9; g.fillRect((x0 + x1) / 2 - g.measureText(name).width / 2 - 2, top + 3, g.measureText(name).width + 4, this.band - 6); g.fillStyle = INK; }
+          g.fillText(name, (x0 + x1) / 2, top + this.band / 2 + 0.5); g.fillStyle = INK;
+        }
+      }
+    }
+    g.globalAlpha = 1;
+  },
+};
+
+// ---- B: a piano, and threads
+const B = {
+  title: 'B — a piano, and threads',
+  cap: '<b>A real keyboard</b> from the centre outward on both sides (every semitone, even key widths); a dot on each key that plays; from each, two threads fan up to the edges of the place on the line that plays it.',
+  band: 22,
+  layout() {
+    const classic = S.source !== 'Position';
+    const base = classic ? 60 : zonePitch(0), topNote = classic ? 83 : zonePitch(zoneCount() - 1);
+    // white-key index of each note, from base
+    const pos = new Map(); let wi = 0;
+    for (let m = base; m <= topNote; m++) {
+      if (!isBlack(m)) { pos.set(m, wi); wi++; } else pos.set(m, wi - 1 + 0.69);
+    }
+    const whites = wi, half = isBlack(base) ? 0.31 : 0.5; // the base key straddles the centre
+    const ww = Math.min(26, (PW / 2 - 12) / Math.max(1, whites - half));
+    const centre = (pos.get(base) + (isBlack(base) ? 0.31 : 0.5)) * ww; // the base key's middle
+    const key = (m, s) => { // [x0, x1, black] on side s (+1 right, −1 left)
+      const black = isBlack(m), w = black ? ww * 0.62 : ww;
+      const a = pos.get(m) * ww - centre, b = a + w;
+      return s > 0 ? [CX + a, CX + b, black] : [CX - b, CX - a, black];
+    };
+    return { base, topNote, ww, key, classic };
+  },
+  zoneAtPx(px, py) {
+    if (S.source !== 'Position' || py < PH - this.band) return -1;
+    const L = this.layout(), s = px >= CX ? 1 : -1, n = zoneCount();
+    let hit = -1;
+    for (let z = 0; z < n; z++) { const [a, b, bl] = L.key(zonePitch(z), s); if (px >= a && px <= b && (hit < 0 || bl)) hit = z; }
+    return hit;
+  },
+  draw(g, lit) {
+    const L = this.layout(), top = PH - this.band, played = new Map();
+    if (!L.classic) for (let z = 0; z < zoneCount(); z++) played.set(zonePitch(z), z);
+    const ka = L.classic ? 0.3 : 1;
+    g.strokeStyle = INK; g.fillStyle = INK; g.lineWidth = 1;
+    // threads first, under the keys
+    if (!L.classic) for (const [m, z] of played) {
+      const [lo, hi] = zoneSpan(z), l = lit.get(z) || 0;
+      for (const s of [-1, 1]) {
+        if (z === 0 && s < 0) continue;
+        const [k0, k1] = L.key(m, s), kx = (k0 + k1) / 2;
+        const edges = z === 0 ? [-hi, hi] : [s * lo, s * hi];
+        for (const e of edges) {
+          const ly = lineYAt(e); if (ly === null) continue;
+          g.globalAlpha = 0.1 + 0.55 * l;
+          g.beginPath(); g.moveTo(kx, top); g.lineTo(X(e), Y(ly) + 2); g.stroke();
+        }
+      }
+    }
+    for (const pass of [false, true]) for (const s of [-1, 1]) for (let m = L.base; m <= L.topNote; m++) {
+      const [a, b, black] = L.key(m, s); if (black !== pass) continue;
+      if (m === L.base && s < 0 && !black) continue;
+      const z = played.get(m), l = z === undefined ? 0 : lit.get(z) || 0;
+      const h = black ? this.band * 0.6 : this.band;
+      g.globalAlpha = (black ? 0.75 : 0) * ka; if (black) g.fillRect(a, top, b - a, h);
+      g.globalAlpha = 0.4 * ka; if (!black) g.strokeRect(Math.round(a) + 0.5, top + 0.5, Math.round(b - a), this.band - 1);
+      if (l) { g.globalAlpha = 0.6 * l; g.fillStyle = black ? '#fff' : INK; g.fillRect(a + 1, top + 1, b - a - 2, h - 2); g.fillStyle = INK; }
+      if (z !== undefined || (L.classic)) { g.globalAlpha = L.classic ? 0.45 : 0.85; g.fillStyle = black ? '#fff' : INK; g.beginPath(); g.arc((a + b) / 2, top + h - 4.5, 1.7, 0, 7); g.fill(); g.fillStyle = INK; }
+      if (m % 12 === (L.base % 12) && !black && !L.classic || L.classic && m % 12 === 0) {
+        g.globalAlpha = 0.6; g.font = '9px "Helvetica Neue", Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+        g.fillText(noteName(m), (a + b) / 2, top - 3);
+      }
+    }
+    if (L.classic) { g.globalAlpha = 0.6; g.font = '11px "Helvetica Neue", Helvetica, sans-serif'; g.textAlign = 'left'; g.fillText('Classic: each ball plays its own note (C4 + its number)', 14, PH - this.band - 6); }
+    g.globalAlpha = 1;
+  },
+};
+
+// ---- C: guides only
+const C = {
+  title: 'C — guides only',
+  cap: '<b>No keyboard</b>: dotted guides from the foot up to the line at every zone edge, darker at each octave; the note names along the bottom as today.',
+  band: 16,
+  zoneAtPx(px, py) { if (S.source !== 'Position' || py < PH - this.band) return -1; const x = (px - CX) / K; return zoneOfX(x); },
+  draw(g, lit) {
+    if (S.source !== 'Position') return;
+    const n = zoneCount(), k = perOct(mask()), foot = PH - this.band;
+    g.fillStyle = INK; g.strokeStyle = INK;
+    for (let z = 1; z < n; z++) for (const s of [-1, 1]) guide(g, s * lb(z), foot, z % k === 0 ? 0.45 : 0.22, true);
+    for (const [z, l] of lit) { const [lo, hi] = zoneSpan(z); for (const e of z === 0 ? [-hi, hi] : [lo, hi, -lo, -hi]) if (e !== 0) guide(g, e, foot, 0.8 * l, false); }
+    // names as today (paintPitchZones)
+    g.font = '12px "Helvetica Neue", Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const zp = (S.W / n) * K, stride = Math.max(1, Math.ceil(26 / Math.max(1, zp)));
+    for (let z = 0; z < n; z++) {
+      const io = z % k; if (io !== 0 && (io % stride !== 0 || k - io < stride)) continue;
+      const [lo, hi] = zoneSpan(z), xm = (lo + hi) / 2;
+      g.globalAlpha = io === 0 ? 0.8 : 0.45;
+      for (const s of z === 0 ? [0] : [-1, 1]) g.fillText(noteName(zonePitch(z)), X(s * xm), PH - 8);
+    }
+    g.globalAlpha = 1;
+  },
+};
+
+// ---- the stage
+const LOOKS = [A, B, C];
+const papers = [];
+function setup() {
+  const stage = document.getElementById('stage'), dpr = window.devicePixelRatio || 1;
+  for (const look of LOOKS) {
+    const wrap = document.createElement('div'); wrap.className = 'wrap';
+    wrap.innerHTML = `<div class="label">${look.title}</div>`;
+    const box = document.createElement('div'); box.className = 'paperbox';
+    const c = document.createElement('canvas'); c.width = PW * dpr; c.height = PH * dpr; c.style.width = PW + 'px'; c.style.height = PH + 'px';
+    box.append(c); wrap.append(box);
+    const cap = document.createElement('p'); cap.className = 'cap'; cap.innerHTML = look.cap; wrap.append(cap);
+    stage.append(wrap);
+    const P = { look, c, g: c.getContext('2d'), dpr, hover: -1 };
+    c.addEventListener('mousemove', (e) => { const r = c.getBoundingClientRect(); P.hover = look.zoneAtPx(e.clientX - r.left, e.clientY - r.top); });
+    c.addEventListener('mouseleave', () => (P.hover = -1));
+    papers.push(P);
+  }
+}
+let base = null, baseKey = '';
+function baseImage(dpr) {
+  const key = S.shape + dpr;
+  if (key !== baseKey) {
+    baseKey = key; base = document.createElement('canvas'); base.width = PW * dpr; base.height = PH * dpr;
+    const g = base.getContext('2d'); g.scale(dpr, dpr); paperBase(g); paperLine(g);
+  }
+  return base;
+}
+const hits = [];
+let nextHit = 0;
+function frame(now) {
+  if (S.hits && S.source === 'Position' && now > nextHit) { hits.push({ z: Math.floor(Math.pow(Math.random(), 1.4) * zoneCount()), t: now }); nextHit = now + 120 + Math.random() * 260; }
+  while (hits.length && now - hits[0].t > 600) hits.shift();
+  for (const P of papers) {
+    const g = P.g; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(baseImage(P.dpr), 0, 0); g.setTransform(P.dpr, 0, 0, P.dpr, 0, 0);
+    const lit = new Map();
+    for (const h of hits) lit.set(h.z, Math.max(lit.get(h.z) || 0, 1 - (now - h.t) / 600));
+    if (P.hover >= 0) lit.set(P.hover, 1);
+    // a lit zone on the line (D33), as the plugin does
+    g.strokeStyle = INK; g.lineCap = 'round';
+    for (const [z, l] of lit) { const [lo, hi] = zoneSpan(z); g.globalAlpha = 0.75 * l; g.lineWidth = 2 + 4 * l; strokeLine(g, z === 0 ? 0 : lo, hi); }
+    g.globalAlpha = 1; g.lineCap = 'butt'; g.lineWidth = 1;
+    P.look.draw(g, lit);
+  }
+  requestAnimationFrame(frame);
+}
+function bar() {
+  const sh = document.getElementById('shape'), sc = document.getElementById('scale');
+  for (const k of Object.keys(SHAPES)) sh.add(new Option(k, k));
+  for (const k of Object.keys(SCALES)) sc.add(new Option(k, k));
+  const sync = () => {
+    sh.value = S.shape; sc.value = S.scale; document.getElementById('source').value = S.source;
+    document.getElementById('range').value = S.range; document.getElementById('root').value = S.root;
+    document.getElementById('transpose').value = S.transpose; document.getElementById('hits').checked = S.hits;
+  };
+  sh.onchange = () => { S.shape = sh.value; Object.assign(S, SHAPES[S.shape].pitch); if (SHAPES[S.shape].pitch.custom) S.custom = SHAPES[S.shape].pitch.custom; buildPoly(); sync(); };
+  sc.onchange = () => (S.scale = sc.value, S.scale === 'custom' && !SHAPES[S.shape].pitch.custom && (S.custom = 0b10010101001));
+  document.getElementById('source').onchange = (e) => (S.source = e.target.value);
+  document.getElementById('range').onchange = (e) => (S.range = +e.target.value);
+  document.getElementById('root').oninput = (e) => (S.root = Math.max(0, Math.min(127, +e.target.value || 0)));
+  document.getElementById('transpose').oninput = (e) => (S.transpose = Math.max(-24, Math.min(24, +e.target.value || 0)));
+  document.getElementById('hits').onchange = (e) => (S.hits = e.target.checked);
+  sync();
+}
+buildPoly(); setup(); bar(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

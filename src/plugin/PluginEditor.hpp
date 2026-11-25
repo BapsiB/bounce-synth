@@ -5,6 +5,7 @@
 #include "PluginProcessor.hpp"
 #include "ink_look.hpp"
 #include "ink_parts.hpp"
+#include "note_guide.hpp"
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
 
@@ -89,6 +90,18 @@ public:
   void refreshParts() { timerCallback(); }
   // B7.3 (tools): the mapping the paper's zones and note names are drawn with.
   const PitchMap& pitchShown() const { return edit_setup_.pitch; }
+  // B7.2: where each note is: the keyboard along the paper's foot and its lines to the line
+  // (the user's look A, note_guide.hpp). Off only for the bench's A/B. Not saved.
+  void setNoteGuide(guide::Look look);
+  guide::Look noteGuide() const noexcept { return guide_look_; }
+  // B7.2 (tools): the guide as last drawn (canvas px).
+  const guide::NoteGuide& noteGuideShown() const noexcept { return guide_; }
+  // B7.2 (tools): the cached overlay's inked pixels that lie outside where it is blitted (0:
+  // the area known from what is drawn covers every one of them), and its pixels that differ
+  // from the same overlay drawn afresh (0: drawing only the lines' strips again left nothing
+  // stale).
+  int overlayInkOutside() const;
+  int overlayStalePixels() const;
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
@@ -129,12 +142,22 @@ private:
   };
 
   void paintPitchZones(juce::Graphics& g) const; // B2.2
+  // B7.2: the guide built again when the mapping, the line, the look or the size changed.
+  void ensureGuide();
+  // B7.2: the guide's keyboard (in the cached overlay), its lines and what hits light (live).
+  void paintGuideKeys(juce::Graphics& g) const;
+  // `still`: the lines as they stand; `lit`: what the hits light now (never into the cache).
+  void paintGuideLines(juce::Graphics& g, bool still, bool lit) const;
+  // B7.2: what zone z's lit keys and lines cover, in this view's coordinates.
+  juce::Rectangle<int> guideZoneArea(int z) const;
+  // B7.2: how lit zone z's key is now (0 … 1).
+  float keyLit(int z) const;
   // B5.2: the paper's ink at `alpha` (0 … 1), for what is drawn over the canvas.
   juce::Colour overlayInk(float alpha) const;
   // B5.2: the zones and the centre guide (cached in static_overlay_).
   void paintStaticOverlay(juce::Graphics& g) const;
-  static juce::RectangleList<int> inkedTiles(const juce::Image& image, juce::Rectangle<int> area,
-                                             double k);
+  // B7.2: where the cached overlay has ink, from what paintStaticOverlay() draws.
+  juce::RectangleList<int> staticOverlayInk() const;
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
   void applyDrag(HandleId id, double wx, double wy);
@@ -171,6 +194,7 @@ private:
     int width = 0;
     int height = 0;
     double density = 0.0;
+    guide::Look guide = guide::Look::Off; // B7.2: the keys
     bool operator==(const StaticOverlayKey&) const = default;
   };
   StaticOverlayKey static_overlay_key_{};
@@ -178,9 +202,10 @@ private:
   // B1.9: the header's words and the rack's titles, drawn once (ink_parts.hpp, ImageCache).
   mutable ImageCache header_cache_;
   mutable std::array<ImageCache, 5> title_cache_;
-  // B1.7: where static_overlay_ has ink (its 64 px tiles with any alpha, in this view's
-  // coordinates). Only there is it blitted: the rest is transparent, and blending it over the
-  // whole dirty box cost more than the canvas image itself.
+  // B1.7: where static_overlay_ has ink, in this view's coordinates (B7.2: known from what
+  // is drawn, staticOverlayInk(); B1.7 scanned its 64 px tiles). Only there is it blitted:
+  // the rest is transparent, and blending it over the whole dirty box cost more than the
+  // canvas image itself.
   juce::RectangleList<int> static_overlay_ink_;
   LiveSetup edit_setup_;
   std::uint64_t seen_setup_serial_ = 0; // processor's setupSerial() edit_setup_ came from
@@ -196,6 +221,31 @@ private:
   double peer_snap_guide_y_ = 0.0;
   double peer_snap_guide_x_ = 0.0;
   bool zone_glow_ = true; // B5.6
+  // B7.2: the note guide, what it was built for, its lines ready to fill, and when each
+  // zone's key was last struck (the editor's frame clock).
+  guide::Look guide_look_ = guide::Look::Keys;
+  guide::NoteGuide guide_;
+  struct GuideKey {
+    PitchMap pitch{};
+    std::vector<bounce::core::curve::CompiledBezierSegment> line;
+    guide::Look look = guide::Look::Off;
+    int width = 0;
+    int height = 0;
+    bool valid = false;
+  };
+  GuideKey guide_key_;
+  std::uint64_t guide_serial_ = 0; // counts the guide's builds
+  // B7.2: the guide's still lines are in static_overlay_ for the guide build numbered here (0:
+  // none, while a handle is dragged: they move with it, drawn at each paint). When that
+  // changes, only where the old lines were and the new ones go is cleared and drawn again
+  // (a second image for them cost more at every paint than it saved, L-77).
+  std::uint64_t overlay_lines_serial_ = 0;
+  juce::RectangleList<int> overlay_lines_ink_; // where they are, in this view's coordinates
+  juce::RectangleList<int> guideLinesInk() const;
+  void redrawOverlayLines(std::uint64_t serial, double k);
+  std::array<juce::RectangleList<float>, 2> guide_rules_; // Keys: plain lines, octave lines
+  std::array<double, ink::kGlowMaxZones> key_struck_{};
+  double guide_now_ = 0.0;
   bool overlay_clip_ = true; // B1.7
   bool show_transport_ = true; // B1.4: Follow host and Restart every (not in the Standalone)
 

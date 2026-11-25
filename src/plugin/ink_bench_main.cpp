@@ -18,6 +18,8 @@
 //                                              orbit trace off)
 //   bounce-ink-bench --glow-ab 1 [...]        (B5.6: each play scenario also run with the
 //                                              struck zones not lit)
+//   bounce-ink-bench --guide off|a [...]      (B7.2: the note guide off or on (look A, the
+//                                              default); also with --window)
 //   bounce-ink-bench --frames <prefix> [...]  (B1.7: every frame of each scenario written to
 //                                              <prefix><scenario>.csv: its parts' times, the
 //                                              process's instructions and cycles, the work)
@@ -68,6 +70,22 @@ using bounce::plugin::BounceAudioProcessor;
 using bounce::plugin::BounceAudioProcessorEditor;
 using bounce::plugin::BounceView;
 using bounce::plugin::LiveSetup;
+
+// B7.2: the note guide in every editor made here (--guide off|a; on (look A) by default, as
+// in the editor).
+bounce::plugin::guide::Look g_guide = bounce::plugin::guide::Look::Keys;
+
+bool parse_guide(const char* v) {
+  using bounce::plugin::guide::Look;
+  if (std::strcmp(v, "off") == 0) {
+    g_guide = Look::Off;
+  } else if (std::strcmp(v, "a") == 0) {
+    g_guide = Look::Keys;
+  } else {
+    return false;
+  }
+  return true;
+}
 
 double ms_since(Clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
@@ -285,6 +303,7 @@ Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bo
   proc.setSetup(with_balls(proc.getSetup(), 100, bowl));
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
+  ed.view().setNoteGuide(g_guide); // B7.2
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
   ed.inkCanvas().setFixedDensity(o.density);
@@ -362,6 +381,7 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   proc.setSetup(with_balls(proc.getSetup(), 100, false));
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
+  ed.view().setNoteGuide(g_guide); // B7.2
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
   ed.inkCanvas().setFixedDensity(o.density);
@@ -497,6 +517,7 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
   }
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
+  ed.view().setNoteGuide(g_guide); // B7.2
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * scale)));
   PaintTimer window;
@@ -605,6 +626,8 @@ int main(int argc, char** argv) {
         scale = std::atof(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--preset") == 0) {
         preset = argv[i + 1];
+      } else if (std::strcmp(argv[i], "--guide") == 0) {
+        parse_guide(argv[i + 1]);
       }
     }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
@@ -647,6 +670,8 @@ int main(int argc, char** argv) {
       o.drag_events = static_cast<int>(v);
     } else if (std::strcmp(argv[i], "--frames") == 0) {
       o.frames = argv[i + 1];
+    } else if (std::strcmp(argv[i], "--guide") == 0) {
+      parse_guide(argv[i + 1]);
     }
   }
   // An app's message thread runs at this priority (and so on the performance cores); a
@@ -656,8 +681,10 @@ int main(int argc, char** argv) {
   {
     const int w = static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale));
     const int h = static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale));
-    std::printf("ink_bench: editor %d x %d px, density %.2f, %.0f s at %.0f fps, 100 balls\n", w,
-                h, o.density, o.seconds, o.fps);
+    std::printf("ink_bench: editor %d x %d px, density %.2f, %.0f s at %.0f fps, 100 balls, "
+                "guide %s\n",
+                w, h, o.density, o.seconds, o.fps,
+                g_guide == bounce::plugin::guide::Look::Off ? "off" : "on");
   }
   if (o.overlay_ab) { // B1.7: only the A/B, the play scenarios
     for (const bool bowl : {false, true}) {

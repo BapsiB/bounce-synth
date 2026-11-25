@@ -42,6 +42,11 @@
 //      host's state and come back from it (and into an editor that is open); a mask played
 //      twice through processBlock gives the same MIDI, every note-on in the mask, and a change
 //      while playing is heard from the next hits.
+//  11. B7.2: where each note is, in the real editor: the guide drawn follows the Pitch settings
+//      (its zones the processor's, one key per zone and side); every line drawn starts on the
+//      keyboard and ends on the curve at a zone edge; Classic shows nothing; the keyboard's
+//      band stays clear of the status line; the cached overlay is blitted wherever it has ink
+//      (the area known from what is drawn holds every inked pixel).
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -1216,6 +1221,137 @@ void custom_notes() {
   }
 }
 
+// B7.2: the note guide through the real processor and editor.
+void note_guide() {
+  std::printf("-- note guide (B7.2)\n");
+  namespace pid = bounce::plugin::param_id;
+  namespace guide = bounce::plugin::guide;
+  BounceAudioProcessor proc;
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  juce::Image img(juce::Image::ARGB, BounceView::kBaseWidth, BounceView::kBaseHeight, true);
+  const auto paint = [&] {
+    view.refreshParts();
+    juce::Graphics g(img);
+    view.paintEntireComponent(g, false);
+  };
+  // Every line drawn: from the band's top to the curve, at a zone edge of the mapping shown.
+  const auto lines_ok = [&](int& shown) {
+    const auto& gd = view.noteGuideShown();
+    const auto m = bounce::plugin::sanitized(view.pitchShown());
+    const int n = bounce::plugin::zone_count(m);
+    bool ok = gd.zones == n;
+    shown = 0;
+    for (const auto& l : gd.lines) {
+      if (!l.shown()) {
+        continue;
+      }
+      ++shown;
+      const double a = std::fabs(l.x);
+      const bool edge = l.edge < n ? a == bounce::plugin::zone_lower_bound(m.field_half_width, n, l.edge)
+                                   : bounce::plugin::zone_of_x(a, m.field_half_width, n) == n - 1;
+      double y = 0.0;
+      const bool on = guide::lowest_crossing(proc.getSetup().curve, l.x, y) && y == l.y;
+      ok = ok && edge && on && l.foot_y == gd.band_top && l.top_y < l.foot_y;
+    }
+    return ok && shown > 0;
+  };
+
+  paint();
+  // Where the cached overlay is blitted is known from what is drawn (no pixel scan): it must
+  // hold every inked pixel, in each state below.
+  int ink_outside = view.overlayInkOutside();
+  int shown_a = 0;
+  const bool a_ok = lines_ok(shown_a);
+  const int n0 = view.noteGuideShown().zones;
+  std::printf("editor_check: A on the default: %d zones, %zu keys, %d lines drawn\n", n0,
+              view.noteGuideShown().keys.size(), shown_a);
+  check(view.noteGuide() == guide::Look::Keys && a_ok &&
+            static_cast<int>(view.noteGuideShown().keys.size()) == 2 * n0 - 1,
+        "A: one key per zone and side, every line from the keys to the curve at a zone edge");
+
+  // A drag of the centre handle: while it moves the lines leave the cached overlay; at release
+  // they come back where the line now is. Only their strips are drawn again each time: the
+  // overlay must then be what a fresh drawing gives, pixel for pixel.
+  int stale = view.overlayStalePixels();
+  {
+    const auto c = proc.getSetup().curve.segments[0].control[2];
+    float hx = 0.0f;
+    float hy = 0.0f;
+    view.worldToScreen(c.x, c.y, hx, hy);
+    const Mouse mouse{view};
+    const juce::Point<float> down(hx, hy);
+    view.mouseDown(mouse.at(down, down));
+    view.mouseDrag(mouse.at(down + juce::Point<float>(0.0f, -60.0f), down));
+    paint();
+    stale += view.overlayStalePixels();
+    ink_outside += view.overlayInkOutside();
+    view.mouseUp(mouse.at(down + juce::Point<float>(0.0f, -60.0f), down));
+    paint();
+    stale += view.overlayStalePixels();
+    ink_outside += view.overlayInkOutside();
+  }
+  int shown_drag = 0;
+  const bool drag_ok = lines_ok(shown_drag);
+  std::printf("editor_check: after a drag of the centre handle 60 px up: %d lines drawn; the "
+              "overlay's pixels unlike a fresh drawing: %d\n",
+              shown_drag, stale);
+  check(drag_ok && stale == 0,
+        "after a drag the lines meet the moved line, and the overlay is as if drawn afresh");
+
+  set_value(proc, pid::kScale, 1.0f); // Minor
+  set_value(proc, pid::kRange, 3.0f);
+  paint();
+  ink_outside += view.overlayInkOutside();
+  stale += view.overlayStalePixels();
+  int shown_minor = 0;
+  const bool minor_ok = lines_ok(shown_minor);
+  std::printf("editor_check: minor over 3 octaves: %d zones (the processor's %d), %d lines\n",
+              view.noteGuideShown().zones, bounce::plugin::zone_count(proc.pitchMap()),
+              shown_minor);
+  check(minor_ok && view.noteGuideShown().zones == bounce::plugin::zone_count(proc.pitchMap()) &&
+            view.noteGuideShown().zones == 22,
+        "the guide follows Scale and Range");
+
+  set_value(proc, pid::kRoot, 50.0f); // D3
+  set_value(proc, pid::kTranspose, 12.0f);
+  paint();
+  bool notes_ok = !view.noteGuideShown().keys.empty();
+  for (const auto& k : view.noteGuideShown().keys) {
+    notes_ok = notes_ok && k.note == bounce::plugin::zone_pitch(proc.pitchMap(), k.zone);
+  }
+  std::printf("editor_check: Root D3, Transpose +12: the centre key %s, the top key %s\n",
+              bounce::plugin::note_name(view.noteGuideShown().keys.front().note).c_str(),
+              bounce::plugin::note_name(view.noteGuideShown().keys.back().note).c_str());
+  check(notes_ok, "the keys follow Root and Transpose: each the note its zone plays");
+
+  set_value(proc, pid::kPitchSource, 1.0f); // Classic
+  paint();
+  ink_outside += view.overlayInkOutside();
+  check(view.noteGuideShown().look == guide::Look::Off && view.noteGuideShown().keys.empty() &&
+            view.noteGuideShown().lines.empty(),
+        "Classic: nothing at the paper's foot");
+
+  set_value(proc, pid::kPitchSource, 0.0f); // Position, the guide off (the old names)
+  view.setNoteGuide(guide::Look::Off);
+  paint();
+  ink_outside += view.overlayInkOutside();
+  view.setNoteGuide(guide::Look::Keys);
+  paint();
+  ink_outside += view.overlayInkOutside();
+  stale += view.overlayStalePixels();
+  std::printf("editor_check: the cached overlay's inked pixels outside where it is blitted: %d; "
+              "unlike a fresh drawing: %d\n",
+              ink_outside, stale);
+  check(ink_outside == 0 && stale == 0,
+        "the overlay is blitted wherever it has ink, and never stale (A, drag, minor, Classic, off)");
+
+  // The keyboard's band, at every size, stays clear of the status line (B7.1's check 9 runs
+  // with the guide on too).
+  check(!view.statusBounds().intersects(view.noteNamesBand()),
+        "the keyboard's band and the status line never meet");
+}
+
 } // namespace
 
 int main() {
@@ -1230,6 +1366,7 @@ int main() {
   presets();
   status_line();
   custom_notes();
+  note_guide();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

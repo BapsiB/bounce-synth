@@ -32,6 +32,13 @@ constexpr int kRackH = 256;
 constexpr int kPanelPad = 16;
 constexpr int kRowH = 26;
 constexpr int kNoteNameH = 16; // the note names' band along the paper's foot
+// B7.2: how long a struck key stays lit (as the line's stretch, ink_glow.hpp: ≈ 0.48 s), and
+// the guide's ink: its plain lines, octave lines, and a lit line at full.
+constexpr double kKeyLitSeconds = 0.5;
+constexpr float kRuleAlpha = 0.12f;
+constexpr float kOctaveRuleAlpha = 0.26f;
+constexpr float kLitLineAlpha = 0.55f;
+constexpr int kLitLevels = 16; // B7.2: the steps a lit key's fade is drawn in
 // The paper's world: the same heights as before (the ball line at 7, the line from 0); the
 // width follows the paper so a unit is as long across as up.
 constexpr double kWorldBottom = -0.8;
@@ -317,6 +324,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   }
 
   status_ = &caption({}, part_type::kSmall, 0.45f);
+  key_struck_.fill(-1.0e9); // B7.2: no key struck yet
 
   // Keyboard: Tab runs through the header, then the panels from left to right, top down.
   setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -607,25 +615,42 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
   // each frame then costs one blit, not dozens of fills and texts.
   {
     const double k = ink_canvas_.density();
-    const StaticOverlayKey key{edit_setup_.pitch, paper, canvas.getWidth(), canvas.getHeight(), k};
+    ensureGuide(); // B7.2
+    const StaticOverlayKey key{edit_setup_.pitch, paper, canvas.getWidth(), canvas.getHeight(), k,
+                               guide_.look};
+    // B7.2: the guide's still lines in it, except while a handle is dragged.
+    const std::uint64_t lines =
+        guide_.look != guide::Look::Off && !drag_.valid() ? guide_serial_ : 0;
     if (!static_overlay_.isValid() || !(key == static_overlay_key_)) {
       static_overlay_key_ = key;
-      static_overlay_ = juce::Image(juce::Image::ARGB,
-                                    std::max(1, static_cast<int>(std::lround(canvas.getWidth() * k))),
-                                    std::max(1, static_cast<int>(std::lround(canvas.getHeight() * k))),
-                                    true, juce::NativeImageType());
+      overlay_lines_serial_ = lines;
+      // B7.2: the image is reused when its size holds, and where it has ink is known from
+      // what is drawn, not scanned for (a scan of every pixel: ≈ 4–8 ms at density 2).
+      const int iw = std::max(1, static_cast<int>(std::lround(canvas.getWidth() * k)));
+      const int ih = std::max(1, static_cast<int>(std::lround(canvas.getHeight() * k)));
+      if (static_overlay_.isValid() && static_overlay_.getWidth() == iw &&
+          static_overlay_.getHeight() == ih) {
+        static_overlay_.clear(static_overlay_.getBounds());
+      } else {
+        static_overlay_ = juce::Image(juce::Image::ARGB, iw, ih, true, juce::NativeImageType());
+      }
       juce::Graphics og(static_overlay_);
       og.addTransform(juce::AffineTransform::translation(static_cast<float>(-canvas.getX()),
                                                          static_cast<float>(-canvas.getY()))
                           .scaled(static_cast<float>(k)));
       paintStaticOverlay(og);
-      static_overlay_ink_ = inkedTiles(static_overlay_, canvas, k);
+      static_overlay_ink_ = staticOverlayInk();
+      overlay_lines_ink_ = lines != 0 ? guideLinesInk() : juce::RectangleList<int>();
+    } else if (lines != overlay_lines_serial_) {
+      redrawOverlayLines(lines, k);
     }
     const juce::Graphics::ScopedSaveState only_ink(g);
     if (!overlay_clip_ || g.reduceClipRegion(static_overlay_ink_)) {
       g.drawImage(static_overlay_, canvas.toFloat());
     }
   }
+  // B7.2: the guide's lines drawn live while they move with a drag; what hits light.
+  paintGuideLines(g, overlay_lines_serial_ == 0, true);
 
   // Optional peer-snap feedback guides (C-004-T4).
   if (peer_snap_active_) {
@@ -692,40 +717,115 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
 }
 
 
-// B1.7: the 64 px tiles of `image` (drawn over `area` at `k` image px per px) holding any
-// pixel that is not fully transparent, in this view's coordinates, rounded outward. Run only
-// when the image is drawn again (a pitch, paper or size change), not per frame.
-juce::RectangleList<int> BounceView::inkedTiles(const juce::Image& image,
-                                                juce::Rectangle<int> area, double k) {
-  constexpr int kTile = 64;
+// B7.2: where paintStaticOverlay() puts ink, in this view's coordinates, rounded outward by a
+// pixel (its antialiasing): the note names' band (the guide's keys and names), the guide's
+// still lines when they are in, the centre guide.
+juce::RectangleList<int> BounceView::staticOverlayInk() const {
+  const auto canvas = canvasBounds();
   juce::RectangleList<int> out;
-  const juce::Image::BitmapData bits(image, juce::Image::BitmapData::readOnly);
-  jassert(bits.pixelFormat == juce::Image::ARGB && bits.pixelStride == 4);
-  for (int ty = 0; ty < bits.height; ty += kTile) {
-    for (int tx = 0; tx < bits.width; tx += kTile) {
-      const int x1 = std::min(bits.width, tx + kTile);
-      const int y1 = std::min(bits.height, ty + kTile);
-      bool inked = false;
-      for (int y = ty; y < y1 && !inked; ++y) {
-        const auto* px = reinterpret_cast<const juce::PixelARGB*>(bits.getPixelPointer(tx, y));
-        for (int x = tx; x < x1; ++x, ++px) {
-          if (px->getAlpha() != 0) {
-            inked = true;
-            break;
-          }
-        }
+  const auto add = [&](juce::Rectangle<float> r) {
+    out.add(r.expanded(1.0f).getSmallestIntegerContainer().getIntersection(canvas));
+  };
+  add(noteNamesBand().toFloat());
+  if (overlay_lines_serial_ != 0) {
+    out.add(guideLinesInk());
+  }
+  float sx = 0.0f, sy_unused = 0.0f;
+  worldToScreen(curveCenterX(), 0.0, sx, sy_unused);
+  add({sx - 0.5f, static_cast<float>(canvas.getY()) + 6.0f, 1.0f,
+       static_cast<float>(canvas.getHeight()) - 28.0f});
+  out.consolidate();
+  return out;
+}
+
+int BounceView::overlayInkOutside() const {
+  if (!static_overlay_.isValid()) {
+    return 0;
+  }
+  const auto canvas = canvasBounds();
+  const double k = static_cast<double>(static_overlay_.getWidth()) / canvas.getWidth();
+  const juce::Image::BitmapData bits(static_overlay_, juce::Image::BitmapData::readOnly);
+  int outside = 0;
+  for (int y = 0; y < bits.height; ++y) {
+    for (int x = 0; x < bits.width; ++x) {
+      if (bits.getPixelColour(x, y).getAlpha() != 0 &&
+          !static_overlay_ink_.containsPoint(
+              juce::Point<int>(canvas.getX() + static_cast<int>(std::floor(x / k)),
+                               canvas.getY() + static_cast<int>(std::floor(y / k))))) {
+        ++outside;
       }
-      if (inked) {
-        const int lx0 = static_cast<int>(std::floor(tx / k));
-        const int ly0 = static_cast<int>(std::floor(ty / k));
-        const int lx1 = static_cast<int>(std::ceil(x1 / k));
-        const int ly1 = static_cast<int>(std::ceil(y1 / k));
-        out.add(juce::Rectangle<int>(lx0, ly0, lx1 - lx0, ly1 - ly0) + area.getPosition());
-      }
+    }
+  }
+  return outside;
+}
+
+int BounceView::overlayStalePixels() const {
+  if (!static_overlay_.isValid()) {
+    return 0;
+  }
+  const auto canvas = canvasBounds();
+  const double k = static_cast<double>(static_overlay_.getWidth()) / canvas.getWidth();
+  juce::Image fresh(juce::Image::ARGB, static_overlay_.getWidth(), static_overlay_.getHeight(), true,
+                    juce::NativeImageType());
+  {
+    juce::Graphics og(fresh);
+    og.addTransform(juce::AffineTransform::translation(static_cast<float>(-canvas.getX()),
+                                                       static_cast<float>(-canvas.getY()))
+                        .scaled(static_cast<float>(k)));
+    paintStaticOverlay(og);
+  }
+  const juce::Image::BitmapData a(static_overlay_, juce::Image::BitmapData::readOnly);
+  const juce::Image::BitmapData b(fresh, juce::Image::BitmapData::readOnly);
+  int differ = 0;
+  for (int y = 0; y < a.height; ++y) {
+    for (int x = 0; x < a.width; ++x) {
+      differ += a.getPixelColour(x, y).getARGB() != b.getPixelColour(x, y).getARGB() ? 1 : 0;
+    }
+  }
+  return differ;
+}
+
+// B7.2: where the guide's still lines put ink (each 1 px rectangle grown by a pixel).
+juce::RectangleList<int> BounceView::guideLinesInk() const {
+  const auto canvas = canvasBounds();
+  juce::RectangleList<int> out;
+  for (const auto& list : guide_rules_) {
+    for (const auto& r : list) {
+      out.add(r.expanded(1.0f).getSmallestIntegerContainer().getIntersection(canvas));
     }
   }
   out.consolidate();
   return out;
+}
+
+// B7.2: the cached overlay with the lines of guide build `serial` (0: none) in place of the
+// ones it has: only where the old lines were and the new ones go is cleared, and all of the
+// overlay drawn again there, clipped (whole, it cost ≈ 2.5 ms a release).
+void BounceView::redrawOverlayLines(std::uint64_t serial, double k) {
+  const auto canvas = canvasBounds();
+  overlay_lines_serial_ = serial;
+  juce::RectangleList<int> area = overlay_lines_ink_;
+  overlay_lines_ink_ = serial != 0 ? guideLinesInk() : juce::RectangleList<int>();
+  area.add(overlay_lines_ink_);
+  juce::RectangleList<int> px; // in the image's pixels, rounded outward
+  for (const auto& r : area) {
+    px.add(((r - canvas.getPosition()).toDouble() * k)
+               .getSmallestIntegerContainer()
+               .getIntersection(static_overlay_.getBounds()));
+  }
+  px.consolidate();
+  for (const auto& r : px) {
+    static_overlay_.clear(r);
+  }
+  {
+    juce::Graphics og(static_overlay_);
+    og.reduceClipRegion(px);
+    og.addTransform(juce::AffineTransform::translation(static_cast<float>(-canvas.getX()),
+                                                       static_cast<float>(-canvas.getY()))
+                        .scaled(static_cast<float>(k)));
+    paintStaticOverlay(og);
+  }
+  static_overlay_ink_ = staticOverlayInk();
 }
 
 // B5.2: the overlays that stay put while the balls run, drawn into static_overlay_. B5.9: no
@@ -733,6 +833,9 @@ juce::RectangleList<int> BounceView::inkedTiles(const juce::Image& image,
 void BounceView::paintStaticOverlay(juce::Graphics& g) const {
   const auto canvas = canvasBounds();
   paintPitchZones(g);
+  if (overlay_lines_serial_ != 0) {
+    paintGuideLines(g, true, false); // B7.2: the still lines (no hit lights the cached image)
+  }
 
   // Center-X align guide (thin vertical clip at fixed world x=0).
   {
@@ -816,6 +919,23 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
       z.half_width = m.field_half_width;
     }
     ink_canvas_.setZones(z);
+    // B7.2: a hit lights its zone's key and lines too, fading with the line's stretch.
+    guide_now_ = now;
+    if (guide_.look != guide::Look::Off && m.source == PitchSource::Position) {
+      const int n = zone_count(m);
+      for (int i = 0; i < n_strikes; ++i) {
+        const int zone = zone_of_x(strikes_[static_cast<std::size_t>(i)].x, m.field_half_width, n);
+        if (zone < static_cast<int>(key_struck_.size())) {
+          key_struck_[static_cast<std::size_t>(zone)] = now;
+        }
+      }
+      for (int zone = 0; zone < std::min(n, static_cast<int>(key_struck_.size())); ++zone) {
+        // Lit, or one frame past its last light (to clear it).
+        if (now - key_struck_[static_cast<std::size_t>(zone)] <= kKeyLitSeconds + 0.1) {
+          repaint(guideZoneArea(zone));
+        }
+      }
+    }
   }
   const ink::View world{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max};
   // B5.7: with reduced motion the bank jumps to its new shape and dust lies where it lands.
@@ -835,6 +955,10 @@ void BounceView::paintPitchZones(juce::Graphics& g) const {
   const PitchMap m = sanitized(edit_setup_.pitch);
   if (m.source != PitchSource::Position) {
     return; // Classic: the note follows the ball, not the place
+  }
+  if (guide_.look != guide::Look::Off) {
+    paintGuideKeys(g); // B7.2: the note names fold into the guide's keyboard
+    return;
   }
   const auto canvas = canvasBounds().toFloat();
   const int n = zone_count(m);
@@ -881,6 +1005,233 @@ void BounceView::paintPitchZones(juce::Graphics& g) const {
                  juce::Rectangle<float>(0.5f * (x0 + x1 - box_w), bottom - label_h, box_w,
                                         label_h),
                  juce::Justification::centred, false);
+    }
+  }
+}
+
+// ---- B7.2: where each note is ------------------------------------------------------------
+
+void BounceView::setNoteGuide(guide::Look look) {
+  if (look == guide_look_) {
+    return;
+  }
+  guide_look_ = look;
+  repaint(canvasBounds());
+}
+
+namespace {
+bool same_line(const std::vector<bounce::core::curve::CompiledBezierSegment>& a,
+               const std::vector<bounce::core::curve::CompiledBezierSegment>& b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (a[i].kind != b[i].kind) {
+      return false;
+    }
+    for (std::size_t c = 0; c < a[i].control.size(); ++c) {
+      if (a[i].control[c].x != b[i].control[c].x || a[i].control[c].y != b[i].control[c].y) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+} // namespace
+
+// Built again only when what it is drawn from changed: while playing, never (the line and
+// the mapping hold still); while a handle is dragged, once a paint (≈ 0.1 ms: ≤ 196 lines,
+// each a few segments' crossings bisected).
+void BounceView::ensureGuide() {
+  const auto canvas = canvasBounds();
+  auto& k = guide_key_;
+  if (k.valid && k.look == guide_look_ && k.pitch == edit_setup_.pitch &&
+      k.width == canvas.getWidth() && k.height == canvas.getHeight() &&
+      same_line(k.line, edit_setup_.curve.segments)) {
+    return;
+  }
+  k.valid = true;
+  k.look = guide_look_;
+  k.pitch = edit_setup_.pitch;
+  k.width = canvas.getWidth();
+  k.height = canvas.getHeight();
+  k.line = edit_setup_.curve.segments;
+  ++guide_serial_; // the lines' layer is drawn again
+  ink::View view{vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max,
+                 static_cast<double>(canvas.getWidth()), static_cast<double>(canvas.getHeight())};
+  guide::build(guide_, guide_look_, edit_setup_.pitch, edit_setup_.curve, view);
+
+  // The lines as they are filled: 1 px rectangles (vertical), filled as one list each for
+  // the plain and the octave lines (a path per line cost ≈ 0.14 ms a paint, L-77).
+  for (auto& r : guide_rules_) {
+    r.clear();
+  }
+  const auto ox = static_cast<float>(canvas.getX());
+  const auto oy = static_cast<float>(canvas.getY());
+  for (const auto& l : guide_.lines) {
+    if (l.shown()) {
+      guide_rules_[l.octave ? 1 : 0].addWithoutMerging(juce::Rectangle<float>(
+          ox + static_cast<float>(l.top_x) - 0.5f, oy + static_cast<float>(l.top_y), 1.0f,
+          static_cast<float>(l.foot_y - l.top_y)));
+    }
+  }
+}
+
+float BounceView::keyLit(int z) const {
+  if (z < 0 || z >= static_cast<int>(key_struck_.size())) {
+    return 0.0f;
+  }
+  const double age = guide_now_ - key_struck_[static_cast<std::size_t>(z)];
+  return age < 0.0 ? 0.0f : static_cast<float>(std::max(0.0, 1.0 - age / kKeyLitSeconds));
+}
+
+juce::Rectangle<int> BounceView::guideZoneArea(int z) const {
+  const auto canvas = canvasBounds();
+  const auto top = static_cast<double>(canvas.getY());
+  const auto left = static_cast<double>(canvas.getX());
+  juce::Rectangle<double> area;
+  const auto add = [&](double x0, double y0, double x1, double y1) {
+    const auto r = juce::Rectangle<double>::leftTopRightBottom(std::min(x0, x1), std::min(y0, y1),
+                                                               std::max(x0, x1), std::max(y0, y1))
+                       .translated(left, top);
+    area = area.isEmpty() ? r : area.getUnion(r);
+  };
+  for (const auto& key : guide_.keys) {
+    if (key.zone == z) {
+      add(key.x0, guide_.band_top, key.x1, guide_.band_top + guide_.band_h);
+    }
+  }
+  for (const auto& l : guide_.lines) {
+    if (l.shown() && (l.lit_a == z || l.lit_b == z)) {
+      add(l.foot_x, l.foot_y, l.top_x, l.top_y);
+    }
+  }
+  return area.expanded(2.0).getSmallestIntegerContainer().getIntersection(canvas);
+}
+
+// The keyboard and its names, into the cached overlay (they follow only the mapping).
+void BounceView::paintGuideKeys(juce::Graphics& g) const {
+  const auto canvas = canvasBounds().toFloat();
+  const float top = canvas.getY() + static_cast<float>(guide_.band_top);
+  const float band = static_cast<float>(guide_.band_h);
+  const auto ox = canvas.getX();
+  // One key per zone. Sharp notes filled; every Root's name, the others' where they fit.
+  const auto font = InkLookAndFeel::type(10.0f);
+  g.setFont(font);
+  for (const auto& k : guide_.keys) {
+    const float x0 = ox + static_cast<float>(k.x0);
+    const float x1 = ox + static_cast<float>(k.x1);
+    const juce::Rectangle<float> r(x0, top, x1 - x0, band);
+    if (!g.clipRegionIntersects(r.expanded(1.0f).getSmallestIntegerContainer())) {
+      continue; // B7.2: only the lines' strips are being drawn again
+    }
+    if (k.black) {
+      g.setColour(overlayInk(0.55f));
+      g.fillRect(r);
+    }
+    g.setColour(overlayInk(0.35f));
+    g.drawRect(r.reduced(0.25f, 0.0f), 0.8f);
+  }
+  for (const auto& k : guide_.keys) {
+    const juce::String name(note_name(k.note).c_str());
+    const float x0 = ox + static_cast<float>(k.x0);
+    const float x1 = ox + static_cast<float>(k.x1);
+    const float tw = juce::GlyphArrangement::getStringWidth(font, name);
+    const bool fits = tw + 3.0f <= x1 - x0;
+    if (!k.root && !fits) {
+      continue;
+    }
+    const juce::Rectangle<float> box(0.5f * (x0 + x1) - 0.5f * tw - 2.0f, top + 3.0f, tw + 4.0f,
+                                     band - 6.0f);
+    if (!g.clipRegionIntersects(box.withY(top).withHeight(band).expanded(1.0f)
+                                    .getSmallestIntegerContainer())) {
+      continue;
+    }
+    if (!fits) {
+      // A Root wider than its key: on a patch of paper over its neighbours.
+      g.setColour(paper_colour(ink_canvas_.paper()));
+      g.fillRect(box);
+    }
+    g.setColour(k.black && fits ? paper_colour(ink_canvas_.paper()).withAlpha(0.95f)
+                                : overlayInk(k.root ? 0.9f : 0.5f));
+    g.drawText(name, box.withY(top).withHeight(band), juce::Justification::centred, false);
+  }
+}
+
+// The lines (they follow the line, so they are drawn at every paint, from what ensureGuide
+// made), then what the hits light: keys and lines, fading with the line's stretch.
+void BounceView::paintGuideLines(juce::Graphics& g, bool still, bool lit) const {
+  if (guide_.look == guide::Look::Off) {
+    return;
+  }
+  if (still) {
+    g.setColour(overlayInk(kRuleAlpha));
+    g.fillRectList(guide_rules_[0]);
+    g.setColour(overlayInk(kOctaveRuleAlpha));
+    g.fillRectList(guide_rules_[1]);
+  }
+  if (!lit) {
+    return;
+  }
+  const auto canvas = canvasBounds().toFloat();
+  const float ox = canvas.getX();
+  const float oy = canvas.getY();
+  const float top = oy + static_cast<float>(guide_.band_top);
+  const float band = static_cast<float>(guide_.band_h);
+  const int n = std::min(guide_.zones, static_cast<int>(key_struck_.size()));
+  bool any = false;
+  for (int z = 0; z < n && !any; ++z) {
+    any = keyLit(z) > 0.0f;
+  }
+  if (!any) {
+    return;
+  }
+  // Gathered by how lit they are, in kLitLevels steps of the fade, and filled one list a
+  // step: a fill a key and a line cost ≈ 0.2 ms a paint with every zone struck (L-77).
+  std::array<juce::RectangleList<float>, kLitLevels> sharp, natural, lines;
+  const auto level = [](float l) {
+    return std::clamp(static_cast<int>(std::ceil(l * kLitLevels)), 1, kLitLevels) - 1;
+  };
+  for (const auto& k : guide_.keys) {
+    const float l = keyLit(k.zone);
+    if (l <= 0.0f) {
+      continue;
+    }
+    const float x0 = ox + static_cast<float>(k.x0);
+    const float x1 = ox + static_cast<float>(k.x1);
+    (k.black ? sharp : natural)[static_cast<std::size_t>(level(l))].addWithoutMerging(
+        juce::Rectangle<float>(x0 + 1.0f, top + 1.0f, x1 - x0 - 2.0f, band - 2.0f));
+  }
+  for (const auto& line : guide_.lines) {
+    if (!line.shown()) {
+      continue;
+    }
+    const float l = std::max(keyLit(line.lit_a), keyLit(line.lit_b));
+    if (l <= 0.0f) {
+      continue;
+    }
+    // Vertical: a rectangle, not a path (a path per line cost ≈ 0.14 ms a paint).
+    lines[static_cast<std::size_t>(level(l))].addWithoutMerging(
+        juce::Rectangle<float>(ox + static_cast<float>(line.top_x) - 0.5f,
+                               oy + static_cast<float>(line.top_y), 1.0f,
+                               static_cast<float>(line.foot_y - line.top_y)));
+  }
+  const auto paper = paper_colour(ink_canvas_.paper());
+  for (int i = 0; i < kLitLevels; ++i) {
+    const float l = static_cast<float>(i + 1) / kLitLevels;
+    const auto at = static_cast<std::size_t>(i);
+    // A sharp key lightens, a natural one darkens.
+    if (!sharp[at].isEmpty()) {
+      g.setColour(paper.withAlpha(0.6f * l));
+      g.fillRectList(sharp[at]);
+    }
+    if (!natural[at].isEmpty()) {
+      g.setColour(overlayInk(0.5f * l));
+      g.fillRectList(natural[at]);
+    }
+    if (!lines[at].isEmpty()) {
+      g.setColour(overlayInk(kLitLineAlpha * l));
+      g.fillRectList(lines[at]);
     }
   }
 }
@@ -1194,8 +1545,11 @@ juce::Rectangle<int> BounceView::statusBounds() const {
 }
 
 juce::Rectangle<int> BounceView::noteNamesBand() const {
+  // B7.2: the guide's keyboard, where the note names now are (the old names' band with the
+  // guide off, the bench's A/B only).
   const auto canvas = canvasBounds();
-  return canvas.withTop(canvas.getBottom() - 1 - kNoteNameH);
+  const int h = guide_look_ == guide::Look::Keys ? static_cast<int>(guide::kKeysBand) : kNoteNameH;
+  return canvas.withTop(canvas.getBottom() - 1 - h);
 }
 
 int BounceView::statusIdealWidth() const { return status_->idealWidth(); }
