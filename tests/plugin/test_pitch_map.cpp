@@ -334,11 +334,14 @@ TEST_CASE("B2.7 the Pitch parameters over a setup's mapping") {
   m.scale = ScaleKind::Custom;
   m.custom_mask = 0b0000'1001'0001; // 0 4 7
   m.field_half_width = 4.5;
-  const PitchParams p{PitchSource::Position, 60, ScaleKind::Minor, 3, -5, 0b0000'1001'0001};
+  m.field_fit = true;
+  const PitchParams p{PitchSource::Position, 60, ScaleKind::Minor, 3, -5, 0b0000'1001'0001, 7.25};
   const PitchMap r = with_pitch_params(m, p);
   CHECK(pitch_params_of(r) == p);
   CHECK(r.custom_mask == m.custom_mask);   // B7.3: carried by the live values too
-  CHECK(r.field_half_width == 4.5);        // kept from the setup
+  CHECK(r.field_half_width == 7.25);       // B7.11: so is W
+  CHECK(r.field_fit);                      // whether it fits the line stays the setup's
+  CHECK(pitch_params_of(m).field_half_width == 4.5);
   // B7.3: a mask without the Root's bit comes back with it.
   const PitchMap t = with_pitch_params(m, {PitchSource::Position, 60, ScaleKind::Custom, 1, 0, 0});
   CHECK(t.custom_mask == 1u);

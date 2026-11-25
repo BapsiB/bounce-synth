@@ -47,6 +47,12 @@
 //      keyboard and ends on the curve at a zone edge; Classic shows nothing; the keyboard's
 //      band stays clear of the status line; the cached overlay is blitted wherever it has ink
 //      (the area known from what is drawn holds every inked pixel).
+//  12. B7.11: the note zones' width: the grips stand on the keyboard's ends (the right one on
+//      the Tab path after Fixed / Fit); a grip dragged sets W where it is let go (both ends
+//      follow; past the paper, its edge); the arrows step W by 0.1 (Shift: 1), never under the
+//      narrowest; Fit makes W the line's reach and follows a dragged end (its note the top one,
+//      the guide's outer line meeting it); W and Fit in the host's state and back; a change
+//      while playing heard and replayed the same; Classic: no grips.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -1354,6 +1360,232 @@ void note_guide() {
 
 } // namespace
 
+// B7.11: the note zones' width, by the grips on the keyboard's ends (mouse and keyboard) and
+// Fit, through the real processor and editor; saved in the host's state; played.
+void zone_width() {
+  std::printf("-- the note zones' width (B7.11)\n");
+  using bounce::plugin::WordChoice;
+  namespace pid = bounce::plugin::param_id;
+  BounceAudioProcessor proc;
+  proc.setBallCount(24);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  juce::Image img(juce::Image::ARGB, BounceView::kBaseWidth, BounceView::kBaseHeight, true);
+  const auto paint = [&] {
+    view.refreshParts();
+    juce::Graphics g(img);
+    view.paintEntireComponent(g, false);
+  };
+  paint();
+  auto* right = view.zoneGrip(1);
+  auto* left = view.zoneGrip(-1);
+  auto* fit_words = find_titled<WordChoice>(view, "Note zones' width");
+  if (right == nullptr || left == nullptr || fit_words == nullptr) {
+    check(false, "the grips and the Fixed / Fit choice exist");
+    return;
+  }
+  // Where the grips are: on the keyboard's ends, x = ±W.
+  const auto grip_at = [&](double w, juce::Component* g, int side) {
+    float sx = 0.0f, sy = 0.0f;
+    view.worldToScreen(side * w, 0.0, sx, sy);
+    return std::fabs(g->getBounds().toFloat().getCentreX() - sx) <= 1.0f;
+  };
+  auto traverser = view.createKeyboardFocusTraverser();
+  const auto path = traverser->getAllComponents(&view);
+  const auto at = std::find(path.begin(), path.end(), right);
+  const bool on_path = at != path.begin() && at != path.end() && *(at - 1) == fit_words &&
+                       std::find(path.begin(), path.end(), left) == path.end();
+  std::printf("editor_check: W %.3f; grips at the keyboard's ends: %s; the right one on the Tab "
+              "path after Fixed / Fit: %s\n", proc.zoneWidth(),
+              grip_at(6.0, right, 1) && grip_at(6.0, left, -1) ? "yes" : "no",
+              on_path ? "yes" : "no");
+  check(proc.zoneWidth() == 6.0 && grip_at(6.0, right, 1) && grip_at(6.0, left, -1) && on_path &&
+            right->isVisible() && left->isVisible(),
+        "the grips stand on the keyboard's ends (W = 6), the right one on the Tab path");
+
+  // Mouse: the right grip dragged 120 px right; the left one dragged past the paper's edge.
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const auto drag = [&](juce::Component* g, float dx) {
+    const auto c = g->getLocalBounds().toFloat().getCentre();
+    const auto ev = [&](juce::Point<float> p) {
+      return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, g, g,
+                              juce::Time::getCurrentTime(), c, juce::Time::getCurrentTime(), 1,
+                              p != c);
+    };
+    g->mouseDown(ev(c));
+    g->mouseDrag(ev(c + juce::Point<float>(dx, 0.0f)));
+    g->mouseUp(ev(c + juce::Point<float>(dx, 0.0f)));
+    paint();
+  };
+  float s6 = 0.0f, s7 = 0.0f, sy = 0.0f;
+  view.worldToScreen(6.0, 0.0, s6, sy);
+  view.worldToScreen(7.0, 0.0, s7, sy);
+  const double px = 1.0 / (s7 - s6); // world units a px
+  drag(right, 120.0f);
+  const double w1 = proc.zoneWidth();
+  const bool w1_ok = std::fabs(w1 - (6.0 + 120.0 * px)) <= px && !proc.pitchMap().field_fit &&
+                     grip_at(w1, right, 1) && grip_at(w1, left, -1);
+  drag(left, -2000.0f);
+  const double w2 = proc.zoneWidth();
+  float edge_x = 0.0f;
+  view.worldToScreen(w2, 0.0, edge_x, sy);
+  const auto paper = view.inkCanvas().getBounds().toFloat();
+  std::printf("editor_check: right grip +120 px: W %.4f (expected %.4f, %.4f a px); left grip "
+              "past the paper: W %.4f, its end at %.1f px (paper's right %.1f)\n", w1,
+              6.0 + 120.0 * px, px, w2, edge_x, paper.getRight());
+  check(w1_ok, "a grip dragged sets W where it is let go, both ends follow, Fit off");
+  check(std::fabs(edge_x - paper.getRight()) < 0.5f,
+        "dragged past the paper, W stops at the paper's edge");
+
+  // Keyboard: Right ×3, then Shift+Left: 0.1 and 1 world unit steps on the 0.1 grid.
+  right->grabKeyboardFocus();
+  proc.setZoneWidth(6.04, false);
+  view.refreshParts();
+  for (int i = 0; i < 3; ++i) {
+    right->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  }
+  const double k1 = proc.zoneWidth();
+  right->keyPressed(juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0));
+  const double k2 = proc.zoneWidth();
+  for (int i = 0; i < 200; ++i) {
+    right->keyPressed(juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0));
+  }
+  const double k3 = proc.zoneWidth();
+  std::printf("editor_check: keys from W 6.04: Right x3 -> %.4f, Shift+Left -> %.4f, Shift+Left "
+              "x200 -> %.4f\n", k1, k2, k3);
+  check(std::fabs(k1 - 6.3) < 1e-9 && std::fabs(k2 - 5.3) < 1e-9 && k3 == bounce::plugin::kMinFieldHalfWidth,
+        "the arrows widen and narrow W by 0.1 (Shift: 1), never under the narrowest");
+
+  // Fit: W is the line's reach (the default line: 6); a drag of the line's right end moves it.
+  proc.setZoneWidth(3.0, false);
+  view.refreshParts();
+  fit_words->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)); // Fixed -> Fit the line
+  paint();
+  const double f0 = proc.zoneWidth();
+  const bool fit_on = proc.pitchMap().field_fit;
+  double y_end = 0.0;
+  {
+    const auto c = proc.getSetup().curve.segments.back().control[2];
+    float hx = 0.0f, hy = 0.0f;
+    view.worldToScreen(c.x, c.y, hx, hy);
+    const Mouse mouse{view};
+    const juce::Point<float> down(hx, hy);
+    view.mouseDown(mouse.at(down, down));
+    view.mouseDrag(mouse.at(down + juce::Point<float>(90.0f, 0.0f), down));
+    paint();
+    view.mouseUp(mouse.at(down + juce::Point<float>(90.0f, 0.0f), down));
+    paint();
+  }
+  const auto after = proc.getSetup();
+  const auto end = after.curve.segments.back().control[2];
+  y_end = end.y;
+  const double reach = bounce::plugin::line_reach(after.curve);
+  const double f1 = proc.zoneWidth();
+  // The guide's outer line on the right: x = W, meeting the line at its end.
+  const auto& gd = view.noteGuideShown();
+  bool outer_meets = false;
+  for (const auto& l : gd.lines) {
+    if (l.edge == gd.zones && l.x > 0.0) {
+      double y = 0.0;
+      outer_meets = l.x == end.x && l.meets && l.shown() &&
+                    bounce::plugin::guide::lowest_crossing(after.curve, l.x, y) && y == l.y &&
+                    l.y <= y_end;
+    }
+  }
+  const auto m = proc.pitchMap();
+  int top = 0;
+  for (int z = 0; z < bounce::plugin::zone_count(m); ++z) {
+    top = std::max(top, bounce::plugin::zone_pitch(m, z));
+  }
+  std::printf("editor_check: Fit: W %.4f (the line reaches %.4f); the right end dragged 90 px: "
+              "end x %.4f, W %.4f, grip there %s, its note %d (top %d), the outer guide line meets "
+              "it %s\n", f0, 6.0, end.x, f1, grip_at(f1, right, 1) ? "yes" : "no",
+              bounce::plugin::position_pitch(m, end.x), top, outer_meets ? "yes" : "no");
+  check(fit_on && f0 == 6.0, "Fit the line: W is the line's reach");
+  check(f1 == reach && f1 == end.x && grip_at(f1, right, 1) &&
+            view.pitchShown().field_half_width == f1 &&
+            bounce::plugin::position_pitch(m, end.x) == top && outer_meets,
+        "with Fit, a dragged end takes W along: it plays the top note, the guide's outer line meets it");
+
+  // The host's state: Fit and W saved, restored into another processor; Fixed has no field_fit.
+  const auto blob = saved(proc);
+  const juce::String json = juce::String::fromUTF8(static_cast<const char*>(blob.getData()),
+                                                   static_cast<int>(blob.getSize()));
+  BounceAudioProcessor other;
+  other.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+  proc.setZoneWidth(4.5, false);
+  const auto blob2 = saved(proc);
+  const juce::String json2 = juce::String::fromUTF8(static_cast<const char*>(blob2.getData()),
+                                                    static_cast<int>(blob2.getSize()));
+  BounceAudioProcessor third;
+  third.setStateInformation(blob2.getData(), static_cast<int>(blob2.getSize()));
+  std::printf("editor_check: state: Fit in the JSON %s, restored W %.4f fit %s; Fixed 4.5: "
+              "field_fit in the JSON %s, restored W %.4f fit %s\n",
+              json.contains("\"field_fit\": true") ? "yes" : "no", other.zoneWidth(),
+              other.pitchMap().field_fit ? "on" : "off",
+              json2.contains("field_fit") ? "yes" : "no", third.zoneWidth(),
+              third.pitchMap().field_fit ? "on" : "off");
+  check(json.contains("\"field_fit\": true") && other.zoneWidth() == f1 &&
+            other.pitchMap().field_fit && !json2.contains("field_fit") &&
+            third.zoneWidth() == 4.5 && !third.pitchMap().field_fit,
+        "W and Fit go into the host's state and come back from it");
+
+  // Played: W changed at the same block in two runs gives the same MIDI, unlike no change.
+  const auto run = [&](BounceAudioProcessor& p, double w_after) {
+    constexpr double kSr = 48000.0;
+    constexpr int kBlock = 256;
+    p.setZoneWidth(4.5, false);
+    p.prepareToPlay(kSr, kBlock);
+    juce::AudioBuffer<float> buffer(0, kBlock);
+    juce::MidiBuffer midi;
+    midi.ensureSize(2048);
+    p.resetPlay();
+    for (int k = 0; k < 4; ++k) {
+      p.processBlock(buffer, midi);
+    }
+    p.play();
+    std::uint64_t h = 1469598103934665603ull;
+    long ons = 0;
+    const int blocks = static_cast<int>(8.0 * kSr / kBlock);
+    for (int b = 0; b < blocks; ++b) {
+      if (b == blocks / 2) {
+        p.setZoneWidth(w_after, false); // as a grip does, while playing
+      }
+      p.processBlock(buffer, midi);
+      for (const auto meta : midi) {
+        ons += ((meta.data[0] & 0xF0) == 0x90 && meta.data[2] > 0) ? 1 : 0;
+        for (int k = 0; k < meta.numBytes; ++k) {
+          h = (h ^ meta.data[k]) * 1099511628211ull;
+        }
+        h = (h ^ static_cast<std::uint64_t>(b * kBlock + meta.samplePosition)) * 1099511628211ull;
+      }
+    }
+    p.resetPlay();
+    for (int k = 0; k < 4; ++k) {
+      p.processBlock(buffer, midi);
+    }
+    return std::pair<std::uint64_t, long>{h, ons};
+  };
+  const auto a = run(third, 9.0);
+  const auto b = run(third, 9.0);
+  const auto c = run(third, 4.5);
+  std::printf("editor_check: 8 s, 24 balls, W 4.5 -> 9 at 4 s: %ld note-ons, hash %016llx / "
+              "%016llx; without the change %016llx\n", a.second,
+              static_cast<unsigned long long>(a.first), static_cast<unsigned long long>(b.first),
+              static_cast<unsigned long long>(c.first));
+  check(a.second > 0 && a == b && a.first != c.first,
+        "a change while playing is heard, and replays the same MIDI");
+
+  // Classic: no keyboard, no grips; Fixed / Fit faint.
+  set_value(proc, pid::kPitchSource, 1.0f);
+  paint();
+  std::printf("editor_check: Classic: grips shown %s, the width choice enabled %s\n",
+              right->isVisible() || left->isVisible() ? "yes" : "no",
+              fit_words->isEnabled() ? "yes" : "no");
+  check(!right->isVisible() && !left->isVisible() && !fit_words->isEnabled(),
+        "Classic: no grips, the width choice faint");
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   sizes();
@@ -1367,6 +1599,7 @@ int main() {
   status_line();
   custom_notes();
   note_guide();
+  zone_width();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

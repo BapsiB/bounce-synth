@@ -130,6 +130,13 @@ public:
   // setCustomMask tells the host the state changed (no parameter moved). Message thread.
   std::uint16_t customMask() const noexcept { return custom_mask_.load(std::memory_order_relaxed); }
   void setCustomMask(std::uint16_t mask);
+  // B7.11: the note zones' width, |x| from 0 to W (world units), or W fitted to the line's
+  // outermost reach. Like the Custom notes: setup state (saved with the setup, presets and
+  // the host's state), no host parameter; the audio thread reads W at each block, so the
+  // next hits follow. With fit, W comes from the line (and follows it in setSetup); without,
+  // W = max(w, kMinFieldHalfWidth). Tells the host its state changed. Message thread.
+  void setZoneWidth(double w, bool fit);
+  double zoneWidth() const noexcept { return field_half_width_.load(std::memory_order_relaxed); }
   // B5.7: the editor's paper, orbit trace and size, saved with the setup (setSetup keeps
   // them as they are). Message thread.
   ViewPrefs viewPrefs() const;
@@ -234,6 +241,8 @@ private:
   std::atomic<bool> block_timing_{false};
   std::atomic<std::uint16_t> custom_mask_{kAllSemitones}; // B7.3; the audio thread reads it
   static_assert(std::atomic<std::uint16_t>::is_always_lock_free);
+  std::atomic<double> field_half_width_{kDefaultFieldHalfWidth}; // B7.11; the audio thread reads it
+  static_assert(std::atomic<double>::is_always_lock_free);
   std::atomic<std::uint64_t> blk_count_{0}, blk_cpu_sum_{0}, blk_cpu_max_{0}, blk_wall_max_{0},
       blk_over_cpu_{0}, blk_over_wall_{0};
   std::atomic<int> blk_samples_{0};

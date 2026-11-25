@@ -112,6 +112,155 @@ Caption& BounceView::caption(const juce::String& text, float height, float alpha
   return keep(std::make_unique<Caption>(look_, ctx_, text, height, alpha));
 }
 
+// ---- B7.11: the grips on the keyboard's ends -----------------------------------------------
+
+// A narrow mark on one end of the paper's keyboard: dragged sideways it sets the zones'
+// width W (both ends move, mirrored); with the focus, Left / Right (Up / Down) widen or
+// narrow it by 0.1 world units, Shift by 1. Drawn faint, darker under the pointer, while
+// dragged and with the focus (a box round it then, as the parts' focus).
+class BounceView::ZoneGrip : public juce::Component, public juce::SettableTooltipClient {
+public:
+  static constexpr int kWidth = 12;
+
+  ZoneGrip(BounceView& view, int side) : view_(view), side_(side) {
+    setTitle(side > 0 ? "Note zones' end" : "Note zones' end, left");
+    setDescription("Drag sideways to set how far the note zones reach; Left and Right with "
+                   "the focus, Shift for bigger steps");
+    setTooltip("The note zones' width: drag sideways (Shift + arrows with the focus for bigger steps)");
+    setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+    setWantsKeyboardFocus(side > 0); // one grip on the Tab path; both take the mouse
+    setRepaintsOnMouseActivity(true);
+  }
+
+  void paint(juce::Graphics& g) override {
+    const auto& look = view_.look_;
+    const auto r = getLocalBounds().toFloat();
+    const bool lit = isMouseOverOrDragging() || hasKeyboardFocus(false);
+    const float cx = r.getCentreX();
+    // Two short strokes either side of the keyboard's end: a grip, not a key.
+    g.setColour(look.inkColour(lit ? 0.85f : 0.4f));
+    for (const float dx : {-2.5f, 2.5f}) {
+      g.fillRect(juce::Rectangle<float>(cx + dx - 0.6f, r.getY() + 4.0f, 1.2f, r.getHeight() - 8.0f));
+    }
+    if (hasKeyboardFocus(false)) {
+      g.setColour(look.inkColour(0.7f));
+      g.drawRect(r.reduced(0.5f), 1.0f);
+    }
+  }
+
+  void mouseDown(const juce::MouseEvent& e) override { view_.dragZoneEdge(viewX(e)); }
+  void mouseDrag(const juce::MouseEvent& e) override { view_.dragZoneEdge(viewX(e)); }
+
+  bool keyPressed(const juce::KeyPress& k) override {
+    const int step = k.getModifiers().isShiftDown() ? 10 : 1;
+    const int code = k.getKeyCode();
+    int dir = 0;
+    if (code == juce::KeyPress::rightKey || code == juce::KeyPress::upKey) {
+      dir = side_ > 0 || code == juce::KeyPress::upKey ? 1 : -1;
+    } else if (code == juce::KeyPress::leftKey || code == juce::KeyPress::downKey) {
+      dir = side_ > 0 || code == juce::KeyPress::downKey ? -1 : 1;
+    }
+    if (dir == 0) {
+      return false;
+    }
+    view_.nudgeZoneWidth(dir * step);
+    return true;
+  }
+  void focusGained(FocusChangeType) override { repaint(); }
+  void focusLost(FocusChangeType) override { repaint(); }
+
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
+    struct Value : juce::AccessibilityValueInterface {
+      explicit Value(BounceView& v) : view(v) {}
+      bool isReadOnly() const override { return true; }
+      double getCurrentValue() const override { return view.edit_setup_.pitch.field_half_width; }
+      void setValue(double) override {}
+      juce::String getCurrentValueAsString() const override {
+        return view.width_text_ != nullptr ? view.width_text_->text() : juce::String();
+      }
+      void setValueAsString(const juce::String&) override {}
+      AccessibleValueRange getRange() const override { return {}; }
+      BounceView& view;
+    };
+    return std::make_unique<juce::AccessibilityHandler>(
+        *this, juce::AccessibilityRole::slider, juce::AccessibilityActions(),
+        juce::AccessibilityHandler::Interfaces(std::make_unique<Value>(view_)));
+  }
+
+private:
+  float viewX(const juce::MouseEvent& e) const {
+    return e.getEventRelativeTo(&view_).position.x;
+  }
+
+  BounceView& view_;
+  int side_;
+};
+
+juce::Component* BounceView::zoneGrip(int side) const { return grips_[side > 0 ? 1 : 0]; }
+
+void BounceView::dragZoneEdge(float view_x) {
+  double wx = 0.0, wy = 0.0;
+  screenToWorld(view_x, 0.0f, wx, wy);
+  double w = std::fabs(wx - curveCenterX());
+  const double thr = snapThresholdWorldX();
+  const double reach = line_reach(edit_setup_.curve);
+  const double paper = std::min(-vp_.x_min, vp_.x_max);
+  if (reach > 0.0 && std::fabs(w - reach) <= thr) {
+    w = reach; // the line's end (as Fit would, but fixed)
+  } else if (std::fabs(w - paper) <= thr || w > paper) {
+    w = paper; // the paper's edge
+  }
+  proc_.setZoneWidth(std::max(w, kMinFieldHalfWidth), false);
+  syncFromParameters();
+  layoutZoneGrips();
+  updateParts();
+  repaint(canvasBounds());
+}
+
+void BounceView::nudgeZoneWidth(int steps) {
+  // On the 0.1 grid: a first step from an odd W (a fitted one) lands on the grid.
+  constexpr double kStep = 0.1;
+  const double paper = std::min(-vp_.x_min, vp_.x_max);
+  const double w0 = edit_setup_.pitch.field_half_width;
+  double k = steps > 0 ? std::floor(w0 / kStep + 1e-9) : std::ceil(w0 / kStep - 1e-9);
+  k += steps;
+  const double w = std::clamp(k * kStep, kMinFieldHalfWidth, std::max(paper, w0));
+  proc_.setZoneWidth(w, false);
+  syncFromParameters();
+  layoutZoneGrips();
+  updateParts();
+  repaint(canvasBounds());
+}
+
+void BounceView::setZoneFit(bool fit) {
+  proc_.setZoneWidth(edit_setup_.pitch.field_half_width, fit);
+  syncFromParameters();
+  layoutZoneGrips();
+  updateParts();
+  repaint(canvasBounds());
+}
+
+void BounceView::layoutZoneGrips() {
+  const bool shown = guide_look_ == guide::Look::Keys &&
+                     sanitized(edit_setup_.pitch).source == PitchSource::Position;
+  const auto band = noteNamesBand();
+  const auto paper = canvasBounds();
+  const double w = sanitized(edit_setup_.pitch).field_half_width;
+  for (int i = 0; i < 2; ++i) {
+    auto* grip = grips_[static_cast<std::size_t>(i)];
+    if (grip == nullptr) {
+      continue;
+    }
+    float sx = 0.0f, sy = 0.0f;
+    worldToScreen(curveCenterX() + (i == 0 ? -w : w), 0.0, sx, sy);
+    const int half = ZoneGrip::kWidth / 2;
+    const int x = std::clamp(static_cast<int>(std::lround(sx)), paper.getX() + half,
+                             paper.getRight() - half);
+    grip->setBounds(x - half, band.getY() - 3, ZoneGrip::kWidth, band.getHeight() + 6);
+    grip->setVisible(shown);
+  }
+}
+
 BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     : proc_(p), look_(look), play_btn_(look, GlyphButton::Kind::PlayPause),
       reset_btn_(look, GlyphButton::Kind::Reset), trace_btn_(look, GlyphButton::Kind::Trace) {
@@ -121,6 +270,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   edit_setup_ = proc_.getSetup();
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
+  fit_zones(edit_setup_); // B7.11
   if (edit_setup_.balls.empty() ||
       static_cast<int>(edit_setup_.balls.size()) != edit_setup_.line_count) {
     regenerate_line_balls(edit_setup_);
@@ -232,6 +382,21 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
       look_, ctx_, "Transpose", transpose,
       Spec{1.0f, 6.0f, false, [](float v) { return signed_text(static_cast<int>(std::lround(v)), " st"); }}));
   transpose_num_->setTip("Semitones added to every Position note");
+  // B7.11: how far the zones reach: as set (by the grips on the keyboard's ends), or to the
+  // line's ends, following it as it is reshaped.
+  width_caption_ = &caption("width");
+  width_words_ = &keep(std::make_unique<WordChoice>(
+      look_, ctx_, "Note zones' width", juce::StringArray{"Fixed", "Fit the line"},
+      [this] { return edit_setup_.pitch.field_fit ? 1 : 0; },
+      [this](int i) { setZoneFit(i == 1); }));
+  width_words_->setTips({"Fixed: as far as you drag the keyboard's ends on the paper",
+                         "Fit the line: the zones reach the line's ends and follow it as you "
+                         "reshape it"});
+  width_text_ = &caption({}, part_type::kBody, 0.6f);
+  width_text_->setJustification(juce::Justification::centredRight);
+  for (const int side : {-1, 1}) {
+    grips_[side > 0 ? 1 : 0] = &keep(std::make_unique<ZoneGrip>(*this, side));
+  }
 
   // ---- Notes: length and velocity.
   length_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Note length", length_mode,
@@ -334,7 +499,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, balls_num_, time_words_, gravity_num_,
              fall_words_, tempo_num_, source_words_, scale_words_, keys_, root_num_, range_num_,
-             transpose_num_, length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
+             transpose_num_, width_words_, grips_[1], length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
              restart_words_}) {
       c->setExplicitFocusOrder(order++);
@@ -410,6 +575,9 @@ double BounceView::maybeSnapX(double wx) const {
 
 void BounceView::syncFromParameters() {
   edit_setup_.pitch = proc_.pitchMap(); // B2.7: the zones follow the Pitch parameters
+  // B7.11: with Fit, W from this copy's line: a drag not yet handed over is ahead of the
+  // processor's.
+  fit_zones(edit_setup_);
   const double g = proc_.gravity();
   if (edit_setup_.gravity != g) {
     edit_setup_.gravity = g;
@@ -498,6 +666,7 @@ void BounceView::applyDrag(HandleId id, double wx, double wy) {
   }
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
+  fit_zones(edit_setup_); // B7.11: with Fit, the zones follow the line as it is dragged
   // B1.8 (D49): handed to the processor at the next vertical blank (handOverSetup), not at
   // every event: each hand-over stages a whole program that the next event would replace.
   setup_pending_ = true;
@@ -1254,6 +1423,7 @@ void BounceView::resized() {
   }
   // B7.1: along the paper's top, from its left edge, clear of the note names along its foot.
   status_->setBounds(statusBounds());
+  layoutZoneGrips(); // B7.11
 
   const int top = kRackTop + 12 + 26; // under a panel's title and its rule
   // ---- Motion.
@@ -1291,6 +1461,11 @@ void BounceView::resized() {
     r3.add(*range_num_, range_num_->idealWidth(), 6);
     r3.add(*pitch_captions_[2], pitch_captions_[2]->idealWidth(), 2);
     r3.add(*transpose_num_, transpose_num_->idealWidth(), 0);
+    // B7.11: the zones' width.
+    Row r4{col.getX(), r3.y + kRowH + 4};
+    r4.add(*width_caption_, width_caption_->idealWidth(), 6);
+    r4.add(*width_words_, width_words_->idealWidth(), 6);
+    width_text_->setBounds(r4.x, r4.y, col.getRight() - r4.x, kRowH);
   }
   // ---- Notes.
   {
@@ -1382,6 +1557,7 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
                                   << (snap.snapped_y ? " same_y" : ""));
   }
   applyDrag(drag_, wx, wy);
+  layoutZoneGrips(); // B7.11: with Fit, the keyboard's ends follow the line
   repaint(canvasBounds()); // the handles and guides; the line's grains follow at the next frame
 }
 
@@ -1486,6 +1662,18 @@ void BounceView::updateParts() {
              juce::String(note_name(hi).c_str());
     }
     range_text_->setText(text);
+  }
+  {
+    // B7.11: how much of the paper's width the zones cover (both sides); in Classic, nothing
+    // to set.
+    const double paper = std::min(-vp_.x_min, vp_.x_max);
+    const double w = sanitized(edit_setup_.pitch).field_half_width;
+    width_text_->setText(position ? juce::String(static_cast<int>(std::lround(100.0 * w / paper))) +
+                                        " % of the paper"
+                                  : juce::String());
+    width_words_->setEnabled(position);
+    width_caption_->setEnabled(position);
+    layoutZoneGrips();
   }
   const auto mode = notes_.length;
   length_num_->setVisible(mode == LengthMode::Fixed);

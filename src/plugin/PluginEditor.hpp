@@ -102,6 +102,18 @@ public:
   // stale).
   int overlayInkOutside() const;
   int overlayStalePixels() const;
+  // B7.11: the note zones' width. A grip on each end of the keyboard along the paper's foot
+  // (side −1 left, +1 right; mirrored, so either sets W): dragged sideways, or with the
+  // keyboard (the right one is on the Tab path: Left / Right, Shift for ten steps). Either
+  // turns Fit off. Fit (the Pitch panel's Fixed / Fit the line) makes W the line's reach.
+  juce::Component* zoneGrip(int side) const;
+  // Sets W from the view's x of the dragged grip (snapped to the line's reach and the paper's
+  // edge within 6 px) or by `steps` of 0.1 world units (keys). Tools call them as the grips do.
+  void dragZoneEdge(float view_x);
+  void nudgeZoneWidth(int steps);
+  void setZoneFit(bool fit);
+  // The grips' place: on the keyboard's ends, ±W (clamped to the paper).
+  void layoutZoneGrips();
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
@@ -285,6 +297,13 @@ private:
   DragNumber* root_num_ = nullptr;
   DragNumber* range_num_ = nullptr;
   DragNumber* transpose_num_ = nullptr;
+  // B7.11: the zones' width: Fixed / Fit the line, how much of the paper they cover, and the
+  // grips on the keyboard's ends.
+  Caption* width_caption_ = nullptr;
+  WordChoice* width_words_ = nullptr;
+  Caption* width_text_ = nullptr;
+  class ZoneGrip;
+  std::array<ZoneGrip*, 2> grips_{};
   // Notes.
   WordChoice* length_words_ = nullptr;
   DragNumber* length_num_ = nullptr;

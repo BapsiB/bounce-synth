@@ -291,6 +291,14 @@ private:
 LiveSetup make_default_live_setup();
 void sync_shared_controls(LiveSetup& setup);
 void recompute_domain(LiveSetup& setup);
+// B7.11: the line's outermost reach, max |x| over the curve itself (its ends and where a
+// piece turns back in x), each value as bounce::core::curve::eval gives it, so a vertical
+// line at ±reach meets the curve there exactly (at an end: eval(1).x is the control's x).
+// 0 for an empty line.
+double line_reach(const bounce::core::curve::CompiledPiecewiseBezier& line);
+// B7.11: with pitch.field_fit, W = the line's reach (at least kMinFieldHalfWidth); else
+// nothing. Call after the line changes.
+void fit_zones(LiveSetup& setup);
 // Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
 void regenerate_line_balls(LiveSetup& setup);

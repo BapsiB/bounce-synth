@@ -155,7 +155,8 @@ TEST_CASE("B7.2 each line meets the curve where its note sounds, every scale and
                   // One key per zone and side, the Root's across the centre; each the note its
                   // zone plays, from its zone's edge to the next.
                   CHECK(static_cast<int>(g.keys.size()) == 2 * n - 1);
-                  CHECK(static_cast<int>(g.lines.size()) == 2 * (n - 1));
+                  // B7.11: and the field's outer edge, ±W, on each side.
+                  CHECK(static_cast<int>(g.lines.size()) == 2 * n);
                   for (const auto& k : g.keys) {
                     CHECK(k.note == zone_pitch(m, k.zone));
                     CHECK(k.x1 > k.x0);
@@ -178,13 +179,23 @@ TEST_CASE("B7.2 each line meets the curve where its note sounds, every scale and
                     // Its x is a zone edge, bit for bit as the audio thread cuts the zones:
                     // the note outward of it from x on, the one inward just below.
                     REQUIRE(l.edge >= 1);
-                    REQUIRE(l.edge < n);
-                    CHECK(a == zone_lower_bound(w, n, l.edge));
-                    CHECK(zone_of_x(l.x, w, n) == l.edge);
-                    CHECK(zone_of_x(std::nextafter(a, 0.0), w, n) == l.edge - 1);
-                    // Lit by the two zones it parts; darker at an octave of the Root.
-                    CHECK(l.lit_a == l.edge - 1);
-                    CHECK(l.lit_b == l.edge);
+                    REQUIRE(l.edge <= n);
+                    if (l.edge == n) {
+                      // B7.11: the outer edge, x = ±W: the top zone on both sides of it.
+                      CHECK(a == w);
+                      CHECK(zone_of_x(l.x, w, n) == n - 1);
+                      CHECK(zone_of_x(std::nextafter(a, 0.0), w, n) == n - 1);
+                      CHECK(l.lit_a == n - 1);
+                      CHECK(l.lit_b == -1);
+                    } else {
+                      CHECK(a == zone_lower_bound(w, n, l.edge));
+                      CHECK(zone_of_x(l.x, w, n) == l.edge);
+                      CHECK(zone_of_x(std::nextafter(a, 0.0), w, n) == l.edge - 1);
+                      // Lit by the two zones it parts.
+                      CHECK(l.lit_a == l.edge - 1);
+                      CHECK(l.lit_b == l.edge);
+                    }
+                    // Darker at an octave of the Root.
                     CHECK(l.octave == (l.edge % notes_per_octave(scale_mask(m)) == 0));
                     // It rises straight from the keyboard and ends on the curve, at its own x.
                     CHECK(l.foot_x == view.sx(l.x));
@@ -239,7 +250,7 @@ TEST_CASE("B7.2 the guide's tops against brute force, and what it shows") {
   for (const auto& l : g.lines) {
     shown += l.shown() ? 1 : 0;
   }
-  CHECK(shown == 28); // every edge within |x| < 6 rises to the bowl
+  CHECK(shown == 30); // every edge within |x| < 6 rises to the bowl, and ±6 meets its ends
   int octave_lines = 0;
   for (const auto& l : g.lines) {
     octave_lines += l.octave ? 1 : 0;

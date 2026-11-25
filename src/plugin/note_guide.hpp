@@ -46,7 +46,8 @@ struct Key {
 };
 
 struct Line {
-  int edge = 0;       // the zone whose lower edge this is (zone_lower_bound(edge))
+  int edge = 0;       // the zone whose lower edge this is (zone_lower_bound(edge)); B7.11:
+                      // edge == zones for the field's outer edge, x = ±W
   int lit_a = -1;     // the zones that light it: the two it parts (edge − 1 and edge)
   int lit_b = -1;
   bool octave = false; // the lower edge of an octave of the Root

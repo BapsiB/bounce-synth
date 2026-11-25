@@ -344,6 +344,56 @@ void recompute_domain(LiveSetup& setup) {
   setup.domain_max = xmax;
 }
 
+double line_reach(const bounce::core::curve::CompiledPiecewiseBezier& line) {
+  using bounce::core::curve::BezierKind;
+  using bounce::core::curve::eval;
+  double reach = 0.0;
+  const auto take = [&](const bounce::core::curve::CompiledBezierSegment& seg, double s) {
+    if (s >= 0.0 && s <= 1.0) {
+      const double a = std::fabs(eval(seg, s).x);
+      if (std::isfinite(a)) {
+        reach = std::max(reach, a);
+      }
+    }
+  };
+  for (const auto& seg : line.segments) {
+    take(seg, 0.0);
+    take(seg, 1.0);
+    const auto& c = seg.control;
+    if (seg.kind == BezierKind::Quadratic) {
+      // x'(s) = 0 at s = (x0 − x1) / (x0 − 2 x1 + x2).
+      const double d = c[0].x - 2.0 * c[1].x + c[2].x;
+      if (d != 0.0) {
+        take(seg, (c[0].x - c[1].x) / d);
+      }
+    } else {
+      // x'(s)/3 = a s² + b s + k, from the cubic's Bernstein form.
+      const double k = c[1].x - c[0].x;
+      const double b = 2.0 * (c[2].x - 2.0 * c[1].x + c[0].x);
+      const double a = c[3].x - 3.0 * c[2].x + 3.0 * c[1].x - c[0].x;
+      if (a == 0.0) {
+        if (b != 0.0) {
+          take(seg, -k / b);
+        }
+      } else {
+        const double disc = b * b - 4.0 * a * k;
+        if (disc >= 0.0) {
+          const double r = std::sqrt(disc);
+          take(seg, (-b - r) / (2.0 * a));
+          take(seg, (-b + r) / (2.0 * a));
+        }
+      }
+    }
+  }
+  return reach;
+}
+
+void fit_zones(LiveSetup& setup) {
+  if (setup.pitch.field_fit) {
+    setup.pitch.field_half_width = std::max(line_reach(setup.curve), kMinFieldHalfWidth);
+  }
+}
+
 namespace {
 // B6.1: a JSON string literal: UTF-8 bytes as they are; quote, backslash and control
 // characters escaped.
@@ -419,7 +469,11 @@ std::string setup_to_json(const LiveSetup& setup) {
       }
     }
     out << "], \"range_octaves\": " << m.range_octaves << ", \"transpose\": " << m.transpose
-        << ", \"field_half_width\": " << fmt_num(m.field_half_width) << "},\n";
+        << ", \"field_half_width\": " << fmt_num(m.field_half_width);
+    if (m.field_fit) {
+      out << ", \"field_fit\": true"; // B7.11; absent: false (setups saved before)
+    }
+    out << "},\n";
   }
   {
     const NoteShape& n = setup.notes;
@@ -915,6 +969,14 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
           note("pitch.field_half_width unusable (> 0): default kept");
         }
       }
+      // B7.11: W fits the line (absent in setups saved before: false, W as saved).
+      if (const JsonValue* v = p->get("field_fit")) {
+        if (v->kind == JsonValue::Kind::Bool) {
+          m.field_fit = v->boolean;
+        } else {
+          note("pitch.field_fit unusable (true or false): false kept");
+        }
+      }
     }
     out.pitch = sanitized(m);
   }
@@ -1151,6 +1213,7 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
   }
   sync_shared_controls(out);
   recompute_domain(out); // domain_min / domain_max in the text are informative only
+  fit_zones(out);        // B7.11: W as the line reaches (the saved W already is)
   setup = std::move(out);
   return true;
 }

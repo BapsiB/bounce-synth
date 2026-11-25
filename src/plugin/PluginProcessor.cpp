@@ -21,6 +21,7 @@ std::uint64_t wallNs() noexcept {
 void normalise(LiveSetup& setup) {
   sync_shared_controls(setup);
   recompute_domain(setup);
+  fit_zones(setup); // B7.11
   for (auto& b : setup.balls) {
     b.init.g = setup.gravity;
   }
@@ -164,6 +165,7 @@ PitchParams BounceAudioProcessor::pitchFromParams() const noexcept {
   pp.range_octaves = range_param_->get();
   pp.transpose = transpose_param_->get();
   pp.custom_mask = custom_mask_.load(std::memory_order_relaxed); // B7.3
+  pp.field_half_width = field_half_width_.load(std::memory_order_relaxed); // B7.11
   return pp;
 }
 
@@ -175,6 +177,7 @@ void BounceAudioProcessor::pushPitchToParams(const PitchMap& pitch) {
   setParam(*range_param_, static_cast<float>(m.range_octaves));
   setParam(*transpose_param_, static_cast<float>(m.transpose));
   custom_mask_.store(m.custom_mask, std::memory_order_relaxed); // B7.3
+  field_half_width_.store(m.field_half_width, std::memory_order_relaxed); // B7.11
 }
 
 void BounceAudioProcessor::setCustomMask(std::uint16_t mask) {
@@ -187,6 +190,25 @@ void BounceAudioProcessor::setCustomMask(std::uint16_t mask) {
     setup_.pitch.custom_mask = mask;
   }
   // No parameter moved: tell the host its saved state is out of date.
+  updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
+}
+
+void BounceAudioProcessor::setZoneWidth(double w, bool fit) {
+  {
+    std::lock_guard<std::mutex> lock(setup_mutex_);
+    PitchMap& m = setup_.pitch;
+    const double before = field_half_width_.load(std::memory_order_relaxed);
+    const bool fit_before = m.field_fit;
+    m.field_fit = fit;
+    if (!fit) {
+      m.field_half_width = std::isfinite(w) ? std::max(w, kMinFieldHalfWidth) : before;
+    }
+    fit_zones(setup_);
+    if (m.field_half_width == before && fit == fit_before) {
+      return;
+    }
+    field_half_width_.store(m.field_half_width, std::memory_order_relaxed);
+  }
   updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 }
 
@@ -330,6 +352,7 @@ BounceAudioProcessor::BounceAudioProcessor()
   setup_ = make_default_live_setup(); // gravity 11, one ball: the parameters' defaults
   normalise(setup_);
   custom_mask_.store(sanitized(setup_.pitch).custom_mask); // B7.3
+  field_half_width_.store(sanitized(setup_.pitch).field_half_width); // B7.11
   syncSetupFromParamsLocked();
   rt_ = std::make_unique<RtEngine>(setup_);
   rt_->bind_params(param_source_.get());
@@ -589,6 +612,8 @@ void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
   pushSetupToParams(s.gravity, s.line_count);
   std::lock_guard<std::mutex> lock(setup_mutex_);
   s.view = setup_.view; // B5.7: the editor's view changes only through setViewPrefs
+  // B7.11: the setup's W wins (with Fit, the reach of its line, worked out by normalise).
+  field_half_width_.store(sanitized(s.pitch).field_half_width, std::memory_order_relaxed);
   setup_ = std::move(s);
   syncSetupFromParamsLocked();
   // Stopped: the audio side shows it at t = 0 at once. Running: kept for the next start.

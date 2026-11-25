@@ -217,6 +217,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_glow.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_presets.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_note_guide.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_zone_width.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

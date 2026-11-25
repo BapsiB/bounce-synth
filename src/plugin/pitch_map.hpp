@@ -80,6 +80,8 @@ inline constexpr int kMinTranspose = -24;
 inline constexpr int kMaxTranspose = 24;
 inline constexpr int kDefaultPitchRoot = 48; // C3: the centre; 2 octaves up is C5 = 72
 inline constexpr double kDefaultFieldHalfWidth = 6.0; // the default line's edge, |x| = 6
+// B7.11: the narrowest field the editor sets (world units; a setup may hold any W > 0).
+inline constexpr double kMinFieldHalfWidth = 0.25;
 
 struct PitchMap {
   PitchSource source = PitchSource::Position;
@@ -89,6 +91,9 @@ struct PitchMap {
   int range_octaves = 2;         // kMinRangeOctaves … kMaxRangeOctaves
   int transpose = 0;             // semitones, kMinTranspose … kMaxTranspose; Position only
   double field_half_width = kDefaultFieldHalfWidth; // world units, finite and > 0
+  // B7.11: W follows the line's outermost reach (live_playback.hpp, fit_zones); when set,
+  // field_half_width holds the reach of the setup's own line.
+  bool field_fit = false;
 
   bool operator==(const PitchMap&) const = default;
 };
@@ -147,7 +152,9 @@ inline PitchMap sanitized(PitchMap m) {
 // B2.7: the part of the mapping the host parameters hold (Pitch source, Root, Scale, Range,
 // Transpose). B7.3: and the custom scale's mask, which is no host parameter (the processor
 // keeps it in an atomic, saved with the setup) but changes live the same way, from the next
-// hit. The field's half-width stays in the setup only.
+// hit. B7.11: and the field's half-width W, no host parameter either (the processor keeps
+// it in an atomic as well, saved with the setup): a change is heard from the next hits.
+// Whether W fits the line stays in the setup (the message thread works W out from it).
 struct PitchParams {
   PitchSource source = PitchSource::Position;
   int root = kDefaultPitchRoot;
@@ -155,12 +162,14 @@ struct PitchParams {
   int range_octaves = 2;
   int transpose = 0;
   std::uint16_t custom_mask = kAllSemitones; // B7.3
+  double field_half_width = kDefaultFieldHalfWidth; // B7.11
 
   bool operator==(const PitchParams&) const = default;
 };
 
 inline PitchParams pitch_params_of(const PitchMap& m) {
-  return {m.source, m.root, m.scale, m.range_octaves, m.transpose, m.custom_mask};
+  return {m.source, m.root, m.scale, m.range_octaves, m.transpose, m.custom_mask,
+          m.field_half_width};
 }
 
 // `m` with the parameters' fields, sanitized. No allocation (the audio thread calls it).
@@ -171,6 +180,7 @@ inline PitchMap with_pitch_params(PitchMap m, const PitchParams& p) {
   m.range_octaves = p.range_octaves;
   m.transpose = p.transpose;
   m.custom_mask = p.custom_mask;
+  m.field_half_width = p.field_half_width; // B7.11
   return sanitized(m);
 }
 

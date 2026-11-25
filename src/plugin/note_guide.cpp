@@ -155,6 +155,13 @@ void build(NoteGuide& out, Look look, const PitchMap& pitch_in, const CompiledPi
       add_line(e, x, view.sx(x), e - 1, e, e % k == 0);
     }
   }
+  // B7.11: the field's outer edge, ±W (the keyboard's end, where the editor's grips are):
+  // past it the top note sounds on. With Fit, W is the line's reach, so this line meets the
+  // line's outermost end.
+  for (const int side : {-1, 1}) {
+    const double x = side * w;
+    add_line(n, x, view.sx(x), n - 1, -1, n % k == 0);
+  }
 }
 
 } // namespace bounce::plugin::guide
