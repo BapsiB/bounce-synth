@@ -91,11 +91,15 @@ bool locate_bezier_at_x(const bounce::core::curve::CompiledPiecewiseBezier& curv
   constexpr double kEps = 1e-9;
   for (std::size_t si = 0; si < curve.segments.size(); ++si) {
     const auto& segment = curve.segments[si];
+    // B7.4: only the controls the piece has (a quadratic's fourth slot is unused, (0, 0)):
+    // taking it widened every quadratic's box to x = 0, so a ball dropped straight down
+    // between a piece and the centre was found on that piece, at its end, in mid-air.
+    const int controls = segment.kind == bounce::core::curve::BezierKind::Quadratic ? 3 : 4;
     double xmin = segment.control[0].x;
     double xmax = segment.control[0].x;
-    for (const auto& p : segment.control) {
-      xmin = std::min(xmin, p.x);
-      xmax = std::max(xmax, p.x);
+    for (int c = 1; c < controls; ++c) {
+      xmin = std::min(xmin, segment.control[static_cast<std::size_t>(c)].x);
+      xmax = std::max(xmax, segment.control[static_cast<std::size_t>(c)].x);
     }
     if (x < xmin - kEps || x > xmax + kEps) {
       continue;

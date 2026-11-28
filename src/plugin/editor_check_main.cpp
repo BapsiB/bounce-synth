@@ -53,6 +53,15 @@
 //      narrowest; Fit makes W the line's reach and follows a dragged end (its note the top one,
 //      the guide's outer line meeting it); W and Fit in the host's state and back; a change
 //      while playing heard and replayed the same; Classic: no grips.
+//  13. B7.4: points added and removed in the real editor: a double-click on the line splits the
+//      piece there (the processor holds the new line at once, the new joint chosen); a
+//      double-click on that joint removes it (the line as it was, to the last bits); on an end:
+//      refused, the status line says why; off the line or while playing: nothing. A click on a
+//      joint then Delete removes it. "The line's points" is on the Tab path after the trace
+//      switch: Left / Right choose, + adds, Delete removes; a joint dragged within 4 px of a note
+//      zone's edge lands on it exactly (8 px off: not); up to 64 pieces (the 65th refused,
+//      said); the edited line goes into the host's state and comes back bit for bit, and plays
+//      the same MIDI twice through processBlock.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -1016,7 +1025,7 @@ void status_line() {
     proc.releaseResources();
   }
   check(counters == 0, "no counter in any state (time, hits, balls, tempo, bar)");
-  check(stopped == "drag the line's ends and handles to shape it",
+  check(stopped == "drag the line's points to shape it; double-click to add or remove one",
         "stopped: the hint to drag the line, alone");
   check(playing.isEmpty(), "playing with nothing to explain: nothing shows");
   check(waiting_balls.contains("balls from the next Play"),
@@ -1586,6 +1595,221 @@ void zone_width() {
         "Classic: no grips, the width choice faint");
 }
 
+// B7.4: adding and removing the line's points, through the real processor and editor.
+void line_points() {
+  std::printf("-- the line's points (B7.4)\n");
+  namespace curve = bounce::core::curve;
+  BounceAudioProcessor proc;
+  proc.setBallCount(12);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto* points = view.linePoints();
+  auto pieces = [&] { return static_cast<int>(proc.getSetup().curve.segments.size()); };
+  const auto line0 = proc.getSetup().curve;
+
+  // On the Tab path, right after the trace switch, named.
+  auto traverser = view.createKeyboardFocusTraverser();
+  const auto path = traverser->getAllComponents(&view);
+  const auto at = std::find(path.begin(), path.end(), points);
+  const bool after_trace = at != path.begin() && at != path.end() &&
+                           (*(at - 1))->getTitle().containsIgnoreCase("trace");
+  std::printf("editor_check: \"%s\" on the Tab path after the trace switch: %s\n",
+              points->getTitle().toRawUTF8(), after_trace ? "yes" : "no");
+  check(after_trace && points->getTitle().isNotEmpty(),
+        "the line's points are on the Tab path, after the trace switch");
+
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  auto event = [&](juce::Point<float> p, int clicks) {
+    return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), clicks,
+                            false);
+  };
+  // A double-click as JUCE sends it: down, up, down, up, then the double-click.
+  auto double_click = [&](juce::Point<float> p) {
+    view.mouseDown(event(p, 1));
+    view.mouseUp(event(p, 1));
+    view.mouseDown(event(p, 2));
+    view.mouseUp(event(p, 2));
+    view.mouseDoubleClick(event(p, 2));
+    view.refreshParts();
+  };
+  auto screen = [&](curve::Vec2 w) {
+    float x = 0.0f, y = 0.0f;
+    view.worldToScreen(w.x, w.y, x, y);
+    return juce::Point<float>(x, y);
+  };
+  auto same_line = [](const curve::CompiledPiecewiseBezier& a, const curve::CompiledPiecewiseBezier& b,
+                      double tol) {
+    if (a.segments.size() != b.segments.size()) {
+      return false;
+    }
+    for (std::size_t i = 0; i < a.segments.size(); ++i) {
+      for (std::size_t c = 0; c < 3; ++c) {
+        const auto& p = a.segments[i].control[c];
+        const auto& q = b.segments[i].control[c];
+        if (std::abs(p.x - q.x) > tol || std::abs(p.y - q.y) > tol) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  // A double-click on the line, on the left piece at about 0.4 of it.
+  const auto on_line = screen(curve::eval(line0.segments[0], 0.4));
+  double_click(on_line);
+  const auto line1 = proc.getSetup().curve;
+  const int chosen1 = view.selectedPoint();
+  std::printf("editor_check: double-click on the line at (%.1f, %.1f): pieces %zu -> %d in the "
+              "processor, chosen point %d, setup pending %s\n", on_line.x, on_line.y,
+              line0.segments.size(), pieces(), chosen1, view.setupPending() ? "yes" : "no");
+  check(pieces() == 3 && chosen1 == 1 && !view.setupPending(),
+        "a double-click on the line adds a point there, handed over at once, chosen");
+  // The halves trace the piece it was: each of their points lies on it (to the sampling).
+  double off = 0.0;
+  for (int k = 0; k <= 40; ++k) {
+    const auto a = curve::eval(line1.segments[k <= 20 ? 0 : 1], (k % 21) / 20.0);
+    double best = 1e9;
+    for (int j = 0; j <= 4000; ++j) {
+      const auto q = curve::eval(line0.segments[0], j / 4000.0);
+      best = std::min(best, std::hypot(a.x - q.x, a.y - q.y));
+    }
+    off = std::max(off, best);
+  }
+  std::printf("editor_check: the new left half lies on the old piece within %.2g world units "
+              "(sampled at 1/4000)\n", off);
+  check(off < 2e-3, "the split keeps the line's shape");
+
+  // A double-click on the new joint removes it: the line as it was.
+  double_click(screen(curve::eval(line1.segments[1], 0.0)));
+  const auto line2 = proc.getSetup().curve;
+  std::printf("editor_check: double-click on the new joint: pieces %d, the line as it was within "
+              "1e-9: %s\n", pieces(), same_line(line2, line0, 1e-9) ? "yes" : "no");
+  check(pieces() == 2 && same_line(line2, line0, 1e-9), "a double-click on a joint removes it");
+
+  // On an end: refused, and said. Off the line: nothing.
+  double_click(screen(curve::eval(line0.segments[0], 0.0)));
+  const juce::String end_said = view.statusText();
+  const int after_end = pieces();
+  double_click(on_line + juce::Point<float>(0.0f, -40.0f));
+  const int after_off = pieces();
+  std::printf("editor_check: double-click on an end: pieces %d, status \"%s\"; 40 px off the "
+              "line: pieces %d\n", after_end, end_said.toRawUTF8(), after_off);
+  check(after_end == 2 && end_said.contains("ends") && after_off == 2,
+        "an end stays (and the paper says why); off the line nothing changes");
+
+  // A click on a joint chooses it; Delete removes it.
+  double_click(on_line);
+  const auto joint = screen(bounce::plugin::line_point(proc.getSetup().curve, 1));
+  view.mouseDown(event(joint, 1));
+  view.mouseUp(event(joint, 1));
+  const int chosen = view.selectedPoint();
+  view.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey));
+  std::printf("editor_check: click on the joint chooses point %d, Delete: pieces %d\n", chosen,
+              pieces());
+  check(chosen == 1 && pieces() == 2, "a click chooses a joint, Delete removes it");
+
+  // The keyboard: Left / Right choose, + adds, Delete removes.
+  points->grabKeyboardFocus();
+  view.selectPoint(0);
+  points->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+  const int k_add = pieces();
+  const int k_chosen = view.selectedPoint();
+  points->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  points->keyPressed(juce::KeyPress(juce::KeyPress::leftKey));
+  const int k_back = view.selectedPoint();
+  points->keyPressed(juce::KeyPress(juce::KeyPress::deleteKey));
+  const int k_del = pieces();
+  points->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  points->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  points->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  const int k_end = view.selectedPoint();
+  std::printf("editor_check: keys: + from the left end -> %d pieces, point %d chosen; right left "
+              "-> %d; Delete -> %d pieces; right x3 stops at point %d\n", k_add, k_chosen, k_back,
+              k_del, k_end);
+  check(k_add == 3 && k_chosen == 1 && k_back == 1 && k_del == 2 && k_end == 2,
+        "the keyboard chooses, adds and removes points");
+
+  // A joint dragged near a note zone's edge lands on it exactly (within 4 px); 8 px off, not.
+  {
+    const auto pitch = view.pitchShown();
+    const int nz = bounce::plugin::zone_count(pitch);
+    const double edge = -bounce::plugin::zone_lower_bound(pitch.field_half_width, nz, 2);
+    const auto j = bounce::plugin::line_point(proc.getSetup().curve, 1);
+    float ex = 0.0f, ey = 0.0f, ex1 = 0.0f, unused = 0.0f;
+    view.worldToScreen(edge, j.y + 1.0, ex, ey);
+    view.worldToScreen(edge + 1.0, j.y + 1.0, ex1, unused);
+    const float px_per_unit = ex1 - ex;
+    auto drag_joint_to = [&](float dx_px) {
+      const auto from = screen(bounce::plugin::line_point(proc.getSetup().curve, 1));
+      const juce::Point<float> to(ex + dx_px, ey);
+      view.mouseDown(event(from, 1));
+      view.mouseDrag(juce::MouseEvent(source, to, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                                      juce::Time::getCurrentTime(), from,
+                                      juce::Time::getCurrentTime(), 1, true));
+      view.mouseUp(event(to, 1));
+      return bounce::plugin::line_point(proc.getSetup().curve, 1).x;
+    };
+    const double near_x = drag_joint_to(2.0f);
+    const double far_x = drag_joint_to(8.0f);
+    const int zone_at = bounce::plugin::zone_of_x(near_x, pitch.field_half_width, nz);
+    const int zone_in = bounce::plugin::zone_of_x(std::nextafter(near_x, 0.0), pitch.field_half_width, nz);
+    std::printf("editor_check: zone edge at x = %.17g (%.1f px a unit): joint dragged 2 px off -> "
+                "x = %.17g (zones %d | %d either side), 8 px off -> x = %.6g\n", edge,
+                static_cast<double>(px_per_unit), near_x, zone_in, zone_at, far_x);
+    check(near_x == edge && zone_at == 2 && zone_in == 1 && far_x != edge,
+          "a joint snaps onto a note zone's edge exactly within 4 px, not from 8 px");
+  }
+
+  // Up to 64 pieces; the 65th refused, and said.
+  int guard = 0;
+  while (pieces() < bounce::plugin::kMaxLinePieces && guard++ < 200) {
+    view.selectPoint(guard % pieces());
+    points->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+  }
+  const int full = pieces();
+  points->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+  view.refreshParts();
+  const juce::String full_said = view.statusText();
+  std::printf("editor_check: %d pieces after %d presses of +; one more: %d pieces, status \"%s\"\n",
+              full, guard, pieces(), full_said.toRawUTF8());
+  check(full == 64 && pieces() == 64 && full_said.contains("64"),
+        "64 pieces at most, the 65th refused and said");
+
+  // While playing: nothing.
+  proc.play();
+  const int before_play = pieces();
+  double_click(on_line);
+  view.selectPoint(3);
+  view.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey));
+  const int while_playing = pieces();
+  proc.pause();
+  std::printf("editor_check: while playing a double-click and Delete: pieces %d -> %d\n",
+              before_play, while_playing);
+  check(while_playing == before_play, "while playing the line is not edited");
+
+  // Down to 5 pieces, then the host's state and back, bit for bit.
+  while (pieces() > 5) {
+    view.removePoint(1 + pieces() / 3);
+  }
+  const auto edited = proc.getSetup().curve;
+  const auto blob = saved(proc);
+  BounceAudioProcessor other;
+  other.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+  const bool back = same_line(other.getSetup().curve, edited, 0.0);
+  std::printf("editor_check: 5 pieces into the host's state and back into a new processor: bit "
+              "for bit %s\n", back ? "yes" : "no");
+  check(back, "the edited line goes into the host's state and comes back bit for bit");
+  const auto a = play_hash(other, 10.0);
+  const auto b = play_hash(other, 10.0);
+  std::printf("editor_check: 10 s, 12 balls, the edited line: %ld note-ons, hash %016llx / "
+              "%016llx\n", a.note_on, static_cast<unsigned long long>(a.hash),
+              static_cast<unsigned long long>(b.hash));
+  check(a.note_on > 0 && a.note_on == b.note_on && a.hash == b.hash,
+        "the edited line replayed twice, the same MIDI");
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   sizes();
@@ -1600,6 +1824,7 @@ int main() {
   custom_notes();
   note_guide();
   zone_width();
+  line_points();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

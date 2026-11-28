@@ -5,6 +5,7 @@
 #include "PluginProcessor.hpp"
 #include "ink_look.hpp"
 #include "ink_parts.hpp"
+#include "line_edit.hpp"
 #include "note_guide.hpp"
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
@@ -48,6 +49,8 @@ public:
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
+  // B7.4: on the line, a point added there; on a joint, the joint removed.
+  void mouseDoubleClick(const juce::MouseEvent&) override;
   // B5.9: space plays and pauses (when Bounce, not the host, runs the balls).
   bool keyPressed(const juce::KeyPress&) override;
 
@@ -114,6 +117,20 @@ public:
   void setZoneFit(bool fit);
   // The grips' place: on the keyboard's ends, ±W (clamped to the paper).
   void layoutZoneGrips();
+  // B7.4: adding and removing the line's points (line_edit.hpp numbers them: 0 the left end,
+  // n the right end, the joints between). A double-click on the line splits the piece there
+  // (within 8 px of it); a double-click on a joint, or Delete with it chosen, removes it. A
+  // click on a point chooses it. On the keyboard: "The line's points" on the Tab path (after
+  // the trace switch): Left / Right choose a point, Delete (Backspace) removes it, + (Insert)
+  // splits the piece after it at its middle. Only while stopped (the handles are hidden while
+  // playing); what cannot be done says why in the status line. Each edit is handed to the
+  // processor at once. Tools call these as the mouse and the keys do; true when the line changed.
+  bool addPointAt(float view_x, float view_y);
+  bool addPointAfter(int point);
+  bool removePoint(int point);
+  int selectedPoint() const noexcept { return selected_point_; }
+  void selectPoint(int point);
+  juce::Component* linePoints() const;
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
@@ -172,6 +189,11 @@ private:
   juce::RectangleList<int> staticOverlayInk() const;
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
+  // B7.4: the line's point a handle stands on (−1: a middle control or the ball line's end).
+  int pointOfHandle(HandleId h) const;
+  // B7.4: after a point was added or removed: the line normalised, handed over, redrawn.
+  void lineEdited();
+  void lineNotice(LineEditResult why);
   void applyDrag(HandleId id, double wx, double wy);
   juce::Rectangle<int> canvasBounds() const;
   // Fixed x=0 center (decision 26) + 6-px snap thresholds.
@@ -224,6 +246,9 @@ private:
   bool fall_dirty_ = true;              // B5.9: the reference fall is measured again
   Viewport vp_{};
   HandleId drag_{};
+  int selected_point_ = -1; // B7.4: the line's chosen point (−1: none)
+  class LinePoints;
+  LinePoints* line_points_ = nullptr;
   bool setup_pending_ = false; // B1.8: edit_setup_ changed by a drag, not yet handed over
   bool snapped_last_drag_ = false;
   // Optional light feedback while a curve peer snap is active (C-004-T4).

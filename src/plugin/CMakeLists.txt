@@ -89,6 +89,8 @@ target_sources(BouncePlugin
     reduced_motion.hpp
     perf_log.cpp
     perf_log.hpp
+    line_edit.cpp
+    line_edit.hpp
     live_playback.cpp
     live_playback.hpp
     presets.cpp
@@ -140,6 +142,7 @@ bounce_apply_fp_determinism(BouncePlugin)
 # playback, the real-time collision search (D37), the MIDI map and the RT hand-over.
 add_library(bounce-plugin-live STATIC
   host_transport.cpp
+  line_edit.cpp
   live_playback.cpp
   presets.cpp
   ${_presets_cpp}
@@ -218,6 +221,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_presets.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_note_guide.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_zone_width.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_line_edit.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

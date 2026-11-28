@@ -11,6 +11,7 @@ namespace bounce::plugin {
 namespace {
 constexpr float kHitPx = 12.0f;
 constexpr float kCenterSnapPx = 6.0f; // screen pixels → world X via viewport
+constexpr float kZoneSnapPx = 4.0f;   // B7.4: a line point onto a note zone's edge (tighter)
 
 // B5.2: the house accent (study.css), for the ball line and the snap guides.
 juce::Colour accent_for(ink::Paper p) {
@@ -197,6 +198,181 @@ private:
 };
 
 juce::Component* BounceView::zoneGrip(int side) const { return grips_[side > 0 ? 1 : 0]; }
+
+// ---- B7.4: the line's points on the keyboard -----------------------------------------------
+
+// The line's points as one stop on the Tab path. It lies over the paper but takes no click
+// (the view's mouse handling chooses, drags, adds and removes points); it draws nothing itself:
+// the view marks the chosen point, with a box round it while this has the focus.
+class BounceView::LinePoints : public juce::Component {
+public:
+  explicit LinePoints(BounceView& view) : view_(view) {
+    setTitle("The line's points");
+    setDescription("Left and Right choose a point of the line; Delete removes it; + adds a "
+                   "point in the middle of the piece after it");
+    setWantsKeyboardFocus(true);
+    setInterceptsMouseClicks(false, false);
+  }
+
+  void paint(juce::Graphics&) override {}
+
+  bool keyPressed(const juce::KeyPress& k) override {
+    const int code = k.getKeyCode();
+    const int p = view_.selected_point_;
+    if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey) {
+      view_.selectPoint(p < 0 ? 0 : std::max(0, p + (code == juce::KeyPress::rightKey ? 1 : -1)));
+      return true;
+    }
+    if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) {
+      view_.removePoint(p);
+      return true;
+    }
+    const auto ch = k.getTextCharacter();
+    if (ch == '+' || ch == '=' || code == juce::KeyPress::insertKey) {
+      view_.addPointAfter(std::max(0, p));
+      return true;
+    }
+    return false;
+  }
+
+  void focusGained(FocusChangeType) override {
+    if (view_.selected_point_ < 0) {
+      view_.selectPoint(line_point_count(view_.edit_setup_.curve) > 2 ? 1 : 0);
+    }
+    view_.repaint(view_.canvasBounds());
+  }
+  void focusLost(FocusChangeType) override { view_.repaint(view_.canvasBounds()); }
+
+  // What a screen reader says of the chosen point.
+  void describe() {
+    const auto& line = view_.edit_setup_.curve;
+    const int n = line_point_count(line);
+    const int p = view_.selected_point_;
+    juce::String what;
+    if (p >= 0 && p < n) {
+      what << "point " << (p + 1) << " of " << n << ": "
+           << (p == 0 ? "the left end" : p == n - 1 ? "the right end" : "a joint");
+    }
+    setHelpText(what);
+    if (auto* h = getAccessibilityHandler()) {
+      h->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
+  }
+
+private:
+  BounceView& view_;
+};
+
+juce::Component* BounceView::linePoints() const { return line_points_; }
+
+int BounceView::pointOfHandle(HandleId h) const {
+  if (!h.valid() || h.is_line_end || h.control == 1) {
+    return -1;
+  }
+  return h.control == 0 ? h.segment : h.segment + 1;
+}
+
+void BounceView::selectPoint(int point) {
+  const int n = line_point_count(edit_setup_.curve);
+  const int p = n == 0 || point < 0 ? -1 : std::min(point, n - 1);
+  if (p != selected_point_) {
+    selected_point_ = p;
+    repaint(canvasBounds());
+  }
+  if (line_points_ != nullptr) {
+    line_points_->describe();
+  }
+}
+
+void BounceView::lineNotice(LineEditResult why) {
+  juce::String s;
+  switch (why) {
+  case LineEditResult::Done:
+    return;
+  case LineEditResult::TooManyPieces:
+    s = "the line holds " + juce::String(kMaxLinePieces) + " pieces at most";
+    break;
+  case LineEditResult::TooShort:
+    s = "too near a point to add one there";
+    break;
+  case LineEditResult::NotAJoint:
+    s = "the line keeps its two ends: choose a point between two pieces to remove it";
+    break;
+  case LineEditResult::NotQuadratic:
+    s = "this line's pieces cannot be split";
+    break;
+  }
+  notice_ = s;
+  notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + 4000.0;
+  updateParts(); // the status line now, not at the next tick
+}
+
+void BounceView::lineEdited() {
+  sync_shared_controls(edit_setup_);
+  recompute_domain(edit_setup_);
+  fit_zones(edit_setup_); // B7.11: with Fit, the zones follow the line
+  setup_pending_ = true;
+  fall_dirty_ = true; // B5.9: the fall drawing measures the new line
+  handOverSetup();    // one edit, handed over at once (as a drag's release)
+  layoutZoneGrips();
+  selectPoint(selected_point_); // still on the line
+  repaint(canvasBounds());
+}
+
+bool BounceView::addPointAt(float view_x, float view_y) {
+  if (proc_.isPlaying()) {
+    return false; // the handles are hidden while playing
+  }
+  constexpr double kSplitPx = 8.0;
+  const auto r = canvasBounds().toFloat();
+  double wx = 0.0, wy = 0.0;
+  screenToWorld(view_x, view_y, wx, wy);
+  const auto pick = nearest_on_line(edit_setup_.curve, wx, wy,
+                                    r.getWidth() / (vp_.x_max - vp_.x_min),
+                                    r.getHeight() / (vp_.y_max - vp_.y_min));
+  if (pick.segment < 0 || pick.distance_px > kSplitPx) {
+    return false; // off the line: nothing
+  }
+  const auto why = split_line_piece(edit_setup_.curve, pick.segment, pick.t);
+  if (why != LineEditResult::Done) {
+    lineNotice(why);
+    return false;
+  }
+  selected_point_ = pick.segment + 1;
+  lineEdited();
+  return true;
+}
+
+bool BounceView::addPointAfter(int point) {
+  if (proc_.isPlaying()) {
+    return false;
+  }
+  const int pieces = static_cast<int>(edit_setup_.curve.segments.size());
+  const int piece = std::clamp(point, 0, std::max(0, pieces - 1));
+  const auto why = split_line_piece(edit_setup_.curve, piece, 0.5);
+  if (why != LineEditResult::Done) {
+    lineNotice(why);
+    return false;
+  }
+  selected_point_ = piece + 1;
+  lineEdited();
+  return true;
+}
+
+bool BounceView::removePoint(int point) {
+  if (proc_.isPlaying()) {
+    return false;
+  }
+  const auto why = remove_line_joint(edit_setup_.curve, point);
+  if (why != LineEditResult::Done) {
+    lineNotice(why);
+    return false;
+  }
+  // The next joint takes its place; at the right end, the point before.
+  selected_point_ = is_line_joint(edit_setup_.curve, point) ? point : point - 1;
+  lineEdited();
+  return true;
+}
 
 void BounceView::dragZoneEdge(float view_x) {
   double wx = 0.0, wy = 0.0;
@@ -397,6 +573,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   for (const int side : {-1, 1}) {
     grips_[side > 0 ? 1 : 0] = &keep(std::make_unique<ZoneGrip>(*this, side));
   }
+  line_points_ = &keep(std::make_unique<LinePoints>(*this)); // B7.4
 
   // ---- Notes: length and velocity.
   length_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Note length", length_mode,
@@ -497,7 +674,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, balls_num_, time_words_, gravity_num_,
+             &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, line_points_, balls_num_, time_words_, gravity_num_,
              fall_words_, tempo_num_, source_words_, scale_words_, keys_, root_num_, range_num_,
              transpose_num_, width_words_, grips_[1], length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
@@ -879,6 +1056,20 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
         worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
                       seg.control[static_cast<std::size_t>(c)].y, sx, sy);
         ring(sx, sy, 5.0f, overlayInk(0.8f), 1.2f);
+      }
+    }
+    // B7.4: the chosen point: a larger ring with an ink dot in it (a shape, not a colour); a
+    // box round it while the keyboard is on the line's points.
+    if (selected_point_ >= 0 && selected_point_ < line_point_count(edit_setup_.curve)) {
+      const auto p = line_point(edit_setup_.curve, selected_point_);
+      float sx = 0.0f, sy = 0.0f;
+      worldToScreen(p.x, p.y, sx, sy);
+      ring(sx, sy, 7.0f, overlayInk(0.9f), 1.4f);
+      g.setColour(overlayInk(0.9f));
+      g.fillEllipse(sx - 2.5f, sy - 2.5f, 5.0f, 5.0f);
+      if (line_points_ != nullptr && line_points_->hasKeyboardFocus(false)) {
+        g.setColour(overlayInk(0.7f));
+        g.drawRect(juce::Rectangle<float>(sx - 11.0f, sy - 11.0f, 22.0f, 22.0f), 1.0f);
       }
     }
   }
@@ -1424,6 +1615,7 @@ void BounceView::resized() {
   // B7.1: along the paper's top, from its left edge, clear of the note names along its foot.
   status_->setBounds(statusBounds());
   layoutZoneGrips(); // B7.11
+  line_points_->setBounds(canvasBounds()); // B7.4: takes no click
 
   const int top = kRackTop + 12 + 26; // under a panel's title and its rule
   // ---- Motion.
@@ -1514,6 +1706,30 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
     return;
   }
   drag_ = hitTestHandle(static_cast<float>(e.x), static_cast<float>(e.y));
+  // B7.4: a click on a point of the line chooses it (Delete then removes a joint); elsewhere,
+  // none is chosen.
+  selectPoint(pointOfHandle(drag_));
+  if (selected_point_ >= 0 && isShowing()) {
+    line_points_->grabKeyboardFocus();
+  }
+}
+
+void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
+  if (proc_.isPlaying()) {
+    return;
+  }
+  const auto x = static_cast<float>(e.x);
+  const auto y = static_cast<float>(e.y);
+  const auto h = hitTestHandle(x, y);
+  if (h.valid()) {
+    // On a point of the line: a joint is removed, an end says it stays. On a middle control
+    // or the ball line's ends: nothing.
+    if (const int p = pointOfHandle(h); p >= 0) {
+      removePoint(p);
+    }
+    return;
+  }
+  addPointAt(x, y);
 }
 
 void BounceView::mouseDrag(const juce::MouseEvent& e) {
@@ -1545,6 +1761,23 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
   peer_snap_show_x_ = snap.snapped_x && !snap.snapped_center; // center already has main guide
   peer_snap_guide_y_ = snap.guide_y;
   peer_snap_guide_x_ = snap.guide_x;
+  // B7.4 (the user: "tight snaps around the notes zones limits for the curve dots"): a point of
+  // the line (an end or a joint) dragged within 4 px of a note zone's edge lands on it exactly,
+  // unless a peer snap is nearer. Not the outer edge ±W while Fit makes W follow the line.
+  if (double edge = 0.0;
+      pointOfHandle(drag_) >= 0 &&
+      nearest_zone_edge(edit_setup_.pitch, wx_before,
+                        snap_threshold_world_x(vp_.x_min, vp_.x_max,
+                                               static_cast<float>(canvasBounds().getWidth()),
+                                               kZoneSnapPx),
+                        !edit_setup_.pitch.field_fit, edge) &&
+      (!snap.snapped_x || std::abs(wx_before - edge) <= std::abs(wx_before - snap.x))) {
+    wx = edge;
+    snapped_last_drag_ = true;
+    peer_snap_active_ = true;
+    peer_snap_show_x_ = true;
+    peer_snap_guide_x_ = edge;
+  }
   if (snapped_last_drag_) {
     DBG("C-004-T5 peer: before=(" << wx_before << "," << wy_before << ") after=(" << wx << ","
                                   << wy << ") x_center=" << curveCenterX()
@@ -1576,6 +1809,7 @@ void BounceView::timerCallback() {
     seen_setup_serial_ = serial;
     edit_setup_ = proc_.getSetup();
     drag_ = {};
+    selected_point_ = -1; // B7.4
     setup_pending_ = false; // B1.8: the restored setup wins over a drag not yet handed over
     peer_snap_active_ = false;
     fall_dirty_ = true;
@@ -1709,7 +1943,7 @@ void BounceView::updateParts() {
               (shown.host_in_charge ? "restart" : "Play"));
     }
     if (!proc_.isPlaying()) {
-      why.add("drag the line's ends and handles to shape it");
+      why.add("drag the line's points to shape it; double-click to add or remove one");
     }
     juce::String s = why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
     // B6.1: what a preset's load or save said, for a few seconds.
@@ -1746,6 +1980,13 @@ bool BounceView::keyPressed(const juce::KeyPress& k) {
   // Space plays and pauses, unless the host runs the balls (then the key is the host's).
   if (k == juce::KeyPress::spaceKey && !proc_.display().host_in_charge) {
     buttonClicked(&play_btn_);
+    return true;
+  }
+  // B7.4: Delete removes the point chosen by a click, wherever the focus is.
+  if ((k.getKeyCode() == juce::KeyPress::deleteKey ||
+       k.getKeyCode() == juce::KeyPress::backspaceKey) &&
+      selected_point_ >= 0) {
+    removePoint(selected_point_);
     return true;
   }
   return false;

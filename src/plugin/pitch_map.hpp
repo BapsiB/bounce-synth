@@ -242,6 +242,38 @@ inline double zone_lower_bound(double half_width, int n_zones, int z) {
   return b;
 }
 
+// B7.4 (asked by the user: "tight snaps around the notes zones limits for the curve
+// dots"): the zone edge nearest x within `thr` world units, signed (the zones are mirrored about
+// the centre), each as zone_lower_bound() gives it, so a point snapped there lies exactly where
+// the audio thread changes note; with `outer`, the field's edge ±W too. The centre is not one
+// (the editor's centre snap has it). False when none is that near (or in Classic: no zones).
+inline bool nearest_zone_edge(const PitchMap& m, double x, double thr, bool outer, double& out) {
+  if (m.source != PitchSource::Position || !std::isfinite(x) || !(thr > 0.0)) {
+    return false;
+  }
+  const double w = m.field_half_width;
+  const int n = zone_count(m);
+  bool found = false;
+  double best = 0.0;
+  const auto take = [&](double e) {
+    for (const double sx : {-e, e}) {
+      const double d = std::fabs(x - sx);
+      if (e > 0.0 && d <= thr && (!found || d < best)) {
+        found = true;
+        best = d;
+        out = sx;
+      }
+    }
+  };
+  for (int z = 1; z < n; ++z) {
+    take(zone_lower_bound(w, n, z));
+  }
+  if (outer && std::isfinite(w) && w > 0.0) {
+    take(w);
+  }
+  return found;
+}
+
 // Semitones above the Root of scale degree d ≥ 0.
 inline int degree_semitones(std::uint16_t mask, int degree) {
   mask = static_cast<std::uint16_t>((mask & kAllSemitones) | 1u);
