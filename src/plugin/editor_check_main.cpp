@@ -62,6 +62,12 @@
 //      zone's edge lands on it exactly (8 px off: not); up to 64 pieces (the 65th refused,
 //      said); the edited line goes into the host's state and comes back bit for bit, and plays
 //      the same MIDI twice through processBlock.
+//  14. B7.5: the starting shapes in the real editor: the Shapes button is first on the Tab path
+//      (left of play), named; each shape chosen as the menu does reaches the processor at once,
+//      every ball above the new line; Steps in time also sets the ball count (the Balls
+//      parameter follows) and says its hits a bar; while playing nothing changes and the paper
+//      says why; a shaped line goes into the host's state and back bit for bit and plays the
+//      same MIDI twice.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -1810,6 +1816,92 @@ void line_points() {
         "the edited line replayed twice, the same MIDI");
 }
 
+// B7.5: the starting shapes, through the real processor and editor.
+void line_shapes() {
+  std::printf("-- the starting shapes (B7.5)\n");
+  using bounce::plugin::LineShape;
+  BounceAudioProcessor proc;
+  proc.setBallCount(12);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+
+  auto traverser = view.createKeyboardFocusTraverser();
+  const auto path = traverser->getAllComponents(&view);
+  const bool first = !path.empty() && path.front() == &view.shapesButton();
+  std::printf("editor_check: \"%s\" first on the Tab path: %s\n",
+              view.shapesButton().getTitle().toRawUTF8(), first ? "yes" : "no");
+  check(first && view.shapesButton().getTitle().isNotEmpty(),
+        "the Shapes button is first on the Tab path, named");
+
+  auto clear_of_line = [](const bounce::plugin::LiveSetup& s) {
+    std::vector<double> hs;
+    for (const auto& b : s.balls) {
+      bounce::plugin::line_heights_at(s.curve, b.init.x0, hs);
+      if (hs.empty()) {
+        return false;
+      }
+      for (double y : hs) {
+        if (!(y < b.init.y0)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  bool all_ok = true;
+  for (int k = 0; k < bounce::plugin::kLineShapeCount; ++k) {
+    const auto shape = static_cast<LineShape>(k);
+    const bool done = view.applyShape(shape, 4);
+    view.refreshParts();
+    const auto s = proc.getSetup();
+    const bool ok = done && !view.setupPending() && clear_of_line(s) &&
+                    bounce::plugin::line_valid(s.curve);
+    std::printf("editor_check: %-14s pieces %2zu, balls %2zu, every ball above it: %s; status "
+                "\"%s\"\n", std::string(bounce::plugin::line_shape_name(shape)).c_str(),
+                s.curve.segments.size(), s.balls.size(), ok ? "yes" : "no",
+                view.statusText().toRawUTF8());
+    all_ok = all_ok && ok;
+  }
+  check(all_ok, "each shape reaches the processor at once, every ball above the line");
+  const auto timed = proc.getSetup(); // Steps in time, 4 steps
+  check(timed.line_count == 4 && proc.ballCount() == 4 &&
+            view.statusText().contains("1 2 3 4"),
+        "Steps in time sets 4 balls (the parameter follows) and says 1 2 3 4 hits a bar");
+
+  proc.play();
+  const auto before = proc.getSetup().curve.segments.size();
+  const bool refused = !view.applyShape(LineShape::Bowl, 0);
+  view.refreshParts();
+  const juce::String said = view.statusText();
+  proc.pause();
+  std::printf("editor_check: while playing, Bowl: refused %s, pieces %zu -> %zu, status \"%s\"\n",
+              refused ? "yes" : "no", before, proc.getSetup().curve.segments.size(),
+              said.toRawUTF8());
+  check(refused && proc.getSetup().curve.segments.size() == before && said.contains("pause"),
+        "while playing no shape is applied, and the paper says why");
+
+  view.applyShape(LineShape::Steps, 6);
+  const auto shaped = proc.getSetup().curve;
+  const auto blob = saved(proc);
+  BounceAudioProcessor other;
+  other.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+  bool back = other.getSetup().curve.segments.size() == shaped.segments.size();
+  for (std::size_t i = 0; back && i < shaped.segments.size(); ++i) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      back = back && other.getSetup().curve.segments[i].control[c].x == shaped.segments[i].control[c].x &&
+             other.getSetup().curve.segments[i].control[c].y == shaped.segments[i].control[c].y;
+    }
+  }
+  const auto a = play_hash(other, 10.0);
+  const auto b = play_hash(other, 10.0);
+  std::printf("editor_check: Steps (6) into the host's state and back: bit for bit %s; 10 s: %ld "
+              "note-ons, hash %016llx / %016llx\n", back ? "yes" : "no", a.note_on,
+              static_cast<unsigned long long>(a.hash), static_cast<unsigned long long>(b.hash));
+  check(back && a.note_on > 0 && a.hash == b.hash,
+        "a shaped line goes into the host's state and back, and replays the same MIDI");
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   sizes();
@@ -1825,6 +1917,7 @@ int main() {
   note_guide();
   zone_width();
   line_points();
+  line_shapes();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

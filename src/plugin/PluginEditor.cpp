@@ -319,6 +319,115 @@ void BounceView::lineEdited() {
   repaint(canvasBounds());
 }
 
+// ---- B7.5: starting shapes -----------------------------------------------------------------
+
+namespace {
+// A count of hits as the menu says it: whole, or with a half (Fall 4 beats: ½, 1, 1½ …).
+juce::String hits_text(double v) {
+  const double whole = std::floor(v);
+  const bool half = v - whole > 0.25;
+  if (!half) {
+    return juce::String(static_cast<int>(whole));
+  }
+  return (whole > 0.0 ? juce::String(static_cast<int>(whole)) : juce::String()) +
+         juce::String::fromUTF8("\xc2\xbd");
+}
+// Steps in time with n steps at this Fall: the hits a bar of 4 beats, step by step (the centre
+// ball hits every 2F beats).
+juce::String steps_in_time_hits(int n, double fall_beats) {
+  juce::String s;
+  const double centre = 2.0 / fall_beats;
+  for (int i = 0; i < n; ++i) {
+    s << (i > 0 ? " " : "") << hits_text(centre * steps_in_time_ratio(i));
+  }
+  return s;
+}
+constexpr int kShapeMenuSteps = 100;       // + n: Steps
+constexpr int kShapeMenuStepsInTime = 200; // + n: Steps in time
+} // namespace
+
+void BounceView::showShapesMenu() {
+  const bool playing = proc_.isPlaying();
+  juce::PopupMenu menu;
+  menu.setLookAndFeel(&getLookAndFeel());
+  menu.addSectionHeader(playing ? "Pause to change the line" : "Replace the line with");
+  const char* about[] = {"a hollow, the default line's", "down from the left into a curve",
+                         "two hollows and a peak", "a floor between two walls"};
+  for (int k = 0; k < 4; ++k) {
+    juce::PopupMenu::Item item(juce::String(std::string(line_shape_name(static_cast<LineShape>(k)))));
+    item.itemID = k + 1;
+    item.isEnabled = !playing;
+    item.shortcutKeyDescription = about[k];
+    menu.addItem(item);
+  }
+  juce::PopupMenu steps;
+  for (int n = kMinShapeSteps; n <= kMaxShapeSteps; ++n) {
+    steps.addItem(juce::PopupMenu::Item(juce::String(n) + " steps each side")
+                      .setID(kShapeMenuSteps + n)
+                      .setEnabled(!playing));
+  }
+  menu.addSubMenu("Steps", steps, !playing);
+  juce::PopupMenu timed;
+  const double fall = edit_setup_.tempo.fall_beats;
+  timed.addSectionHeader(edit_setup_.tempo.lock
+                             ? juce::String("hits a bar, step by step (Tempo)")
+                             : juce::String("hits a bar with Tempo on; in Free, the same ratios"));
+  for (int n = kMinShapeSteps; n <= kMaxShapeSteps; ++n) {
+    juce::PopupMenu::Item item(juce::String(n) + " steps");
+    item.itemID = kShapeMenuStepsInTime + n;
+    item.isEnabled = !playing;
+    item.shortcutKeyDescription = steps_in_time_hits(n, fall);
+    timed.addItem(item);
+  }
+  menu.addSubMenu("Steps in time", timed, !playing);
+
+  juce::Component::SafePointer<BounceView> safe(this);
+  menu.showMenuAsync(
+      juce::PopupMenu::Options().withTargetComponent(&shapes_btn_).withMinimumWidth(240),
+      [safe](int id) {
+        if (safe == nullptr || id == 0) {
+          return;
+        }
+        if (id >= 1 && id <= 4) {
+          safe->applyShape(static_cast<LineShape>(id - 1), 0);
+        } else if (id > kShapeMenuStepsInTime) {
+          safe->applyShape(LineShape::StepsInTime, id - kShapeMenuStepsInTime);
+        } else if (id > kShapeMenuSteps) {
+          safe->applyShape(LineShape::Steps, id - kShapeMenuSteps);
+        }
+      });
+}
+
+bool BounceView::applyShape(LineShape shape, int steps) {
+  auto say = [this](const juce::String& text) {
+    notice_ = text;
+    notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + 6000.0;
+    updateParts(); // the status line now, not at the next tick
+  };
+  if (proc_.isPlaying()) {
+    say("pause to change the line");
+    return false;
+  }
+  handOverSetup(); // a drag's last edit first
+  LiveSetup s = edit_setup_;
+  if (apply_line_shape(s, shape, steps) != ShapeResult::Done) {
+    say("no room for that shape around these balls");
+    return false;
+  }
+  edit_setup_ = std::move(s);
+  selected_point_ = -1;
+  lineEdited();
+  juce::String what(std::string(line_shape_name(shape)));
+  if (shape == LineShape::Steps) {
+    what << ", " << steps << " steps each side";
+  } else if (shape == LineShape::StepsInTime) {
+    what << ": " << steps << " balls, " << steps_in_time_hits(steps, edit_setup_.tempo.fall_beats)
+         << " hits a bar" << (edit_setup_.tempo.lock ? "" : " with Tempo on");
+  }
+  say(what);
+  return true;
+}
+
 bool BounceView::addPointAt(float view_x, float view_y) {
   if (proc_.isPlaying()) {
     return false; // the handles are hidden while playing
@@ -439,7 +548,8 @@ void BounceView::layoutZoneGrips() {
 
 BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     : proc_(p), look_(look), play_btn_(look, GlyphButton::Kind::PlayPause),
-      reset_btn_(look, GlyphButton::Kind::Reset), trace_btn_(look, GlyphButton::Kind::Trace) {
+      reset_btn_(look, GlyphButton::Kind::Reset), trace_btn_(look, GlyphButton::Kind::Trace),
+      shapes_btn_(look, GlyphButton::Kind::Shapes) {
   setTitle("Bounce");
   setOpaque(true);
   seen_setup_serial_ = proc_.setupSerial(); // before the copy: a restore in between reloads
@@ -458,10 +568,12 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   addAndMakeVisible(ink_canvas_); // first: behind every other child
 
   // ---- the header: play / pause and reset in the middle, the trace switch at the right.
-  for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_}) {
+  for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_, &shapes_btn_}) {
     addAndMakeVisible(b);
     b->addListener(this);
   }
+  shapes_btn_.setTooltip("Starting shapes: replace the line with a bowl, a ramp, a hump, a box "
+                         "or steps (while stopped)");
   play_btn_.getProperties().set("param", param_id::kRun);
   play_btn_.setTooltip("Play / pause (space)");
   reset_btn_.setTooltip("Reset: the balls back on the ball line");
@@ -674,7 +786,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, line_points_, balls_num_, time_words_, gravity_num_,
+             &shapes_btn_, &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, line_points_, balls_num_, time_words_, gravity_num_,
              fall_words_, tempo_num_, source_words_, scale_words_, keys_, root_num_, range_num_,
              transpose_num_, width_words_, grips_[1], length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
@@ -705,7 +817,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
 
 BounceView::~BounceView() {
   handOverSetup(); // B1.8: closed mid-drag, the edit is kept
-  for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_}) {
+  for (auto* b : {&play_btn_, &reset_btn_, &trace_btn_, &shapes_btn_}) {
     b->removeListener(this);
   }
   stopTimer();
@@ -1601,6 +1713,7 @@ void BounceView::resized() {
   play_btn_.setBounds(kBaseWidth / 2 - 39, 10, 38, 38);
   reset_btn_.setBounds(kBaseWidth / 2 + 11, 13, 32, 32);
   trace_btn_.setBounds(kBaseWidth - 22 - 84, 14, 84, 30);
+  shapes_btn_.setBounds(kBaseWidth / 2 - 39 - 30 - 96, 14, 96, 30); // B7.5: left of play
   preset_bar_->setBounds(kBaseWidth / 2 + 70, 11, 400, 34); // B6.1: right of reset
 
   // The paper, full width; its world as wide as the paper makes it, a unit as long across
@@ -2011,6 +2124,8 @@ void BounceView::buttonClicked(juce::Button* b) {
     play_btn_.setPlaying(false);
   } else if (b == &trace_btn_) {
     storeView();
+  } else if (b == &shapes_btn_) {
+    showShapesMenu();
   }
   repaint(canvasBounds());
 }

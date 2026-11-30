@@ -9,6 +9,7 @@
 // Not a ctest: timings depend on the machine. Run it by hand; the numbers go into the journal.
 //   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
 //   bounce-ink-bench --window <file.png>
+//                    [--preset NAME] [--shape NAME[:STEPS]] [--balls N]  (B7.5: a starting shape)
 //   bounce-ink-bench --only-drag [--drag-events N]
 //                                             (the slow drag alone for 60 s, to profile it;
 //                                              B1.8: N mouse events a frame, default 1)
@@ -57,6 +58,7 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -498,13 +500,13 @@ private:
 // The editor in a window for `seconds` (3 by default), 100 balls playing, the canvas driven
 // only by its vblank. B1.7: at `scale` (the editor's size), its paints timed (PaintTimer).
 bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
-                  const std::string& preset = {}) {
+                  const std::string& preset = {}, std::string shape = {}, int balls = 100) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
   BounceAudioProcessor proc;
   proc.setRateAndBufferSizeDetails(kSr, kBlock);
   proc.prepareToPlay(kSr, kBlock);
-  proc.setSetup(with_balls(proc.getSetup(), 100, true));
+  proc.setSetup(with_balls(proc.getSetup(), balls, true));
   // B6.1: a factory preset by name instead of the 100-ball bowl.
   for (const auto& e : bounce::plugin::factory_presets()) {
     if (!preset.empty() && e.name == preset) {
@@ -518,6 +520,26 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
   ed.view().setNoteGuide(g_guide); // B7.2
+  // B7.5: a starting shape (NAME[:STEPS], e.g. steps-in-time:4), chosen as the menu does.
+  if (!shape.empty()) {
+    int steps = bounce::plugin::kDefaultShapeSteps;
+    if (const auto colon = shape.find(':'); colon != std::string::npos) {
+      steps = std::atoi(shape.c_str() + colon + 1);
+      shape.resize(colon);
+    }
+    bool found = false;
+    for (int k = 0; k < bounce::plugin::kLineShapeCount; ++k) {
+      const auto kind = static_cast<bounce::plugin::LineShape>(k);
+      std::string name(bounce::plugin::line_shape_name(kind));
+      for (auto& c : name) {
+        c = c == ' ' ? '-' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      }
+      if (name == shape) {
+        found = ed.view().applyShape(kind, steps);
+      }
+    }
+    std::printf("ink_bench: window: shape %s: %s\n", shape.c_str(), found ? "applied" : "NOT FOUND");
+  }
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * scale)));
   PaintTimer window;
@@ -618,7 +640,8 @@ int main(int argc, char** argv) {
     // timed; B6.1: a factory preset playing)
     double seconds = 3.0;
     double scale = 1.0;
-    std::string preset;
+    std::string preset, shape;
+    int balls = 100;
     for (int i = 3; i + 1 < argc; i += 2) {
       if (std::strcmp(argv[i], "--seconds") == 0) {
         seconds = std::atof(argv[i + 1]);
@@ -626,13 +649,17 @@ int main(int argc, char** argv) {
         scale = std::atof(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--preset") == 0) {
         preset = argv[i + 1];
+      } else if (std::strcmp(argv[i], "--shape") == 0) {
+        shape = argv[i + 1]; // B7.5
+      } else if (std::strcmp(argv[i], "--balls") == 0) {
+        balls = std::atoi(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--guide") == 0) {
         parse_guide(argv[i + 1]);
       }
     }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;
-    return window_check(argv[2], seconds, scale, preset) ? 0 : 1;
+    return window_check(argv[2], seconds, scale, preset, shape, balls) ? 0 : 1;
   }
   Options o;
   if (argc >= 2 && std::strcmp(argv[1], "--only-drag") == 0) {

@@ -12,13 +12,20 @@
 // A tool for the agent and the user; not a test (the presets' test is in bounce-plugin-tests).
 //
 //   bounce-preset-explore [--seconds S] [--window W] [--notes] file.json ...
+//
+// B7.5: instead of a file, `shape:NAME[:STEPS][@BALLS]` plays a starting shape
+// (line_shapes.hpp; NAME bowl, ramp, hump, box, steps or steps-in-time) applied to the default
+// setup (or to --base FILE) with BALLS balls on its ball line; --tempo FALL,BPM turns the
+// Tempo lock on with that fall (beats) and tempo.
 #include "collision_midi.hpp"
+#include "line_shapes.hpp"
 #include "live_playback.hpp"
 #include "rt_engine.hpp"
 
 #include "bounce/curve/bezier.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -190,11 +197,43 @@ void brake(const LiveSetup& setup, int k, const std::string& path) {
 
 } // namespace
 
+// B7.5: NAME[:STEPS][@BALLS] applied to `setup`.
+bool apply_shape_arg(std::string arg, LiveSetup& setup) {
+  int balls = 0;
+  if (const auto at = arg.find('@'); at != std::string::npos) {
+    balls = std::atoi(arg.c_str() + at + 1);
+    arg.resize(at);
+  }
+  int steps = bounce::plugin::kDefaultShapeSteps;
+  if (const auto colon = arg.find(':'); colon != std::string::npos) {
+    steps = std::atoi(arg.c_str() + colon + 1);
+    arg.resize(colon);
+  }
+  if (balls > 0) {
+    setup.line_count = balls;
+    bounce::plugin::regenerate_line_balls(setup);
+  }
+  for (int k = 0; k < bounce::plugin::kLineShapeCount; ++k) {
+    const auto shape = static_cast<bounce::plugin::LineShape>(k);
+    std::string name(bounce::plugin::line_shape_name(shape));
+    for (auto& c : name) {
+      c = c == ' ' ? '-' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (name == arg) {
+      return bounce::plugin::apply_line_shape(setup, shape, steps) ==
+             bounce::plugin::ShapeResult::Done;
+    }
+  }
+  return false;
+}
+
 int main(int argc, char** argv) {
   double seconds = 120.0;
   double window = 16.0;
   bool print_notes = false;
   int brake_k = 0;
+  std::string base;
+  double lock_fall = 0.0, lock_bpm = 120.0;
   std::vector<std::string> files;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -204,6 +243,10 @@ int main(int argc, char** argv) {
       brake_k = std::atoi(argv[++i]);
     } else if (a == "--window" && i + 1 < argc) {
       window = std::atof(argv[++i]);
+    } else if (a == "--base" && i + 1 < argc) {
+      base = argv[++i];
+    } else if (a == "--tempo" && i + 1 < argc) {
+      std::sscanf(argv[++i], "%lf,%lf", &lock_fall, &lock_bpm);
     } else if (a == "--notes") {
       print_notes = true;
     } else {
@@ -223,7 +266,23 @@ int main(int argc, char** argv) {
   for (const auto& path : files) {
     LiveSetup setup;
     std::string err;
-    if (!bounce::plugin::load_setup_json(path, setup, err)) {
+    if (path.rfind("shape:", 0) == 0) {
+      if (!base.empty() ? !bounce::plugin::load_setup_json(base, setup, err)
+                        : (setup = bounce::plugin::make_default_live_setup(), false)) {
+        std::printf("{\"file\":\"%s\",\"error\":\"%s\"}\n", base.c_str(), err.c_str());
+        continue;
+      }
+      if (!apply_shape_arg(path.substr(6), setup)) {
+        std::printf("{\"file\":\"%s\",\"error\":\"no such shape, or no room\"}\n",
+                    path.c_str());
+        continue;
+      }
+      if (lock_fall > 0.0) {
+        setup.tempo.lock = true;
+        setup.tempo.fall_beats = lock_fall;
+        setup.tempo.bpm = lock_bpm;
+      }
+    } else if (!bounce::plugin::load_setup_json(path, setup, err)) {
       std::printf("{\"file\":\"%s\",\"error\":\"%s\"}\n", path.c_str(), err.c_str());
       continue;
     }

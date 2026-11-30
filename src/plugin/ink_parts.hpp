@@ -337,7 +337,7 @@ private:
 // Play / pause as one glyph, the reset arrow, and the trace switch: drawn in ink.
 class GlyphButton : public juce::Button {
 public:
-  enum class Kind { PlayPause, Reset, Trace };
+  enum class Kind { PlayPause, Reset, Trace, Shapes };
   GlyphButton(const InkLookAndFeel& look, Kind kind);
   // PlayPause: whether the balls run (the glyph then shows pause).
   void setPlaying(bool playing);

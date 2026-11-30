@@ -540,7 +540,10 @@ GlyphButton::GlyphButton(const InkLookAndFeel& look, Kind kind)
     : juce::Button({}), look_(look), kind_(kind) {
   setMouseClickGrabsKeyboardFocus(false);
   setPaintingIsUnclipped(true); // B1.9: it draws only its image, inside its bounds
-  setTitle(kind == Kind::PlayPause ? "Play" : kind == Kind::Reset ? "Reset" : "Orbit trace");
+  setTitle(kind == Kind::PlayPause ? "Play"
+           : kind == Kind::Reset   ? "Reset"
+           : kind == Kind::Shapes  ? "Line shapes"
+                                   : "Orbit trace");
   if (kind == Kind::Trace) {
     setClickingTogglesState(true);
   }
@@ -618,6 +621,18 @@ void GlyphButton::paintGlyph(juce::Graphics& g, bool highlighted, bool down) {
     g.setColour(pen);
     g.strokePath(arc, thin, at);
     g.strokePath(head, thin, at);
+  } else if (kind_ == Kind::Shapes) {
+    // B7.5: a line's figure (a hollow, a step, a wall), then the word.
+    const auto box = juce::Rectangle<float>(r.getX() + 4.0f, r.getCentreY() - 11.0f, 30.0f, 22.0f);
+    auto figure = juce::Drawable::parseSVGPath("M3 4 Q 6 18 13 17 L 13 12 L 20 12 L 20 8 L 27 8 L 27 3");
+    figure.applyTransform(juce::AffineTransform::translation(box.getX(), box.getY()));
+    g.setColour(pen);
+    g.strokePath(figure, juce::PathStrokeType(1.3f, juce::PathStrokeType::curved,
+                                              juce::PathStrokeType::rounded));
+    g.setFont(InkLookAndFeel::type(part_type::kSmall));
+    g.setColour(highlighted ? look_.inkColour(a) : look_.inkColour(0.6f * a));
+    g.drawText("Shapes", r.withTrimmedLeft(box.getRight() - r.getX() + 6.0f),
+               juce::Justification::centredLeft, false);
   } else {
     // A trace's figure: dotted while on; faint and struck through while off.
     const bool on = getToggleState();

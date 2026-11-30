@@ -6,6 +6,7 @@
 #include "ink_look.hpp"
 #include "ink_parts.hpp"
 #include "line_edit.hpp"
+#include "line_shapes.hpp"
 #include "note_guide.hpp"
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
@@ -125,6 +126,14 @@ public:
   // splits the piece after it at its middle. Only while stopped (the handles are hidden while
   // playing); what cannot be done says why in the status line. Each edit is handed to the
   // processor at once. Tools call these as the mouse and the keys do; true when the line changed.
+  // B7.5: the starting shapes (line_shapes.hpp), from the header's Shapes menu (left of
+  // play; Enter or space opens it). Only while stopped. The shape replaces the line, fitted
+  // around the balls; Steps in time also sets the ball line and the ball count. Handed to the
+  // processor at once; the status line says what was made. Tools call applyShape as the menu
+  // does; true when the line changed.
+  void showShapesMenu();
+  bool applyShape(LineShape shape, int steps);
+  juce::Component& shapesButton() { return shapes_btn_; }
   bool addPointAt(float view_x, float view_y);
   bool addPointAfter(int point);
   bool removePoint(int point);
@@ -297,6 +306,7 @@ private:
   GlyphButton play_btn_;
   GlyphButton reset_btn_;
   GlyphButton trace_btn_;
+  GlyphButton shapes_btn_; // B7.5: left of play
   // B6.1: the preset menu, between reset and the trace switch; what it says on loading or
   // saving shows in the status line for a few seconds.
   std::unique_ptr<PresetBar> preset_bar_;
