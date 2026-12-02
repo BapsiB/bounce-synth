@@ -38,6 +38,16 @@ bool same_curve(const curve::CompiledPiecewiseBezier& a,
 
 constexpr int kBankCandidates = 52000; // study 1's bank: about 24 000 are kept
 constexpr int kSamplesPerSegment = 96;
+// The bank's grains are checked against a chord every kClipStride samples (it divides
+// kSamplesPerSegment, so every joint between pieces, where corners are, is a chord's end).
+// A grain's own chord is never a crossing; nor, nearer than kClipNear px, is a chord next
+// to it in the same piece (a chord sits up to ~1 px off a tight curve). Across a joint
+// every crossing counts: there a corner can be as sharp as a spike's tip.
+constexpr int kClipStride = 4;
+constexpr double kClipNear = 1.5;
+// A grain this much shallower than the clearance cast from its samples is not tested.
+constexpr double kClipSlack = 4.0;
+static_assert(kSamplesPerSegment % kClipStride == 0);
 
 bool finite_at(float x, float y) noexcept { return std::isfinite(x) && std::isfinite(y); }
 
@@ -90,6 +100,9 @@ Scene::Scene() {
   // Each grain's pace when raked (study 1: 0.07 s x 0.5 … 2.1).
   for (auto& g : line_spec_) {
     g.tau = static_cast<float>(0.07 * (0.5 + r.next() * 1.6));
+  }
+  for (const auto& g : line_spec_) {
+    max_d_ = std::max(max_d_, static_cast<double>(g.d));
   }
   // In order along the line, so placing them is one walk along it.
   std::stable_sort(line_spec_.begin(), line_spec_.end(),
@@ -181,6 +194,17 @@ void Scene::place_line(const View& view, const curve::CompiledPiecewiseBezier& l
     std::fill(line_ty_.begin(), line_ty_.end(), std::nanf(""));
     return;
   }
+  build_clip_grid();
+  // How deep the bank is free beneath each chord's end: its normal cast as deep as the
+  // deepest grain, to the first crossing of the line (canvas px; +inf: none). A grain
+  // shallower by kClipSlack px than the clearances at both ends of its chord needs no test
+  // of its own.
+  clear_.assign(px_.size(), std::numeric_limits<double>::infinity());
+  for (std::size_t s = 0; s < px_.size(); s += kClipStride) {
+    const double t = first_crossing(px_[s], py_[s], px_[s] - nx_[s] * max_d_,
+                                    py_[s] - ny_[s] * max_d_, std::min(s, px_.size() - 2), false);
+    clear_[s] = std::isfinite(t) ? t * max_d_ : t;
+  }
   const double total = len_.back();
   const std::size_t last = len_.size() - 1;
   std::size_t hi = std::min<std::size_t>(1, last); // the first sample past the grain
@@ -200,9 +224,155 @@ void Scene::place_line(const View& view, const curve::CompiledPiecewiseBezier& l
     const double nl = std::hypot(nx, ny);
     nx = nl > 0.0 ? nx / nl : 0.0;
     ny = nl > 0.0 ? ny / nl : -1.0;
-    line_tx_[i] = static_cast<float>(x - nx * g.d);
-    line_ty_[i] = static_cast<float>(y - ny * g.d);
+    const double gx = x - nx * g.d;
+    const double gy = y - ny * g.d;
+    // Beneath a sharp turn (a spike, a narrow step) a deep grain would pass through the line's
+    // other side and lie above it, in the air: it is left off. So is one just past a convex
+    // corner whose normal, eased from the piece before, still points out of the stretch of
+    // line it sits on (above it, crossing nothing).
+    const double cx = px_[hi] - px_[lo], cy = py_[hi] - py_[lo];
+    const double cl = std::hypot(cx, cy);
+    const bool out = cl > 0.0 && g.d * (nx * cy - ny * cx) / cl < -0.5;
+    const std::size_t c0 = lo / kClipStride * kClipStride;
+    const std::size_t c1 = std::min(c0 + kClipStride, last);
+    const bool clear = g.d + kClipSlack < std::min(clear_[c0], clear_[c1]);
+    if (out || (!clear && g.d > 0.0 && first_crossing(x, y, gx, gy, lo, true) <= 1.0)) {
+      line_tx_[i] = std::nanf("");
+      line_ty_[i] = std::nanf("");
+      continue;
+    }
+    line_tx_[i] = static_cast<float>(gx);
+    line_ty_[i] = static_cast<float>(gy);
   }
+}
+
+void Scene::build_clip_grid() {
+  clip_nx_ = 0;
+  clip_ny_ = 0;
+  const std::size_t m = px_.size();
+  if (m < 2) {
+    return;
+  }
+  double x0 = std::numeric_limits<double>::infinity(), y0 = x0;
+  double x1 = -x0, y1 = -x0;
+  for (std::size_t i = 0; i < m; i += kClipStride) {
+    if (std::isfinite(px_[i]) && std::isfinite(py_[i])) {
+      x0 = std::min(x0, px_[i]);
+      x1 = std::max(x1, px_[i]);
+      y0 = std::min(y0, py_[i]);
+      y1 = std::max(y1, py_[i]);
+    }
+  }
+  if (!(x1 >= x0) || !(y1 >= y0) || x1 - x0 > 1.0e6 || y1 - y0 > 1.0e6) {
+    return; // nowhere sensible: no clipping
+  }
+  double cell = 16.0;
+  while ((x1 - x0) / cell * ((y1 - y0) / cell) > 65536.0) {
+    cell *= 2.0;
+  }
+  clip_cell_ = cell;
+  clip_x0_ = x0;
+  clip_y0_ = y0;
+  clip_nx_ = static_cast<int>((x1 - x0) / cell) + 1;
+  clip_ny_ = static_cast<int>((y1 - y0) / cell) + 1;
+  const auto cells = static_cast<std::size_t>(clip_nx_) * static_cast<std::size_t>(clip_ny_);
+  clip_cell_start_.assign(cells + 1, 0);
+  auto each_cell = [&](std::size_t a, auto&& f) {
+    const std::size_t b = std::min(a + kClipStride, m - 1);
+    if (!std::isfinite(px_[a]) || !std::isfinite(py_[a]) || !std::isfinite(px_[b]) ||
+        !std::isfinite(py_[b])) {
+      return;
+    }
+    const int c0 = static_cast<int>((std::min(px_[a], px_[b]) - x0) / cell);
+    const int c1 = static_cast<int>((std::max(px_[a], px_[b]) - x0) / cell);
+    const int r0 = static_cast<int>((std::min(py_[a], py_[b]) - y0) / cell);
+    const int r1 = static_cast<int>((std::max(py_[a], py_[b]) - y0) / cell);
+    for (int r = std::max(0, r0); r <= std::min(clip_ny_ - 1, r1); ++r) {
+      for (int c = std::max(0, c0); c <= std::min(clip_nx_ - 1, c1); ++c) {
+        f(static_cast<std::size_t>(r) * static_cast<std::size_t>(clip_nx_) +
+          static_cast<std::size_t>(c));
+      }
+    }
+  };
+  for (std::size_t a = 0; a + 1 < m; a += kClipStride) {
+    each_cell(a, [&](std::size_t k) { ++clip_cell_start_[k + 1]; });
+  }
+  for (std::size_t k = 0; k < cells; ++k) {
+    clip_cell_start_[k + 1] += clip_cell_start_[k];
+  }
+  clip_items_.assign(static_cast<std::size_t>(clip_cell_start_[cells]), 0);
+  std::vector<int> fill(clip_cell_start_.begin(), clip_cell_start_.end() - 1);
+  for (std::size_t a = 0; a + 1 < m; a += kClipStride) {
+    each_cell(a, [&](std::size_t k) {
+      clip_items_[static_cast<std::size_t>(fill[k]++)] = static_cast<int>(a);
+    });
+  }
+}
+
+// Where the segment from (x0, y0), on the line between samples `at` and `at` + 1, to
+// (x1, y1) first crosses another chord of the line: its share of the segment (0 … 1), or
+// +inf where it crosses none. With `any`, the first crossing found, not the nearest.
+double Scene::first_crossing(double x0, double y0, double x1, double y1, std::size_t at,
+                             bool any) const noexcept {
+  constexpr double kNone = std::numeric_limits<double>::infinity();
+  if (clip_nx_ <= 0 || clip_ny_ <= 0) {
+    return kNone;
+  }
+  const double rx = x1 - x0, ry = y1 - y0;
+  const double len = std::hypot(rx, ry);
+  if (!(len > 1.0e-3)) {
+    return kNone;
+  }
+  double best = kNone;
+  const double t_near = kClipNear / len;
+  const double t_touch = 1.0e-3 / len; // the chord's own end, where the grain may sit
+  const std::size_t own = at / kClipStride * kClipStride;
+  const std::size_t own_piece = std::min(own, px_.size() - 2) / kSamplesPerSegment;
+  const double cell = clip_cell_;
+  const int c0 = std::max(0, static_cast<int>(std::floor((std::min(x0, x1) - clip_x0_) / cell)));
+  const int c1 = std::min(clip_nx_ - 1, static_cast<int>(std::floor((std::max(x0, x1) - clip_x0_) / cell)));
+  const std::size_t m = px_.size();
+  // Only the cells the segment passes through: column by column, the rows it spans there.
+  const double lx = std::min(x0, x1), hx = std::max(x0, x1);
+  for (int c = c0; c <= c1; ++c) {
+    double ya = y0, yb = y1;
+    if (rx != 0.0) {
+      const double xa = std::max(lx, clip_x0_ + c * cell);
+      const double xb = std::min(hx, clip_x0_ + (c + 1) * cell);
+      ya = y0 + (xa - x0) / rx * ry;
+      yb = y0 + (xb - x0) / rx * ry;
+    }
+    const int r0 = std::max(0, static_cast<int>(std::floor((std::min(ya, yb) - clip_y0_) / cell)));
+    const int r1 = std::min(clip_ny_ - 1, static_cast<int>(std::floor((std::max(ya, yb) - clip_y0_) / cell)));
+    for (int r = r0; r <= r1; ++r) {
+      const std::size_t k = static_cast<std::size_t>(r) * static_cast<std::size_t>(clip_nx_) +
+                            static_cast<std::size_t>(c);
+      for (int it = clip_cell_start_[k]; it < clip_cell_start_[k + 1]; ++it) {
+        const auto a = static_cast<std::size_t>(clip_items_[static_cast<std::size_t>(it)]);
+        if (a == own) {
+          continue;
+        }
+        const std::size_t b = std::min(a + kClipStride, m - 1);
+        const double sx = px_[b] - px_[a], sy = py_[b] - py_[a];
+        const double den = rx * sy - ry * sx;
+        if (std::abs(den) < 1.0e-12) {
+          continue; // parallel
+        }
+        const double qx = px_[a] - x0, qy = py_[a] - y0;
+        const double t = (qx * sy - qy * sx) / den;
+        const double u = (qx * ry - qy * rx) / den;
+        const bool neighbour = (a + kClipStride == own || own + kClipStride == a) &&
+                               a / kSamplesPerSegment == own_piece;
+        if (t > (neighbour ? t_near : t_touch) && t <= 1.0 && u >= 0.0 && u <= 1.0) {
+          if (any) {
+            return t;
+          }
+          best = std::min(best, t);
+        }
+      }
+    }
+  }
+  return best;
 }
 
 void Scene::stamp_line(InkBuffer& buffer, int sign) const noexcept {

@@ -212,6 +212,17 @@ private:
   View line_view_{};
   // The line sampled in canvas px: points, unit normals (pointing up, out of it), length.
   std::vector<double> px_, py_, nx_, ny_, len_;
+  // Bank grains never show through the line: every kClipStride-th sample of the line, binned
+  // in a grid of canvas cells (start of each cell's list, the chords' first samples), so each
+  // grain's offset can be checked for crossing another part of the line. Built in place_line.
+  std::vector<int> clip_cell_start_, clip_items_;
+  double clip_x0_ = 0.0, clip_y0_ = 0.0, clip_cell_ = 16.0;
+  int clip_nx_ = 0, clip_ny_ = 0;
+  void build_clip_grid();
+  double first_crossing(double x0, double y0, double x1, double y1, std::size_t at,
+                        bool any) const noexcept;
+  std::vector<double> clear_; // per sample: canvas px beneath it free of the line
+  double max_d_ = 0.0;        // the deepest grain of the bank, canvas px
   std::vector<Pebble> pebbles_;
   // B5.4: the top of the line per canvas column (px; +inf where none), for the dust to land.
   std::vector<float> surface_;

@@ -765,3 +765,41 @@ TEST_CASE("B5.4 ink hits: a storm of hits stays capped; odd hits and a new paper
   CHECK(fx.scene.resting() == 0);
   CHECK(fx.b.counts() == fx.fresh());
 }
+
+TEST_CASE("ink bank: beneath a sharp spike no grain shows above the line") {
+  // A thin spike on a flat line: an upright riser at x = -2 up to y = 6, a slope back down to
+  // y = 1 at x = 0. The bank fans out beneath each side by up to ~100 px; without clipping,
+  // the grains under one side passed through the other and lay in the air beside the spike.
+  namespace cv = bounce::core::curve;
+  auto straight = [](cv::Vec2 a, cv::Vec2 b) {
+    return cv::compile_quadratic_bezier(a, {(a.x + b.x) / 2.0, (a.y + b.y) / 2.0}, b);
+  };
+  const auto line = cv::compile_piecewise_bezier({straight({-6.0, 1.0}, {-2.0, 1.0}),
+                                                  straight({-2.0, 1.0}, {-2.0, 6.0}),
+                                                  straight({-2.0, 6.0}, {0.0, 1.0}),
+                                                  straight({0.0, 1.0}, {6.0, 1.0})});
+  const View v{-6.5, 6.5, -1.0, 8.0, 954.0, 524.0};
+  InkBuffer b;
+  b.resize(954, 524, 2.0);
+  Scene scene;
+  scene.update(b, v, line, nullptr, 0, 0.0);
+  // The line's top at world x, and the ink more than 3 canvas px above it.
+  auto top = [](double x) { return x > -2.0 && x < 0.0 ? 6.0 - 2.5 * (x + 2.0) : 1.0; };
+  const double k = b.density();
+  const double margin = 3.0 * (v.y_max - v.y_min) / v.height; // world units
+  long above = 0, below = 0;
+  for (int py = 0; py < b.device_height(); ++py) {
+    for (int px = 0; px < b.device_width(); ++px) {
+      const double wx = v.x_min + (px + 0.5) / k / v.width * (v.x_max - v.x_min);
+      const double wy = v.y_min + (v.height - (py + 0.5) / k) / v.height * (v.y_max - v.y_min);
+      // Beside the riser, its 3 px on either side are its own edge: not counted.
+      if (std::abs(wx + 2.0) < margin) {
+        continue;
+      }
+      (wy > top(wx) + margin ? above : below) += b.count(px, py);
+    }
+  }
+  MESSAGE("spike: ink above the line " << above << ", on and below it " << below);
+  CHECK(above == 0);
+  CHECK(below > 0);
+}
