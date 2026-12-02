@@ -10,6 +10,7 @@
 //   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
 //   bounce-ink-bench --window <file.png>
 //                    [--preset NAME] [--shape NAME[:STEPS]] [--balls N]  (B7.5: a starting shape)
+//                    [--stopped]  (B7.6: stopped, the handles show)
 //   bounce-ink-bench --only-drag [--drag-events N]
 //                                             (the slow drag alone for 60 s, to profile it;
 //                                              B1.8: N mouse events a frame, default 1)
@@ -76,6 +77,8 @@ using bounce::plugin::LiveSetup;
 // B7.2: the note guide in every editor made here (--guide off|a; on (look A) by default, as
 // in the editor).
 bounce::plugin::guide::Look g_guide = bounce::plugin::guide::Look::Keys;
+// B7.6 (--window): the window stays stopped (the handles show, pinned where off the paper).
+bool g_stopped = false;
 
 bool parse_guide(const char* v) {
   using bounce::plugin::guide::Look;
@@ -549,7 +552,9 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
   window.addToDesktop(0); // B5.7: no title bar (a fixed aspect ratio would count it in the height)
   window.setTopLeftPosition(60, 60);
   window.setVisible(true);
-  proc.play();
+  if (!g_stopped) {
+    proc.play();
+  }
 
   std::atomic<bool> stop{false};
   std::thread audio([&] {
@@ -656,6 +661,12 @@ int main(int argc, char** argv) {
       } else if (std::strcmp(argv[i], "--guide") == 0) {
         parse_guide(argv[i + 1]);
       }
+      if (std::strcmp(argv[i], "--stopped") == 0) {
+        --i; // takes no value
+      }
+    }
+    for (int i = 3; i < argc; ++i) {
+      g_stopped = g_stopped || std::strcmp(argv[i], "--stopped") == 0;
     }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;

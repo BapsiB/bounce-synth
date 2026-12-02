@@ -93,6 +93,8 @@ target_sources(BouncePlugin
     line_edit.hpp
     line_shapes.cpp
     line_shapes.hpp
+    paper_room.cpp
+    paper_room.hpp
     live_playback.cpp
     live_playback.hpp
     presets.cpp
@@ -147,6 +149,7 @@ add_library(bounce-plugin-live STATIC
   line_edit.cpp
   line_shapes.cpp
   live_playback.cpp
+  paper_room.cpp
   presets.cpp
   ${_presets_cpp}
   rt_collision.cpp
@@ -226,6 +229,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_zone_width.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_line_edit.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_line_shapes.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_paper_room.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

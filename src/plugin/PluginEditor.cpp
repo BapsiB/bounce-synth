@@ -41,9 +41,15 @@ constexpr float kOctaveRuleAlpha = 0.26f;
 constexpr float kLitLineAlpha = 0.55f;
 constexpr int kLitLevels = 16; // B7.2: the steps a lit key's fade is drawn in
 // The paper's world: the same heights as before (the ball line at 7, the line from 0); the
-// width follows the paper so a unit is as long across as up.
-constexpr double kWorldBottom = -0.8;
-constexpr double kWorldTop = 8.0;
+// width follows the paper so a unit is as long across as up (paper_room.hpp, B7.6).
+// B7.6: a point closer to the paper's edge than this (px) is pinned; pinned, it is drawn this
+// far in from the sides, under the status line at the top and over the keyboard at the foot,
+// its mark between it and the edge; and it moves once dragged this far.
+constexpr float kPinVisiblePx = 6.0f;
+constexpr float kPinSidePx = 16.0f;
+constexpr float kPinTopPx = 30.0f;
+constexpr float kPinOverKeysPx = 14.0f;
+constexpr float kPinDragPx = 4.0f;
 
 // The panels' columns: four equal ones across the paper's width.
 juce::Rectangle<int> panel(int i) {
@@ -843,6 +849,21 @@ void BounceView::screenToWorld(float sx, float sy, double& wx, double& wy) const
   wy = vp_.y_min + v * (vp_.y_max - vp_.y_min);
 }
 
+// ---- B7.6: room beyond the paper ---------------------------------------------------------
+
+PinnedPoint BounceView::onPaper(double wx, double wy) const {
+  float sx = 0.0f, sy = 0.0f;
+  worldToScreen(wx, wy, sx, sy);
+  const auto r = canvasBounds().toFloat();
+  const auto seen = r.reduced(kPinVisiblePx);
+  if (std::isfinite(sx) && std::isfinite(sy) && seen.contains(sx, sy)) {
+    return {sx, sy, 0, 0};
+  }
+  return pin_to_area(sx, sy, r.getX() + kPinSidePx, r.getY() + kPinTopPx,
+                     r.getRight() - kPinSidePx,
+                     static_cast<float>(noteNamesBand().getY()) - kPinOverKeysPx);
+}
+
 double BounceView::curveCenterX() const {
   // Decision 26 / C-004-T4: fixed world x=0 (not domain midpoint).
   return curve_center_x(edit_setup_);
@@ -891,10 +912,9 @@ BounceView::HandleId BounceView::hitTestHandle(
     // Line endpoints (priority over Bézier when overlapping).
     const bounce::core::curve::Vec2 ends[2] = {edit_setup_.line_p0, edit_setup_.line_p1};
     for (int e = 0; e < 2; ++e) {
-      float sx = 0.0f, sy = 0.0f;
-      worldToScreen(ends[e].x, ends[e].y, sx, sy);
-      const float dx = sx - mx;
-      const float dy = sy - my;
+      const auto at = onPaper(ends[e].x, ends[e].y); // B7.6: pinned on the edge, grabbed there
+      const float dx = static_cast<float>(at.x) - mx;
+      const float dy = static_cast<float>(at.y) - my;
       const float d2 = dx * dx + dy * dy;
       if (d2 <= best_d2) {
         best_d2 = d2;
@@ -907,11 +927,10 @@ BounceView::HandleId BounceView::hitTestHandle(
     for (std::size_t si = 0; si < edit_setup_.curve.segments.size(); ++si) {
       const auto& seg = edit_setup_.curve.segments[si];
       for (int c = 0; c < 3; ++c) {
-        float sx = 0.0f, sy = 0.0f;
-        worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
-                      seg.control[static_cast<std::size_t>(c)].y, sx, sy);
-        const float dx = sx - mx;
-        const float dy = sy - my;
+        const auto at = onPaper(seg.control[static_cast<std::size_t>(c)].x,
+                                seg.control[static_cast<std::size_t>(c)].y);
+        const float dx = static_cast<float>(at.x) - mx;
+        const float dy = static_cast<float>(at.y) - my;
         const float d2 = dx * dx + dy * dy;
         if (d2 <= best_d2) {
           best_d2 = d2;
@@ -1136,6 +1155,52 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
       g.setColour(c);
       g.drawEllipse(x - r, y - r, 2.0f * r, 2.0f * r, w);
     };
+    // B7.6: a point off the paper: its ring on the edge, a small arrowhead between the ring
+    // and the edge pointing the way it lies, and the coordinate that is off ("y 9.5").
+    const auto pinned_ring = [&](double wx, double wy, float r, juce::Colour c, float w) {
+      const auto at = onPaper(wx, wy);
+      const auto x = static_cast<float>(at.x);
+      const auto y = static_cast<float>(at.y);
+      ring(x, y, r, c, w);
+      if (!at.pinned()) {
+        return;
+      }
+      // The way out, as a unit vector (screen y down).
+      float ux = static_cast<float>(at.out_x);
+      float uy = static_cast<float>(-at.out_y);
+      const float len = std::sqrt(ux * ux + uy * uy);
+      ux /= len;
+      uy /= len;
+      const float tip = r + 9.0f;
+      const float base = r + 2.0f;
+      juce::Path arrow;
+      arrow.addTriangle(x + ux * tip, y + uy * tip, x + ux * base - uy * 4.5f,
+                        y + uy * base + ux * 4.5f, x + ux * base + uy * 4.5f,
+                        y + uy * base - ux * 4.5f);
+      g.setColour(c);
+      g.fillPath(arrow);
+      const auto value = [](double v) { // 9.5, −3, 9.25: two decimals at most, none trailing
+        auto t = juce::String(std::round(v * 100.0) / 100.0, 2);
+        if (t.containsChar('.')) {
+          t = t.trimCharactersAtEnd("0").trimCharactersAtEnd(".");
+        }
+        return t == "-0" ? juce::String("0") : t.replace("-", juce::String::fromUTF8("\xe2\x88\x92"));
+      };
+      const juce::String text = at.out_y != 0 ? "y " + value(wy) : "x " + value(wx);
+      const auto font = InkLookAndFeel::type(11.0f);
+      g.setFont(font);
+      const float tw = juce::GlyphArrangement::getStringWidth(font, text) + 2.0f;
+      // Beside the ring, on the paper's side of it: right of it unless that runs off the paper.
+      float tx = x + r + 4.0f;
+      if (at.out_x > 0 || tx + tw > static_cast<float>(canvasBounds().getRight()) - 2.0f) {
+        tx = x - r - 4.0f - tw;
+      }
+      const juce::Rectangle<float> box(tx, y - 6.5f, tw, 13.0f);
+      g.setColour(paper_colour(paper).withAlpha(0.85f)); // readable over the bank's grains
+      g.fillRect(box.expanded(2.0f, 0.0f));
+      g.setColour(overlayInk(0.8f));
+      g.drawText(text, box, juce::Justification::centredLeft, false);
+    };
     {
       float x0, y0, x1, y1;
       worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
@@ -1149,8 +1214,8 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
       ball_line.lineTo(x1, y1);
       juce::PathStrokeType(1.2f).createDashedStroke(ball_line, ball_line, dashes, 2);
       g.fillPath(ball_line);
-      ring(x0, y0, 6.0f, accent, 1.8f);
-      ring(x1, y1, 6.0f, accent, 1.8f);
+      pinned_ring(edit_setup_.line_p0.x, edit_setup_.line_p0.y, 6.0f, accent, 1.8f);
+      pinned_ring(edit_setup_.line_p1.x, edit_setup_.line_p1.y, 6.0f, accent, 1.8f);
     }
     for (const auto& seg : edit_setup_.curve.segments) {
       // Control polygon.
@@ -1164,18 +1229,17 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
     }
     for (const auto& seg : edit_setup_.curve.segments) {
       for (int c = 0; c < 3; ++c) {
-        float sx = 0.0f, sy = 0.0f;
-        worldToScreen(seg.control[static_cast<std::size_t>(c)].x,
-                      seg.control[static_cast<std::size_t>(c)].y, sx, sy);
-        ring(sx, sy, 5.0f, overlayInk(0.8f), 1.2f);
+        pinned_ring(seg.control[static_cast<std::size_t>(c)].x,
+                    seg.control[static_cast<std::size_t>(c)].y, 5.0f, overlayInk(0.8f), 1.2f);
       }
     }
     // B7.4: the chosen point: a larger ring with an ink dot in it (a shape, not a colour); a
     // box round it while the keyboard is on the line's points.
     if (selected_point_ >= 0 && selected_point_ < line_point_count(edit_setup_.curve)) {
       const auto p = line_point(edit_setup_.curve, selected_point_);
-      float sx = 0.0f, sy = 0.0f;
-      worldToScreen(p.x, p.y, sx, sy);
+      const auto at = onPaper(p.x, p.y); // B7.6: where it is drawn
+      const auto sx = static_cast<float>(at.x);
+      const auto sy = static_cast<float>(at.y);
       ring(sx, sy, 7.0f, overlayInk(0.9f), 1.4f);
       g.setColour(overlayInk(0.9f));
       g.fillEllipse(sx - 2.5f, sy - 2.5f, 5.0f, 5.0f);
@@ -1721,9 +1785,8 @@ void BounceView::resized() {
   {
     const auto r = canvasBounds();
     ink_canvas_.setBounds(r);
-    const double k = r.getHeight() / (kWorldTop - kWorldBottom);
-    const double half = 0.5 * r.getWidth() / k;
-    vp_ = {-half, half, kWorldBottom, kWorldTop};
+    const PaperWorld w = default_paper_world(r.getWidth(), r.getHeight()); // B7.6: paper_room.hpp
+    vp_ = {w.x_min, w.x_max, w.y_min, w.y_max};
   }
   // B7.1: along the paper's top, from its left edge, clear of the note names along its foot.
   status_->setBounds(statusBounds());
@@ -1819,6 +1882,16 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
     return;
   }
   drag_ = hitTestHandle(static_cast<float>(e.x), static_cast<float>(e.y));
+  drag_moved_ = false;
+  drag_pinned_ = false;
+  if (drag_.valid()) {
+    // B7.6: grabbed on the paper's edge: it holds its place until dragged 4 px.
+    const auto w = drag_.is_line_end
+                       ? (drag_.line_end == 0 ? edit_setup_.line_p0 : edit_setup_.line_p1)
+                       : edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
+                             .control[static_cast<std::size_t>(drag_.control)];
+    drag_pinned_ = onPaper(w.x, w.y).pinned();
+  }
   // B7.4: a click on a point of the line chooses it (Delete then removes a joint); elsewhere,
   // none is chosen.
   selectPoint(pointOfHandle(drag_));
@@ -1849,8 +1922,20 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
   if (!drag_.valid() || proc_.isPlaying()) {
     return;
   }
+  // B7.6: a pinned point is not snatched onto the paper by a click that wobbles.
+  if (drag_pinned_ && !drag_moved_ && e.getDistanceFromDragStart() < kPinDragPx) {
+    return;
+  }
+  drag_moved_ = true;
   double wx = 0.0, wy = 0.0;
   screenToWorld(static_cast<float>(e.x), static_cast<float>(e.y), wx, wy);
+  {
+    // B7.6: no further than half the paper's height past its default world.
+    const auto r = canvasBounds();
+    const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
+    wx = std::clamp(wx, room.x_min, room.x_max);
+    wy = std::clamp(wy, room.y_min, room.y_max);
+  }
   const double wx_before = wx;
   const double wy_before = wy;
   peer_snap_active_ = false;
@@ -1910,6 +1995,8 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
 void BounceView::mouseUp(const juce::MouseEvent&) {
   handOverSetup(); // B1.8: the last edit, at release
   drag_ = {};
+  drag_moved_ = false;
+  drag_pinned_ = false;
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;

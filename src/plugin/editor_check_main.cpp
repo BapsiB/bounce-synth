@@ -1902,6 +1902,147 @@ void line_shapes() {
         "a shaped line goes into the host's state and back, and replays the same MIDI");
 }
 
+// B7.6 (D56): room beyond the paper. Every factory preset's points grabbed where they are
+// drawn (pinned on the edge where they lie off the paper) and moved; a point dragged off the
+// paper grabbed again and brought back.
+void paper_room() {
+  std::printf("-- room beyond the paper (B7.6)\n");
+  using bounce::plugin::PinnedPoint;
+  namespace curve = bounce::core::curve;
+  BounceAudioProcessor proc;
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  const auto canvas = view.inkCanvas().getBounds().toFloat();
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  auto at = [&](juce::Point<float> p, juce::Point<float> down) {
+    return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  };
+  auto drawn = [&](curve::Vec2 w) {
+    const PinnedPoint q = view.onPaper(w.x, w.y);
+    return juce::Point<float>(static_cast<float>(q.x), static_cast<float>(q.y));
+  };
+  auto points_of = [&](const bounce::plugin::LiveSetup& s) {
+    return bounce::plugin::grab_points(s.curve, s.line_p0, s.line_p1);
+  };
+
+  const auto factory = bounce::plugin::factory_presets();
+  {
+    const char* name = "pinned";
+    int total = 0, grabbed = 0, off_drawn = 0, pinned_n = 0, shadowed = 0;
+    for (const auto& e : factory) {
+      bounce::plugin::LiveSetup preset;
+      bounce::plugin::SetupLoadReport report;
+      bounce::plugin::load_preset(e, preset, report);
+      proc.loadPreset(preset);
+      view.refreshParts();
+      const auto pts = points_of(proc.getSetup());
+      const auto world = view.paperWorld();
+      int n_grabbed = 0, n_pinned = 0;
+      for (std::size_t i = 0; i < pts.size(); ++i) {
+        const auto from = drawn(pts[i]);
+        if (!canvas.contains(from)) {
+          ++off_drawn;
+        }
+        if (view.onPaper(pts[i].x, pts[i].y).pinned()) {
+          ++n_pinned;
+        }
+        // Drawn on the very place of another point that is not the same point: one hides it.
+        for (std::size_t j = 0; j < pts.size(); ++j) {
+          if (j != i && from.getDistanceFrom(drawn(pts[j])) < 0.5f &&
+              (pts[j].x != pts[i].x || pts[j].y != pts[i].y)) {
+            ++shadowed;
+            break;
+          }
+        }
+        // Grabbed where it is drawn, dragged 30 px towards the paper's middle, let go.
+        const float dy = from.y > canvas.getCentreY() ? -30.0f : 30.0f;
+        const auto to = from + juce::Point<float>(0.0f, dy);
+        view.mouseDown(at(from, from));
+        view.mouseDrag(at(from + juce::Point<float>(0.0f, dy / 2.0f), from));
+        view.mouseDrag(at(to, from));
+        view.mouseUp(at(to, from));
+        view.refreshParts();
+        const auto after = points_of(proc.getSetup());
+        const bool moved = after.size() == pts.size() &&
+                           (after[i].x != pts[i].x || after[i].y != pts[i].y);
+        n_grabbed += moved ? 1 : 0;
+        proc.loadPreset(preset); // back as it was, for the next point
+        view.refreshParts();
+      }
+      std::printf("editor_check: %s %-14s world y %6.2f … %5.2f: %2d of %2zu points grabbed and "
+                  "moved, %d pinned on the edge\n", name, e.name.c_str(), world.y_min, world.y_max,
+                  n_grabbed, pts.size(), n_pinned);
+      total += static_cast<int>(pts.size());
+      grabbed += n_grabbed;
+      pinned_n += n_pinned;
+    }
+    std::printf("editor_check: %s: %d of %d points grabbed and moved; drawn off the canvas %d; "
+                "pinned %d; hidden under another %d\n", name, grabbed, total, off_drawn,
+                pinned_n, shadowed);
+    check(grabbed == total && off_drawn == 0 && shadowed == 0 && pinned_n > 0,
+          "every factory preset's point drawn on the paper (pinned where off it), grabbed and "
+          "moved");
+  }
+
+  // A point dragged off the paper (the mouse 300 px under it), let go, grabbed again where it
+  // is drawn, and brought back.
+  {
+    const char* name = "pinned";
+    proc.loadPreset(BounceAudioProcessor().getSetup()); // the default line
+    view.refreshParts();
+    const auto base = view.paperWorld();
+    const int joint = 1; // the default line's centre
+    const auto p0 = bounce::plugin::line_point(proc.getSetup().curve, joint);
+    const auto from = drawn(p0);
+    const auto far = juce::Point<float>(from.x, canvas.getBottom() + 300.0f);
+    view.mouseDown(at(from, from));
+    view.mouseDrag(at(far, from));
+    view.mouseUp(at(far, from));
+    view.refreshParts();
+    const auto off = bounce::plugin::line_point(proc.getSetup().curve, joint);
+    const auto room_world =
+        bounce::plugin::drag_room(bounce::plugin::default_paper_world(canvas.getWidth(),
+                                                                      canvas.getHeight()));
+    const auto world = view.paperWorld();
+    const PinnedPoint shown = view.onPaper(off.x, off.y);
+    const auto again = drawn(off);
+    // A click that wobbles 2 px moves a pinned point nowhere (handed over at the release);
+    // then it is grabbed again and dragged up onto the paper's middle.
+    const auto wobble = again + juce::Point<float>(0.0f, -2.0f);
+    view.mouseDown(at(again, again));
+    view.mouseDrag(at(wobble, again));
+    view.mouseUp(at(wobble, again));
+    view.refreshParts();
+    const auto wobbled = bounce::plugin::line_point(proc.getSetup().curve, joint);
+    const auto target = juce::Point<float>(again.x, canvas.getCentreY());
+    const auto grab = drawn(wobbled);
+    view.mouseDown(at(grab, grab));
+    view.mouseDrag(at(target, grab));
+    view.mouseUp(at(target, grab));
+    view.refreshParts();
+    const auto back = bounce::plugin::line_point(proc.getSetup().curve, joint);
+    const PinnedPoint back_shown = view.onPaper(back.x, back.y);
+    std::printf("editor_check: %s: the centre dragged 300 px under the paper -> y %.3f (room "
+                "%.2f), drawn at (%.0f, %.0f) %s, world y %.2f … %.2f; a 2 px wobble -> y %.3f; "
+                "dragged back -> y %.3f %s, world y %.2f … %.2f\n", name, off.y, room_world.y_min,
+                shown.x, shown.y, shown.pinned() ? "pinned" : "on the paper", world.y_min,
+                world.y_max, wobbled.y, back.y, back_shown.pinned() ? "pinned" : "on the paper",
+                view.paperWorld().y_min, view.paperWorld().y_max);
+    const bool clamped = off.y == room_world.y_min;
+    const bool shown_ok = canvas.contains(again) && shown.pinned() && shown.out_y == -1 &&
+                          world == base;
+    const bool wobble_ok = wobbled.y == off.y && wobbled.x == off.x; // pinned, it holds still
+    const bool back_ok = back.y > base.y_min && back.y < base.y_max && !back_shown.pinned() &&
+                         view.paperWorld() == base;
+    check(clamped && shown_ok && wobble_ok && back_ok,
+          "a point dragged off the paper stops half a paper below, is pinned, holds still under "
+          "a 2 px wobble, and comes back");
+  }
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   sizes();
@@ -1918,6 +2059,7 @@ int main() {
   zone_width();
   line_points();
   line_shapes();
+  paper_room();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

@@ -8,6 +8,7 @@
 #include "line_edit.hpp"
 #include "line_shapes.hpp"
 #include "note_guide.hpp"
+#include "paper_room.hpp"
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
 
@@ -89,6 +90,15 @@ public:
   }
   // B5.9: the paper's world → view coordinates (tools find the line's handles with it).
   void worldToScreen(double wx, double wy, float& sx, float& sy) const;
+  // B7.6 (D56): room beyond the paper. A point of the line (or a ball line's end) that lies
+  // off the paper is drawn pinned on its edge, with a mark pointing the way it lies and its
+  // height (or x), and is grabbed there; a pinned point moves only once dragged 4 px, then
+  // follows the hand. A drag goes no further than half the paper's height past its world
+  // (drag_room()). The paper keeps its scale.
+  // The world the paper shows (world units).
+  PaperWorld paperWorld() const noexcept { return {vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max}; }
+  // Where the point at world (wx, wy) is drawn and grabbed, in view coordinates.
+  PinnedPoint onPaper(double wx, double wy) const;
   // B5.9 (tools): the parts' timer step, run at once (the parameters read again, every part
   // refreshed), and what the parts are showing.
   void refreshParts() { timerCallback(); }
@@ -255,6 +265,8 @@ private:
   bool fall_dirty_ = true;              // B5.9: the reference fall is measured again
   Viewport vp_{};
   HandleId drag_{};
+  bool drag_pinned_ = false; // B7.6: the handle grabbed was pinned on the edge
+  bool drag_moved_ = false;  // B7.6: it has left its place (past 4 px, if pinned)
   int selected_point_ = -1; // B7.4: the line's chosen point (−1: none)
   class LinePoints;
   LinePoints* line_points_ = nullptr;
