@@ -12,6 +12,7 @@
 #include "paper_room.hpp"
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
+#include "proportion_snap.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -52,6 +53,8 @@ public:
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
+  // B7.8 (D58): ⌘ pressed or let go mid-drag: the drag again, without or with its snaps.
+  void modifierKeysChanged(const juce::ModifierKeys&) override;
   // B7.4: on the line, a point added there; on a joint, the joint removed.
   void mouseDoubleClick(const juce::MouseEvent&) override;
   // B5.9: space plays and pauses (when Bounce, not the host, runs the balls).
@@ -177,6 +180,17 @@ public:
   // drag started), unless a peer snap is nearer; the guide line shows it and the paper says
   // what it gives ("3 hits a bar" with Tempo, "3x the centre" in Free).
   const juce::String& timeSnapLabel() const noexcept { return time_snap_label_; }
+  // B7.8 (D58): proportion helpers. A dragged point of the line lands on a few simple
+  // proportions of what lies next to it (proportion_snap.hpp: a joint's two pieces 1 : 1,
+  // 1 : 2, 2 : 1 wide or tall; a piece as wide or as tall as the one before or after; the
+  // middle of a note zone; a middle handle centred on its piece) within 4 px, unless an exact
+  // snap is nearer; one per axis. The paper draws the lengths compared (a light dimension
+  // line, each length's share written on it) and says it in words beside the point.
+  // Holding ⌘ (Cmd) while dragging turns every snap off: peers, zone edges, the time grid
+  // and these.
+  const Proportions& proportions() const noexcept { return proportions_; }
+  // The words beside the dragged point now: the proportions', then the time grid's.
+  juce::StringArray snapLabels() const;
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
@@ -312,6 +326,20 @@ private:
   LiveSetup drag_start_;
   std::vector<TimeStep> time_grid_;
   juce::String time_snap_label_;
+  // B7.8: the proportions landed on (none: not found), and the drag as the mouse last gave
+  // it, so that ⌘ pressed or let go without moving runs it again.
+  Proportions proportions_{};
+  struct DragInput {
+    juce::Point<float> at;
+    juce::Point<float> down;
+    int distance = 0; // px from the press
+    bool valid = false;
+  };
+  DragInput last_drag_{};
+  void dragTo(const DragInput& in, bool free);
+  // B7.8: the screen points whose places a proportion compares (its ticks' anchors).
+  std::vector<juce::Point<float>> proportionAnchors(const ProportionSnap& s) const;
+  void paintProportion(juce::Graphics& g, const ProportionSnap& s) const;
   bool setup_pending_ = false; // B1.8: edit_setup_ changed by a drag, not yet handed over
   bool snapped_last_drag_ = false;
   // Optional light feedback while a curve peer snap is active (C-004-T4).

@@ -12,6 +12,10 @@
 //                    [--preset NAME] [--shape NAME[:STEPS]] [--balls N]  (B7.5: a starting shape)
 //                    [--stopped]  (B7.6: stopped, the handles show)
 //                    [--values]  (B7.7: stopped, the first joint's x and y box open)
+//                    [--drag p:I:X,Y | m:I:X,Y]  (B7.8: stopped, the line's point I, or piece
+//                    I's middle handle, grabbed and held at world (X, Y): its snaps shown)
+//                    [--cmd]  (B7.8: that drag with ⌘ held: no snap)
+//                    [--octaves N]  (the Range parameter, 1 … 4 octaves)
 //   bounce-ink-bench --only-drag [--drag-events N]
 //                                             (the slow drag alone for 60 s, to profile it;
 //                                              B1.8: N mouse events a frame, default 1)
@@ -81,6 +85,27 @@ bounce::plugin::guide::Look g_guide = bounce::plugin::guide::Look::Keys;
 // B7.6 (--window): the window stays stopped (the handles show, pinned where off the paper).
 bool g_stopped = false;
 bool g_values = false; // B7.7
+// B7.8 (--drag): what is grabbed ('p' a point of the line, 'm' a piece's middle handle), and
+// where it is held, in world units; --cmd holds ⌘ through it.
+char g_drag_kind = 0;
+int g_drag_index = -1;
+double g_drag_x = 0.0, g_drag_y = 0.0;
+bool g_drag_cmd = false;
+int g_octaves = 0; // 0: the default Range
+
+bool parse_drag(const char* v) {
+  char kind = 0;
+  int index = -1;
+  double x = 0.0, y = 0.0;
+  if (std::sscanf(v, "%c:%d:%lf,%lf", &kind, &index, &x, &y) != 4 || (kind != 'p' && kind != 'm')) {
+    return false;
+  }
+  g_drag_kind = kind;
+  g_drag_index = index;
+  g_drag_x = x;
+  g_drag_y = y;
+  return true;
+}
 
 bool parse_guide(const char* v) {
   using bounce::plugin::guide::Look;
@@ -554,8 +579,71 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
   window.addToDesktop(0); // B5.7: no title bar (a fixed aspect ratio would count it in the height)
   window.setTopLeftPosition(60, 60);
   window.setVisible(true);
+  if (g_octaves > 0) { // the Range parameter, as the rack sets it
+    auto* range = proc.parameters().getParameter(bounce::plugin::param_id::kRange);
+    range->setValueNotifyingHost(range->convertTo0to1(static_cast<float>(g_octaves)));
+  }
   if (g_values) { // B7.7: the box beside the first joint
     ed.view().openValues(bounce::plugin::HandleRef{false, -1, 0, 2});
+  } else if (g_drag_kind != 0) {
+    // B7.8: grab the handle where it is drawn, hold it at (X, Y): the drag's snaps, guides and
+    // words show as they would under the hand (the mouse is not let go). Once the window has
+    // run 0.4 s, so the Range set above has reached the view.
+    juce::Timer::callAfterDelay(400, [&] {
+    const auto setup = proc.getSetup();
+    const auto& segs = setup.curve.segments;
+    bounce::core::curve::Vec2 w{};
+    bool ok = false;
+    if (g_drag_kind == 'p' && g_drag_index >= 0 &&
+        g_drag_index < bounce::plugin::line_point_count(setup.curve)) {
+      w = bounce::plugin::line_point(setup.curve, g_drag_index);
+      ok = true;
+    } else if (g_drag_kind == 'm' && g_drag_index >= 0 &&
+               g_drag_index < static_cast<int>(segs.size())) {
+      w = segs[static_cast<std::size_t>(g_drag_index)].control[1];
+      ok = true;
+    }
+    auto& view = ed.view();
+    float dx = 0.0f, dy = 0.0f, tx = 0.0f, ty = 0.0f;
+    view.worldToScreen(w.x, w.y, dx, dy);
+    view.worldToScreen(g_drag_x, g_drag_y, tx, ty);
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto event = [&](juce::Point<float> at, juce::Point<float> down, juce::ModifierKeys mods) {
+      return juce::MouseEvent(source, at, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                              juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(),
+                              1, at != down);
+    };
+    const juce::Point<float> down(dx, dy), to(tx, ty);
+    const auto mods = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier |
+                                         (g_drag_cmd ? juce::ModifierKeys::commandModifier : 0));
+    if (ok) {
+      view.mouseDown(event(down, down, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
+      view.mouseDrag(event(down + (to - down) * 0.5f, down, mods));
+      view.mouseDrag(event(to, down, mods));
+    }
+    std::printf("ink_bench: window: drag %c %d from (%.4f, %.4f) to (%.4f, %.4f)%s: %s\n",
+                g_drag_kind, g_drag_index, w.x, w.y, g_drag_x, g_drag_y,
+                g_drag_cmd ? " with cmd" : "", ok ? "held" : "NO SUCH HANDLE");
+    std::printf("ink_bench: window:   the line's points:");
+    for (int i = 0; i < bounce::plugin::line_point_count(setup.curve); ++i) {
+      const auto q = bounce::plugin::line_point(setup.curve, i);
+      std::printf(" %d (%.4g, %.4g)", i, q.x, q.y);
+    }
+    std::printf("\n");
+    const auto& pr = view.proportions();
+    for (const auto* q : {&pr.x, &pr.y}) {
+      if (q->found()) {
+        std::printf("ink_bench: window:   %s: %s, lands at %.12g (ratio %.15g, wanted %d/%d)\n",
+                    q->axis == 0 ? "across" : "up",
+                    bounce::plugin::proportion_label(*q).c_str(), q->value,
+                    bounce::plugin::proportion_ratio(*q), q->a, q->b);
+      }
+    }
+    for (const auto& label : view.snapLabels()) {
+      std::printf("ink_bench: window:   says \"%s\"\n", label.toRawUTF8());
+    }
+    std::printf("ink_bench: window:   status \"%s\"\n", view.statusText().toRawUTF8());
+    });
   } else if (!g_stopped) {
     proc.play();
   }
@@ -664,14 +752,23 @@ int main(int argc, char** argv) {
         balls = std::atoi(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--guide") == 0) {
         parse_guide(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--drag") == 0) {
+        if (!parse_drag(argv[i + 1])) {
+          std::fprintf(stderr, "ink_bench: --drag wants p:I:X,Y or m:I:X,Y\n");
+          return 2;
+        }
+      } else if (std::strcmp(argv[i], "--octaves") == 0) {
+        g_octaves = std::atoi(argv[i + 1]);
       }
-      if (std::strcmp(argv[i], "--stopped") == 0 || std::strcmp(argv[i], "--values") == 0) {
+      if (std::strcmp(argv[i], "--stopped") == 0 || std::strcmp(argv[i], "--values") == 0 ||
+          std::strcmp(argv[i], "--cmd") == 0) {
         --i; // takes no value
       }
     }
     for (int i = 3; i < argc; ++i) {
       g_stopped = g_stopped || std::strcmp(argv[i], "--stopped") == 0;
       g_values = g_values || std::strcmp(argv[i], "--values") == 0;
+      g_drag_cmd = g_drag_cmd || std::strcmp(argv[i], "--cmd") == 0;
     }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;

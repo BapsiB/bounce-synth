@@ -32,4 +32,24 @@ bool system_prefers_reduced_motion() {
 #endif
 }
 
+int system_double_click_ms() {
+  constexpr int kJuce = 400; // juce::MouseEvent's own
+#if defined(__APPLE__)
+  // [NSEvent doubleClickInterval], seconds (a class property, macOS 10.6 and later).
+  Class event_class = objc_getClass("NSEvent");
+  SEL query = sel_registerName("doubleClickInterval");
+  if (event_class == nullptr || class_getClassMethod(event_class, query) == nullptr) {
+    return kJuce;
+  }
+  using GetDouble = double (*)(Class, SEL);
+  const double s = reinterpret_cast<GetDouble>(objc_msgSend)(event_class, query);
+  if (!(s >= 0.1 && s <= 5.0)) { // the settings' slider spans about 0.15 … 5 s
+    return kJuce;
+  }
+  return static_cast<int>(s * 1000.0 + 0.5);
+#else
+  return kJuce;
+#endif
+}
+
 } // namespace bounce::plugin

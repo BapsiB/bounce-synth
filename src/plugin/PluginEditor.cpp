@@ -49,7 +49,7 @@ constexpr float kPinVisiblePx = 6.0f;
 constexpr float kPinSidePx = 16.0f;
 constexpr float kPinTopPx = 30.0f;
 constexpr float kPinOverKeysPx = 14.0f;
-constexpr float kPinDragPx = 4.0f;
+constexpr float kPinDragPx = 4.0f; // every handle: a press moved less is a click (JUCE's 4 px)
 
 // The panels' columns: four equal ones across the paper's width.
 juce::Rectangle<int> panel(int i) {
@@ -270,7 +270,9 @@ public:
   }
 
   void focusGained(FocusChangeType) override {
-    if (view_.selected_point_ < 0) {
+    // B7.8 (found on the way): a middle handle chosen by a click keeps its choice when the
+    // click gives this the focus (B7.7 chose point 1 instead, in a real window only).
+    if (view_.selected_point_ < 0 && view_.selected_middle_ < 0) {
       view_.selectPoint(line_point_count(view_.edit_setup_.curve) > 2 ? 1 : 0);
     }
     view_.repaint(view_.canvasBounds());
@@ -1093,6 +1095,9 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
 
   applyView(proc_.viewPrefs()); // B5.7: as the setup was last seen
   calm_ = system_prefers_reduced_motion();
+  // JUCE 8.0.4 counts a double-click within a fixed 400 ms; the system's time (macOS: 500 ms
+  // by default) is the one the hand knows. Slower double-clicks on a joint were two clicks.
+  juce::MouseEvent::setDoubleClickTimeout(system_double_click_ms());
   setSize(kBaseWidth, kBaseHeight);
   overlay_playing_ = proc_.isPlaying();
   overlay_pitch_ = edit_setup_.pitch;
@@ -1545,26 +1550,192 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
         g.drawRect(juce::Rectangle<float>(sx - 11.0f, sy - 11.0f, 22.0f, 22.0f), 1.0f);
       }
     }
-    // B7.7: what a time-grid snap gives, beside the dragged handle, in words.
-    if (time_snap_label_.isNotEmpty() && drag_.valid() && !drag_.is_line_end) {
+    // B7.8: the lengths a proportion compares, under (across) or left of (up) the point.
+    paintProportion(g, proportions_.x);
+    paintProportion(g, proportions_.y);
+    // B7.7, B7.8: what the snaps give, beside the dragged handle, in words (a line each).
+    if (const auto labels = snapLabels(); !labels.isEmpty() && drag_.valid() && !drag_.is_line_end) {
       const auto w = edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
                          .control[static_cast<std::size_t>(drag_.control)];
       const auto at = onPaper(w.x, w.y);
       const auto font = InkLookAndFeel::type(12.0f, juce::Font::italic);
       g.setFont(font);
-      const float tw = juce::GlyphArrangement::getStringWidth(font, time_snap_label_) + 2.0f;
-      float tx = static_cast<float>(at.x) + 12.0f;
-      if (tx + tw > static_cast<float>(canvasBounds().getRight()) - 4.0f) {
-        tx = static_cast<float>(at.x) - 12.0f - tw;
+      for (int i = 0; i < labels.size(); ++i) {
+        const auto& text = labels[labels.size() - 1 - i]; // the first on top
+        const float tw = juce::GlyphArrangement::getStringWidth(font, text) + 2.0f;
+        float tx = static_cast<float>(at.x) + 12.0f;
+        if (tx + tw > static_cast<float>(canvasBounds().getRight()) - 4.0f) {
+          tx = static_cast<float>(at.x) - 12.0f - tw;
+        }
+        const juce::Rectangle<float> box(tx, static_cast<float>(at.y) - 22.0f - 15.0f * i, tw,
+                                         14.0f);
+        g.setColour(paper_colour(paper).withAlpha(0.85f));
+        g.fillRect(box.expanded(2.0f, 0.0f));
+        g.setColour(overlayInk(0.85f));
+        g.drawText(text, box, juce::Justification::centredLeft, false);
       }
-      const juce::Rectangle<float> box(tx, static_cast<float>(at.y) - 22.0f, tw, 14.0f);
-      g.setColour(paper_colour(paper).withAlpha(0.85f));
-      g.fillRect(box.expanded(2.0f, 0.0f));
-      g.setColour(overlayInk(0.85f));
-      g.drawText(time_snap_label_, box, juce::Justification::centredLeft, false);
     }
   }
 
+}
+
+juce::StringArray BounceView::snapLabels() const {
+  juce::StringArray out;
+  for (const auto* s : {&proportions_.x, &proportions_.y}) {
+    if (s->found()) {
+      out.add(juce::String::fromUTF8(proportion_label(*s).c_str()));
+    }
+  }
+  if (time_snap_label_.isNotEmpty()) {
+    out.add(time_snap_label_);
+  }
+  return out;
+}
+
+std::vector<juce::Point<float>> BounceView::proportionAnchors(const ProportionSnap& s) const {
+  std::vector<juce::Point<float>> out;
+  const auto& line = edit_setup_.curve;
+  const auto put = [&](bounce::core::curve::Vec2 w) {
+    const auto at = onPaper(w.x, w.y);
+    out.emplace_back(static_cast<float>(at.x), static_cast<float>(at.y));
+  };
+  const int count = line_point_count(line);
+  const auto point = [&](int i) {
+    if (i >= 0 && i < count) {
+      put(line_point(line, i));
+    }
+  };
+  const int p = pointOfHandle(drag_);
+  switch (s.kind) {
+  case ProportionKind::Pieces:
+    point(p - 1);
+    point(p);
+    point(p + 1);
+    break;
+  case ProportionKind::Repeat: {
+    const int k = s.step ? 1 : 0;
+    if (s.before) {
+      point(p - 2 - k);
+      point(p - 1 - k);
+      point(p - 1);
+      point(p);
+    } else {
+      point(p);
+      point(p + 1);
+      point(p + 1 + k);
+      point(p + 2 + k);
+    }
+    break;
+  }
+  case ProportionKind::ZoneMiddle:
+    point(p);
+    break;
+  case ProportionKind::PieceMiddle:
+    if (drag_.segment >= 0 && drag_.segment < static_cast<int>(line.segments.size())) {
+      for (const auto& c : line.segments[static_cast<std::size_t>(drag_.segment)].control) {
+        put(c);
+      }
+    }
+    break;
+  case ProportionKind::None:
+    break;
+  }
+  return out;
+}
+
+// B7.8: a dimension line along the two lengths compared (across: under the point; up: left
+// of it; a zone's middle: on the keyboard's top), a tick at each end, each length's share
+// written on it ("1", "2"), and faint dashed lines from the points it measures.
+void BounceView::paintProportion(juce::Graphics& g, const ProportionSnap& s) const {
+  if (!s.found() || !drag_.valid() || drag_.is_line_end) {
+    return;
+  }
+  const auto paper = ink_canvas_.paper();
+  const auto accent = accent_for(paper);
+  const auto canvas = canvasBounds().toFloat();
+  const auto w = edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
+                     .control[static_cast<std::size_t>(drag_.control)];
+  const auto at = onPaper(w.x, w.y);
+  const auto px = static_cast<float>(at.x);
+  const auto py = static_cast<float>(at.y);
+  const bool across = s.axis == 0;
+  const auto along = [&](double v) {
+    float sx = 0.0f, sy = 0.0f;
+    if (across) {
+      worldToScreen(v, 0.0, sx, sy);
+      return sx;
+    }
+    worldToScreen(0.0, v, sx, sy);
+    return sy;
+  };
+  const auto band_top = static_cast<float>(noteNamesBand().getY());
+  float dim = 0.0f; // the dimension line's place across its own direction
+  if (across) {
+    if (s.kind == ProportionKind::ZoneMiddle) {
+      dim = band_top - 7.0f;
+    } else {
+      dim = py + 26.0f;
+      if (dim > band_top - 12.0f) {
+        dim = py - 26.0f;
+      }
+    }
+  } else {
+    dim = px - 30.0f;
+    if (dim < canvas.getX() + 24.0f) {
+      dim = px + 30.0f;
+    }
+  }
+  const auto pt = [&](float a, float d) {
+    return across ? juce::Point<float>(a, d) : juce::Point<float>(d, a);
+  };
+  // Dashed lines from each point measured to the dimension line.
+  {
+    juce::Path lead;
+    const auto anchors = proportionAnchors(s);
+    for (const auto& a : anchors) {
+      const float on = across ? a.x : a.y;
+      const float from = across ? a.y : a.x;
+      if (std::abs(from - dim) < 3.0f) {
+        continue;
+      }
+      lead.startNewSubPath(pt(on, from));
+      lead.lineTo(pt(on, dim));
+    }
+    const float dashes[] = {2.0f, 3.0f};
+    juce::PathStrokeType(1.0f).createDashedStroke(lead, lead, dashes, 2);
+    g.setColour(overlayInk(0.35f));
+    g.fillPath(lead);
+  }
+  const auto font = InkLookAndFeel::type(11.0f);
+  g.setFont(font);
+  const auto length = [&](double from_w, double to_w, int share) {
+    const float a = along(from_w);
+    const float b = along(to_w);
+    g.setColour(accent.withAlpha(0.85f));
+    g.drawLine(juce::Line<float>(pt(a, dim), pt(b, dim)), 1.2f);
+    for (const float e : {a, b}) {
+      g.drawLine(juce::Line<float>(pt(e, dim - 4.0f), pt(e, dim + 4.0f)), 1.2f);
+    }
+    if (s.kind == ProportionKind::ZoneMiddle) {
+      return; // a key is narrow: its middle tick and the words say it
+    }
+    const juce::String text(share);
+    const float tw = juce::GlyphArrangement::getStringWidth(font, text) + 2.0f;
+    const float mid = 0.5f * (a + b);
+    juce::Rectangle<float> box;
+    // The share on the side of the line away from the point (clear of the other axis's line).
+    if (across) {
+      box = {mid - 0.5f * tw, dim > py ? dim + 3.0f : dim - 15.0f, tw, 12.0f};
+    } else {
+      box = {dim < px ? dim - 6.0f - tw : dim + 6.0f, mid - 6.0f, tw, 12.0f};
+    }
+    g.setColour(paper_colour(paper).withAlpha(0.85f));
+    g.fillRect(box.expanded(1.5f, 0.0f));
+    g.setColour(overlayInk(0.9f));
+    g.drawText(text, box, juce::Justification::centred, false);
+  };
+  length(s.first.from, s.first.to, s.a);
+  length(s.second.from, s.second.to, s.b);
 }
 
 
@@ -2199,6 +2370,8 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   drag_ = hitTestHandle(static_cast<float>(e.x), static_cast<float>(e.y));
   drag_moved_ = false;
   drag_pinned_ = false;
+  last_drag_ = {}; // B7.8
+  proportions_ = {};
   if (drag_.valid()) {
     // B7.6: grabbed on the paper's edge: it holds its place until dragged 4 px, then moves by
     // the mouse's motion from where it really lies.
@@ -2239,10 +2412,13 @@ void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
     return;
   }
   if (h.valid()) {
-    // On a point of the line: a joint is removed, an end says it stays. On a middle control
-    // or the ball line's ends: nothing.
+    // On a point of the line: a joint is removed, an end says it stays. On a middle control:
+    // why it stays (as Delete says; a split's middle handles can lie on the curve and look
+    // like points). On the ball line's ends: nothing.
     if (const int p = pointOfHandle(h); p >= 0) {
       removePoint(p);
+    } else if (!h.is_line_end && h.control == 1) {
+      say("a piece's middle handle shapes it and stays: choose a point to remove it");
     }
     return;
   }
@@ -2253,35 +2429,62 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
   if (!drag_.valid() || proc_.isPlaying()) {
     return;
   }
-  // B7.6: a pinned point is not snatched onto the paper by a click that wobbles.
-  if (drag_pinned_ && !drag_moved_ && e.getDistanceFromDragStart() < kPinDragPx) {
+  DragInput in;
+  in.at = e.position;
+  in.down = e.mouseDownPosition;
+  in.distance = e.getDistanceFromDragStart();
+  in.valid = true;
+  last_drag_ = in;
+  dragTo(in, e.mods.isCommandDown()); // B7.8 (D58): ⌘ held: no snap
+}
+
+// B7.8: ⌘ pressed or let go while the mouse is still: the drag again from where it is.
+void BounceView::modifierKeysChanged(const juce::ModifierKeys& mods) {
+  if (drag_.valid() && drag_moved_ && last_drag_.valid && !proc_.isPlaying()) {
+    dragTo(last_drag_, mods.isCommandDown());
+  }
+}
+
+void BounceView::dragTo(const DragInput& in, bool free) {
+  // B7.6: a pinned point is not snatched onto the paper by a click that wobbles. Since the
+  // double-click fix, no handle moves for a click: a hand's press wobbles 1–3 px, and the
+  // snaps could carry the point further; under 4 px JUCE still counts it a click (or the
+  // double-click that removes a joint). Measured unrounded, as JUCE does.
+  if (!drag_moved_ && in.at.getDistanceFrom(in.down) < kPinDragPx) {
     return;
   }
   drag_moved_ = true;
   double wx = 0.0, wy = 0.0;
-  screenToWorld(static_cast<float>(e.x), static_cast<float>(e.y), wx, wy);
+  screenToWorld(in.at.x, in.at.y, wx, wy);
   if (drag_pinned_) {
     // B7.6 (D56, the user: "it should move from where it is"): a pinned handle is drawn on the
     // paper's edge, not where it lies; it follows the mouse's motion from its true place, for
     // the whole drag (it does not jump to the mouse once back on the paper).
     double down_x = 0.0, down_y = 0.0;
-    screenToWorld(static_cast<float>(e.getMouseDownX()), static_cast<float>(e.getMouseDownY()),
-                  down_x, down_y);
+    screenToWorld(in.down.x, in.down.y, down_x, down_y);
     wx = drag_from_x_ + (wx - down_x);
     wy = drag_from_y_ + (wy - down_y);
   }
-  {
-    // B7.6: no further than half the paper's height past its default world.
-    const auto r = canvasBounds();
-    const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
-    wx = std::clamp(wx, room.x_min, room.x_max);
-    wy = std::clamp(wy, room.y_min, room.y_max);
-  }
+  const auto r = canvasBounds();
+  // B7.6: no further than half the paper's height past its default world.
+  const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
+  wx = std::clamp(wx, room.x_min, room.x_max);
+  wy = std::clamp(wy, room.y_min, room.y_max);
   const double wx_before = wx;
   const double wy_before = wy;
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
+  time_snap_label_ = {};
+  proportions_ = {};
+  snapped_last_drag_ = false;
+  if (free) {
+    // B7.8 (D58, the user: "yes for off"): ⌘ held, the point goes where the hand puts it.
+    applyDrag(drag_, wx, wy);
+    layoutZoneGrips();
+    repaint(r);
+    return;
+  }
 
   // Peer snaps (C-004-T4 Bézier; C-004-T5 line ends): same Y / same X / mirror −X / center.
   std::vector<bounce::core::curve::Vec2> peers;
@@ -2294,8 +2497,8 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
       apply_curve_peer_snaps(wx, wy, peers, snapThresholdWorldX(), snapThresholdWorldY());
   wx = snap.x;
   wy = snap.y;
-  snapped_last_drag_ = (std::abs(wx - wx_before) > 0.0) || (std::abs(wy - wy_before) > 0.0);
-  peer_snap_active_ = snap.snapped_x || snap.snapped_y;
+  bool exact_x = snap.snapped_x; // B7.8: an exact snap holds this axis
+  bool exact_y = snap.snapped_y;
   peer_snap_show_y_ = snap.snapped_y;
   peer_snap_show_x_ = snap.snapped_x && !snap.snapped_center; // center already has main guide
   peer_snap_guide_y_ = snap.guide_y;
@@ -2307,31 +2510,55 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
       pointOfHandle(drag_) >= 0 &&
       nearest_zone_edge(edit_setup_.pitch, wx_before,
                         snap_threshold_world_x(vp_.x_min, vp_.x_max,
-                                               static_cast<float>(canvasBounds().getWidth()),
-                                               kZoneSnapPx),
+                                               static_cast<float>(r.getWidth()), kZoneSnapPx),
                         !edit_setup_.pitch.field_fit, edge) &&
       (!snap.snapped_x || std::abs(wx_before - edge) <= std::abs(wx_before - snap.x))) {
     wx = edge;
-    snapped_last_drag_ = true;
-    peer_snap_active_ = true;
+    exact_x = true;
     peer_snap_show_x_ = true;
     peer_snap_guide_x_ = edge;
+  }
+  // B7.8 (D58): proportions of what lies next to the point, on the setup as the drag started.
+  // On each axis the nearest wins: a proportion only where no exact snap is as near. Across
+  // first, so the time grid is read at the x the point lands on (as B7.7 reads it).
+  Proportions found;
+  if (!drag_.is_line_end) {
+    ProportionDrag pd;
+    if (drag_.control == 1) {
+      pd.middle = drag_.segment;
+    } else {
+      pd.point = pointOfHandle(drag_);
+    }
+    ProportionView pv;
+    pv.px_per_x = static_cast<double>(r.getWidth()) / (vp_.x_max - vp_.x_min);
+    pv.px_per_y = static_cast<double>(r.getHeight()) / (vp_.y_max - vp_.y_min);
+    pv.catch_px = kZoneSnapPx;
+    found = find_proportions(drag_start_, pd, wx_before, wy_before, pv, room);
+  }
+  // Where an exact snap and a proportion fall on the same place (a shape's steps lie on zone
+  // edges, so ⅓ of a bowl often is one), the point keeps the exact place and both are said.
+  constexpr double kSamePlace = 1e-9; // world units
+  if (found.x.found() && (!exact_x || found.x.distance < std::abs(wx - wx_before))) {
+    wx = found.x.value;
+    exact_x = false;
+    peer_snap_show_x_ = false;
+    proportions_.x = found.x;
+  } else if (found.x.found() && std::abs(found.x.value - wx) <= kSamePlace) {
+    proportions_.x = found.x;
+    proportions_.x.value = wx;
   }
   // B7.7: the time grid. A handle of the line within 4 px of a height where a ball dropped
   // from the ball line bounces n times per bounce of the centre's lands on it, unless a peer
   // snap's height is nearer. The grid is the drag's start's (time_grid()).
-  time_snap_label_ = {};
   if (!drag_.is_line_end) {
     time_grid(drag_start_, wx, time_grid_);
     TimeStep step;
     const double thr = snap_threshold_world_y(vp_.y_min, vp_.y_max,
-                                              static_cast<float>(canvasBounds().getHeight()),
-                                              kZoneSnapPx);
+                                              static_cast<float>(r.getHeight()), kZoneSnapPx);
     if (nearest_time_step(time_grid_, wy_before, thr, step) &&
         (!snap.snapped_y || std::abs(wy_before - step.y) <= std::abs(wy_before - snap.y))) {
       wy = step.y;
-      snapped_last_drag_ = true;
-      peer_snap_active_ = true;
+      exact_y = true;
       peer_snap_show_y_ = true;
       peer_snap_guide_y_ = step.y;
       // The lock and Fall as the rack has them (the parameters, not this copy's setup).
@@ -2350,20 +2577,22 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
       }
     }
   }
-  if (snapped_last_drag_) {
-    DBG("C-004-T5 peer: before=(" << wx_before << "," << wy_before << ") after=(" << wx << ","
-                                  << wy << ") x_center=" << curveCenterX()
-                                  << " thr_x=" << snapThresholdWorldX()
-                                  << " thr_y=" << snapThresholdWorldY()
-                                  << (drag_.is_line_end ? " line_end" : " bezier")
-                                  << (snap.snapped_same_x ? " same_x" : "")
-                                  << (snap.snapped_mirror ? " mirror" : "")
-                                  << (snap.snapped_center ? " center" : "")
-                                  << (snap.snapped_y ? " same_y" : ""));
+  if (found.y.found() && (!exact_y || found.y.distance < std::abs(wy - wy_before))) {
+    wy = found.y.value;
+    exact_y = false;
+    peer_snap_show_y_ = false;
+    time_snap_label_ = {};
+    proportions_.y = found.y;
+  } else if (found.y.found() && std::abs(found.y.value - wy) <= kSamePlace) {
+    proportions_.y = found.y;
+    proportions_.y.value = wy;
   }
+  peer_snap_active_ = peer_snap_show_x_ || peer_snap_show_y_;
+  snapped_last_drag_ = wx != wx_before || wy != wy_before || exact_x || exact_y ||
+                       proportions_.x.found() || proportions_.y.found();
   applyDrag(drag_, wx, wy);
   layoutZoneGrips(); // B7.11: with Fit, the keyboard's ends follow the line
-  repaint(canvasBounds()); // the handles and guides; the line's grains follow at the next frame
+  repaint(r); // the handles and guides; the line's grains follow at the next frame
 }
 
 void BounceView::mouseUp(const juce::MouseEvent&) {
@@ -2371,6 +2600,8 @@ void BounceView::mouseUp(const juce::MouseEvent&) {
   drag_ = {};
   drag_moved_ = false;
   drag_pinned_ = false;
+  last_drag_ = {}; // B7.8
+  proportions_ = {};
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
@@ -2389,6 +2620,8 @@ void BounceView::timerCallback() {
     point_values_->hide(); // B7.7: the box's handle may be gone
     setup_pending_ = false; // B1.8: the restored setup wins over a drag not yet handed over
     peer_snap_active_ = false;
+    proportions_ = {}; // B7.8
+    last_drag_ = {};
     fall_dirty_ = true;
     applyView(edit_setup_.view); // B5.7: the restored trace and size
     if (onViewRestored) {
@@ -2522,7 +2755,14 @@ void BounceView::updateParts() {
       why.add(juce::String(edit_setup_.line_count) + " balls from the next " +
               (shown.host_in_charge ? "restart" : "Play"));
     }
-    if (!proc_.isPlaying()) {
+    if (!proc_.isPlaying() && drag_.valid() && drag_moved_) {
+      // B7.8 (D58): while a point is dragged, how to put it down without the snaps.
+#if JUCE_MAC
+      why.add(juce::String::fromUTF8("hold \xe2\x8c\x98 to place it freely, without snapping"));
+#else
+      why.add("hold Ctrl to place it freely, without snapping");
+#endif
+    } else if (!proc_.isPlaying()) {
       why.add("drag the line's points to shape it; double-click to add or remove one; "
               "Alt-double-click to type its x and y");
     }

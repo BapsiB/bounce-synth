@@ -71,6 +71,7 @@
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
+#include "reduced_motion.hpp"
 
 #include <juce_events/juce_events.h>
 
@@ -2307,6 +2308,408 @@ void exact_values() {
   }
 }
 
+// B7.8 (D58): proportion helpers through the real view's drag: a joint held near ⅓ of the way
+// between its neighbours lands there exactly and the paper says so; with ⌘ held (or pressed
+// once it landed) it goes where the hand puts it; an exact snap nearer than the proportion
+// wins, and where the two fall on one place both are said; a middle handle is centred on its
+// piece; while dragging, the status line says how to place a point freely.
+void proportions() {
+  std::printf("-- proportions (B7.8)\n");
+  namespace curve = bounce::core::curve;
+  using bounce::plugin::line_point;
+  BounceAudioProcessor proc;
+  proc.setBallCount(12);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const auto ev = [&](juce::Point<float> p, juce::Point<float> down, juce::ModifierKeys mods) {
+    return juce::MouseEvent(source, p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  };
+  const auto screen = [&](double x, double y) {
+    float sx = 0.0f, sy = 0.0f;
+    view.worldToScreen(x, y, sx, sy);
+    return juce::Point<float>(sx, sy);
+  };
+  const auto world_x = [&](juce::Point<float> p) {
+    // Where the view puts a point under the mouse at p (as dragTo reads it).
+    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+    view.worldToScreen(0.0, 0.0, x0, y0);
+    view.worldToScreen(1.0, 0.0, x1, y1);
+    return static_cast<double>(p.x - x0) / static_cast<double>(x1 - x0);
+  };
+  const auto bits = [](double a, double b) {
+    return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+  };
+  struct Held {
+    curve::Vec2 at{};      // where the handle lies once let go
+    double mouse_x = 0.0;  // where the mouse was, in world units
+    bounce::plugin::Proportions pr{};
+    juce::StringArray says;
+    juce::String status;
+  };
+  // The default line, at `octaves` (a setup's load sets the Range from it).
+  const auto default_line = [&](int octaves) {
+    auto s = BounceAudioProcessor().getSetup();
+    s.pitch.range_octaves = octaves;
+    proc.loadPreset(s);
+    view.refreshParts();
+  };
+  // Grabs point i (or piece i's middle handle), moves it 40 px away, then holds it at world
+  // (x, y) with `mods`; `cmd_after`: ⌘ then pressed and let go without moving (`cmd_state`:
+  // what is read while it is down).
+  const auto hold = [&](bool middle, int i, double x, double y, juce::ModifierKeys mods,
+                        Held* cmd_state = nullptr) {
+    const auto s = proc.getSetup();
+    const auto w = middle ? s.curve.segments[static_cast<std::size_t>(i)].control[1]
+                          : line_point(s.curve, i);
+    const auto from = screen(w.x, w.y);
+    const auto to = screen(x, y);
+    view.mouseDown(ev(from, from, {}));
+    view.mouseDrag(ev(from + juce::Point<float>(0.0f, -40.0f), from, {}));
+    view.mouseDrag(ev(to, from, mods));
+    view.refreshParts();
+    Held h;
+    h.mouse_x = world_x(to);
+    h.pr = view.proportions();
+    h.says = view.snapLabels();
+    h.status = view.statusText();
+    if (cmd_state != nullptr) {
+      view.modifierKeysChanged(juce::ModifierKeys(juce::ModifierKeys::commandModifier));
+      cmd_state->pr = view.proportions();
+      cmd_state->says = view.snapLabels();
+      view.modifierKeysChanged(juce::ModifierKeys());
+      h.pr = view.proportions(); // snapped again once let go
+    }
+    view.mouseUp(ev(to, from, {}));
+    const auto after = proc.getSetup();
+    h.at = middle ? after.curve.segments[static_cast<std::size_t>(i)].control[1]
+                  : line_point(after.curve, i);
+    if (cmd_state != nullptr) {
+      cmd_state->at = h.at;
+    }
+    return h;
+  };
+
+  // A: the default line's lowest point (between its ends) held 1.3 px from ⅓ of the way.
+  default_line(1);
+  const auto line0 = proc.getSetup().curve;
+  const auto a = line_point(line0, 0);
+  const auto b = line_point(line0, 2);
+  const double third = a.x + (b.x - a.x) / 3.0;
+  const auto snapped = hold(false, 1, third - 0.03, 1.0, {});
+  const auto after = proc.getSetup().curve;
+  const double left = std::abs(line_point(after, 1).x - line_point(after, 0).x);
+  const double right = std::abs(line_point(after, 2).x - line_point(after, 1).x);
+  std::printf("editor_check: proportions: the lowest point held 1.3 px from 1/3 -> x %.17g "
+              "(1/3: %.17g), pieces %.6f : %.6f (ratio off %.3g), says \"%s\", status \"%s\"\n",
+              snapped.at.x, third, left, right, std::abs(left / right - 0.5),
+              snapped.says.joinIntoString(" | ").toRawUTF8(), snapped.status.toRawUTF8());
+  check(bits(snapped.at.x, third) && std::abs(left / right - 0.5) <= 1e-12 &&
+            snapped.says.contains("its pieces 1 : 2 wide") &&
+            snapped.pr.x.kind == bounce::plugin::ProportionKind::Pieces,
+        "a joint held near 1/3 lands there exactly and the paper says \"its pieces 1 : 2 wide\"");
+  check(snapped.status.contains(juce::String::fromUTF8("hold \xe2\x8c\x98")),
+        "while dragging, the status line says how to place it freely");
+
+  // B: the same with ⌘ held: no snap; then ⌘ pressed after it landed, and let go.
+  default_line(1);
+  const auto free = hold(false, 1, third - 0.03, 1.0,
+                         juce::ModifierKeys(juce::ModifierKeys::commandModifier));
+  std::printf("editor_check: proportions: with cmd held -> x %.6f (the mouse %.6f), says %d "
+              "words\n", free.at.x, free.mouse_x, free.says.size());
+  check(!free.pr.x.found() && !free.pr.y.found() && free.says.isEmpty() &&
+            std::abs(free.at.x - free.mouse_x) < 1e-4 && !bits(free.at.x, third),
+        "with cmd held, the point goes where the hand puts it, nothing said");
+  default_line(1);
+  Held during{};
+  const auto again = hold(false, 1, third - 0.03, 1.0, {}, &during);
+  std::printf("editor_check: proportions: cmd pressed once landed -> %s, says %d words; let go "
+              "-> %s; x on release %.17g\n", during.pr.x.found() ? "still snapped" : "free",
+              during.says.size(), again.pr.x.found() ? "snapped again" : "free", again.at.x);
+  check(!during.pr.x.found() && during.says.isEmpty() && again.pr.x.found() &&
+            bits(again.at.x, third),
+        "cmd pressed or let go without moving frees the point or snaps it again");
+
+  // C: an exact snap nearer than the proportion wins. Neighbours at −6 and 1.6: ½ at −2.2, a
+  // zone's edge at −2.25 (1 octave). Held at −2.24, the edge; at −2.21, ½.
+  {
+    auto s = BounceAudioProcessor().getSetup();
+    s.pitch.range_octaves = 1;
+    auto& segs = s.curve.segments;
+    segs.back().control[2].x = 1.6;
+    segs.back().control[1].x = 0.8;
+    proc.loadPreset(s);
+    view.refreshParts();
+    const auto m = proc.getSetup().pitch;
+    const double edge = -bounce::plugin::zone_lower_bound(m.field_half_width,
+                                                          bounce::plugin::zone_count(m), 3);
+    const auto l0 = line_point(proc.getSetup().curve, 0);
+    const auto l2 = line_point(proc.getSetup().curve, 2);
+    const double half = l0.x + 0.5 * (l2.x - l0.x);
+    const auto near_edge = hold(false, 1, -2.24, 1.0, {});
+    proc.loadPreset(s);
+    view.refreshParts();
+    const auto near_half = hold(false, 1, -2.21, 1.0, {});
+    std::printf("editor_check: proportions: 1/2 at %.17g, an edge at %.17g; held at -2.24 -> "
+                "%.17g (%s); at -2.21 -> %.17g (\"%s\")\n", half, edge, near_edge.at.x,
+                near_edge.pr.x.found() ? "a proportion" : "the edge", near_half.at.x,
+                near_half.says.joinIntoString(" | ").toRawUTF8());
+    check(bits(near_edge.at.x, edge) && !near_edge.pr.x.found() && bits(near_half.at.x, half) &&
+              near_half.says.contains("its pieces 1 : 1 wide"),
+          "the nearer of an exact snap and a proportion wins");
+  }
+
+  // D: where they fall on one place (2 octaves: ⅓ of the default line is the edge at −2), the
+  // point takes the edge and the proportion is said too.
+  default_line(2);
+  {
+    const auto m = proc.getSetup().pitch;
+    const int n = bounce::plugin::zone_count(m);
+    const double edge = -bounce::plugin::zone_lower_bound(m.field_half_width, n, 5);
+    const auto both = hold(false, 1, third - 0.03, 1.0, {});
+    std::printf("editor_check: proportions: 2 octaves, the edge at %.17g, 1/3 at %.17g -> x "
+                "%.17g, says \"%s\"\n", edge, third, both.at.x,
+                both.says.joinIntoString(" | ").toRawUTF8());
+    check(bits(both.at.x, edge) && std::abs(edge - third) <= 1e-9 &&
+              both.says.contains("its pieces 1 : 2 wide"),
+          "an exact snap and a proportion on one place: the exact place, both said");
+  }
+
+  // E: a middle handle held 1.7 px from its piece's middle.
+  default_line(2);
+  {
+    const auto c = proc.getSetup().curve.segments[0].control;
+    const double mid = 0.5 * (c[0].x + c[2].x);
+    const auto centred = hold(true, 0, mid + 0.04, c[1].y + 1.1, {});
+    std::printf("editor_check: proportions: piece 1's middle handle held 1.7 px off its middle "
+                "%.6f -> x %.17g, says \"%s\"\n", mid, centred.at.x,
+                centred.says.joinIntoString(" | ").toRawUTF8());
+    check(bits(centred.at.x, mid) && centred.says.contains("centred on its piece"),
+          "a middle handle lands centred on its piece, and says so");
+  }
+}
+
+// Bug fix ("double-click removes a point only sometimes"): double-clicks on a joint
+// as a hand makes them, sent through JUCE's own path (the editor in an invisible window, events
+// into its peer with their times): JUCE counts the clicks itself (MouseInputSource: presses
+// within the double-click time and 8 px, the second one held under 300 ms and moved under
+// 4 px). Check 13 calls the view's handlers directly and never meets those rules. Each gesture
+// starts from a fresh editor; every point but the removed one must stay, bit for bit.
+void real_double_clicks() {
+  std::printf("-- double-clicks through the window (bug fix)\n");
+  namespace curve = bounce::core::curve;
+  using bounce::plugin::line_point;
+  using bounce::plugin::line_point_count;
+  const int system_ms = bounce::plugin::system_double_click_ms();
+  std::printf("editor_check: the system's double-click time %d ms, JUCE's %d ms\n", system_ms,
+              juce::MouseEvent::getDoubleClickTimeout());
+
+  struct Press {
+    int gap_ms = 0;  // from the previous release to this press
+    int hold_ms = 0; // from press to release
+    std::vector<juce::Point<float>> wobble; // the mouse's places while held, from the press
+  };
+  struct Outcome {
+    bool shown = false; // the window came on screen and the gesture was sent
+    int pieces_before = 0, pieces_after = 0;
+    bool others_kept = false;  // every point but the removed one, bit for bit
+    bool all_kept = false;     // the whole line, bit for bit
+    curve::Vec2 joint_before{}, joint_after{}; // joint `p` (after: when still there)
+  };
+  const auto bits = [](curve::Vec2 a, curve::Vec2 b) {
+    return std::bit_cast<std::uint64_t>(a.x) == std::bit_cast<std::uint64_t>(b.x) &&
+           std::bit_cast<std::uint64_t>(a.y) == std::bit_cast<std::uint64_t>(b.y);
+  };
+  // The events' times: always forward (JUCE compares a press with the ones before it).
+  juce::int64 t = juce::Time::currentTimeMillis();
+  // `extra`: the default line with a joint added in the middle of its left piece (3 pieces).
+  const auto run = [&](bool extra, int p, const std::vector<Press>& presses, const char* what) {
+    BounceAudioProcessor proc;
+    proc.setBallCount(12);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    view.refreshParts();
+    if (extra) {
+      view.selectPoint(0);
+      view.linePoints()->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+    }
+    // A window nobody sees, on top for a moment (JUCE asks macOS which window lies under a
+    // point, and a window deaf to the mouse is never the one). The real mouse moved over it
+    // meanwhile would mix its own events in: leave the mouse still while this runs.
+    ed->setAlpha(0.0f);
+    ed->addToDesktop(juce::ComponentPeer::windowIsTemporary);
+    ed->setAlwaysOnTop(true);
+    ed->setVisible(true);
+    auto* peer = ed->getPeer();
+    const auto line0 = proc.getSetup().curve;
+    const auto joint = line_point(line0, p);
+    float jx = 0.0f, jy = 0.0f;
+    view.worldToScreen(joint.x, joint.y, jx, jy);
+    const juce::Point<float> at(std::round(jx) + 0.5f, std::round(jy) - 0.5f); // a pixel's centre
+    t += 5000; // far from the last gesture's presses (JUCE keeps the last four)
+    // JUCE asks macOS which window lies under the point: wait until ours is on screen.
+    for (int k = 0; k < 200 && !peer->contains(ed->getLocalPoint(&view, at).toInt(), false); ++k) {
+      juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+    }
+    if (!peer->contains(ed->getLocalPoint(&view, at).toInt(), false)) {
+      ed->removeFromDesktop();
+      std::printf("editor_check: %s: the window is not on screen\n", what);
+      return Outcome{}; // no screen to show it on (locked, headless)
+    }
+    const auto send = [&](juce::Point<float> v, bool down) {
+      peer->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse,
+                             ed->getLocalPoint(&view, v),
+                             down ? juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)
+                                  : juce::ModifierKeys(),
+                             juce::MouseInputSource::defaultPressure,
+                             juce::MouseInputSource::defaultOrientation, t);
+    };
+    send(at, false); // the mouse arrives
+    for (const auto& pr : presses) {
+      t += pr.gap_ms;
+      send(at, true);
+      auto last = at;
+      const auto n = static_cast<int>(pr.wobble.size());
+      for (int k = 0; k < n; ++k) {
+        last = at + pr.wobble[static_cast<std::size_t>(k)];
+        send(last, true);
+        t += pr.hold_ms / (n + 1);
+      }
+      t += pr.hold_ms - n * (pr.hold_ms / (n + 1));
+      send(last, false);
+    }
+    view.refreshParts();
+    const auto line1 = proc.getSetup().curve;
+    Outcome o;
+    o.shown = true;
+    o.joint_before = joint;
+    o.pieces_before = static_cast<int>(line0.segments.size());
+    o.pieces_after = static_cast<int>(line1.segments.size());
+    o.all_kept = o.pieces_after == o.pieces_before;
+    for (int i = 0; o.all_kept && i < o.pieces_before; ++i) {
+      for (std::size_t c = 0; c < 3; ++c) {
+        o.all_kept = o.all_kept && bits(line0.segments[static_cast<std::size_t>(i)].control[c],
+                                        line1.segments[static_cast<std::size_t>(i)].control[c]);
+      }
+    }
+    if (o.pieces_after == o.pieces_before - 1) {
+      o.others_kept = true;
+      for (int i = 0; i < line_point_count(line0); ++i) {
+        if (i != p) {
+          o.others_kept = o.others_kept && bits(line_point(line0, i), line_point(line1, i < p ? i : i - 1));
+        }
+      }
+      // Every middle handle but the merged piece's, too.
+      for (int i = 0; i < o.pieces_before; ++i) {
+        if (i != p - 1 && i != p) {
+          o.others_kept = o.others_kept &&
+                          bits(line0.segments[static_cast<std::size_t>(i)].control[1],
+                               line1.segments[static_cast<std::size_t>(i < p ? i : i - 1)].control[1]);
+        }
+      }
+    } else if (p < line_point_count(line1)) {
+      o.joint_after = line_point(line1, p);
+    }
+    const double moved = o.pieces_after == o.pieces_before
+                             ? std::hypot(o.joint_after.x - joint.x, o.joint_after.y - joint.y)
+                             : 0.0;
+    std::printf("editor_check: %s: pieces %d -> %d, %s\n", what, o.pieces_before, o.pieces_after,
+                o.pieces_after < o.pieces_before
+                    ? (o.others_kept ? "every other point and middle handle kept bit for bit"
+                                     : "OTHER POINTS MOVED")
+                    : (o.all_kept ? "the line kept bit for bit"
+                                  : ("the line changed (the joint moved " +
+                                     juce::String(moved, 4) + " world units)").toRawUTF8()));
+    ed->removeFromDesktop();
+    return o;
+  };
+
+  const std::vector<juce::Point<float>> still{};
+  const std::vector<juce::Point<float>> wobble1{{1, 0}, {1, 1}, {2, 1}};
+  const std::vector<juce::Point<float>> wobble2{{-1, 1}, {-2, 2}, {-3, 2}, {-2, 1}};
+  // A quick double-click, still (as check 13 sends it).
+  auto o = run(false, 1, {{0, 70, still}, {130, 70, still}},
+               "default line's centre joint, quick and still");
+  if (!o.shown) {
+    std::printf("editor_check: skip the window never came on screen (screen locked?): these "
+                "gestures were not sent\n");
+    return;
+  }
+  check(o.pieces_after == 1 && o.others_kept, "a quick, still double-click on a joint removes it");
+  // The hand wobbles 1–3 px while pressing (JUCE sends drags; under 4 px it is still a click).
+  o = run(false, 1, {{0, 90, wobble1}, {150, 90, wobble2}},
+          "default line's centre joint, 1-3 px wobble");
+  check(o.pieces_after == 1 && o.others_kept,
+        "a double-click that wobbles 1-3 px removes the joint; the rest stays bit for bit");
+  o = run(true, 1, {{0, 90, wobble2}, {150, 90, wobble1}}, "added joint, 1-3 px wobble");
+  check(o.pieces_after == 2 && o.others_kept,
+        "the same on an added joint: removed, every other point and middle handle kept");
+  // Slower, still within the system's double-click time (macOS: 500 ms by default), press to
+  // press as JUCE measures it (a press held 90 ms).
+  const int slow = std::max(100, system_ms - 60);
+  const auto slow_text = "added joint, presses " + juce::String(slow) + " ms apart, wobbling";
+  o = run(true, 1, {{0, 90, wobble1}, {slow - 90, 90, wobble2}}, slow_text.toRawUTF8());
+  check(o.pieces_after == 2 && o.others_kept,
+        "a double-click as slow as the system allows removes the joint");
+  // Two clicks further apart than the system's time: two clicks, nothing moves.
+  const int apart = system_ms + 80;
+  const auto apart_text = "added joint, two clicks " + juce::String(apart) + " ms apart, wobbling";
+  o = run(true, 1, {{0, 90, wobble1}, {apart - 90, 90, wobble2}}, apart_text.toRawUTF8());
+  check(o.pieces_after == 3 && o.all_kept, "two separate clicks that wobble move nothing");
+  // One click that wobbles 3 px: chosen, not moved.
+  o = run(true, 1, {{0, 120, {{1, 1}, {3, 0}}}}, "added joint, one click wobbling 3 px");
+  check(o.pieces_after == 3 && o.all_kept, "a click that wobbles under 4 px moves nothing");
+  // A drag still drags.
+  o = run(true, 1, {{0, 300, {{2, 0}, {6, 0}, {12, 0}, {20, 0}}}}, "added joint, dragged 20 px");
+  check(o.pieces_after == 3 && !o.all_kept && o.joint_after.x > o.joint_before.x,
+        "a drag of 20 px still moves the joint");
+
+  // A split's middle handles can lie on the curve and look like points (the user:
+  // "these 2 points cannot be deleted"): a double-click on one changes nothing and says why.
+  {
+    BounceAudioProcessor proc;
+    proc.setBallCount(12);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    view.refreshParts();
+    view.selectPoint(0);
+    view.linePoints()->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+    const auto line0 = proc.getSetup().curve;
+    const auto mid = line0.segments[0].control[1];
+    float mx = 0.0f, my = 0.0f;
+    view.worldToScreen(mid.x, mid.y, mx, my);
+    const juce::Point<float> at(mx, my);
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    auto event = [&](int clicks) {
+      return juce::MouseEvent(source, at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                              juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(),
+                              clicks, false);
+    };
+    view.mouseDown(event(1));
+    view.mouseUp(event(1));
+    view.mouseDown(event(2));
+    view.mouseUp(event(2));
+    view.mouseDoubleClick(event(2));
+    view.refreshParts();
+    const auto line1 = proc.getSetup().curve;
+    bool kept = line1.segments.size() == line0.segments.size();
+    for (std::size_t i = 0; kept && i < line0.segments.size(); ++i) {
+      for (std::size_t c = 0; c < 3; ++c) {
+        kept = kept && bits(line0.segments[i].control[c], line1.segments[i].control[c]);
+      }
+    }
+    const auto said = view.statusText();
+    std::printf("editor_check: double-click on a split's middle handle: pieces %zu -> %zu, line "
+                "kept bit for bit: %s, status \"%s\"\n", line0.segments.size(),
+                line1.segments.size(), kept ? "yes" : "no", said.toRawUTF8());
+    check(kept && said.contains("middle handle"),
+          "a double-click on a middle handle changes nothing and says why");
+  }
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   sizes();
@@ -2325,6 +2728,8 @@ int main() {
   line_shapes();
   paper_room();
   exact_values();
+  proportions();
+  real_double_clicks();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }
