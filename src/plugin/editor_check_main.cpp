@@ -75,6 +75,7 @@
 #include <juce_events/juce_events.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -1031,7 +1032,8 @@ void status_line() {
     proc.releaseResources();
   }
   check(counters == 0, "no counter in any state (time, hits, balls, tempo, bar)");
-  check(stopped == "drag the line's points to shape it; double-click to add or remove one",
+  check(stopped == "drag the line's points to shape it; double-click to add or remove one; "
+                   "Alt-double-click to type its x and y",
         "stopped: the hint to drag the line, alone");
   check(playing.isEmpty(), "playing with nothing to explain: nothing shows");
   check(waiting_balls.contains("balls from the next Play"),
@@ -2017,29 +2019,291 @@ void paper_room() {
     view.mouseUp(at(wobble, again));
     view.refreshParts();
     const auto wobbled = bounce::plugin::line_point(proc.getSetup().curve, joint);
-    const auto target = juce::Point<float>(again.x, canvas.getCentreY());
+    // The user (D56): "it should move from where it is". Grabbed on the edge, it moves by the
+    // mouse's motion from where it lies, not to the mouse: dragged up a whole number of px that
+    // brings it to y 3.37, it is half way there with the mouse half way, then there.
+    const double px_per_unit = drawn({0.0, 1.0}).y - drawn({0.0, 2.0}).y;
+    const double goal_y = 3.37;
+    const float lift = static_cast<float>(std::round((goal_y - wobbled.y) * px_per_unit));
     const auto grab = drawn(wobbled);
+    const auto half = juce::Point<float>(grab.x, grab.y - std::round(lift / 2.0f));
+    const auto target = juce::Point<float>(grab.x, grab.y - lift);
+    // Where the mouse is, half way, in the world (the paper's scale from y 0).
+    const double mouse_half_y =
+        (drawn({0.0, 0.0}).y - static_cast<float>(juce::roundToInt(half.y))) / px_per_unit;
     view.mouseDown(at(grab, grab));
+    view.mouseDrag(at(half, grab));
+    view.handOverSetup();
+    const auto midway = bounce::plugin::line_point(proc.getSetup().curve, joint);
     view.mouseDrag(at(target, grab));
     view.mouseUp(at(target, grab));
     view.refreshParts();
     const auto back = bounce::plugin::line_point(proc.getSetup().curve, joint);
     const PinnedPoint back_shown = view.onPaper(back.x, back.y);
+    const double want_mid = wobbled.y + std::round(lift / 2.0f) / px_per_unit;
+    const double want_back = wobbled.y + lift / px_per_unit;
     std::printf("editor_check: %s: the centre dragged 300 px under the paper -> y %.3f (room "
                 "%.2f), drawn at (%.0f, %.0f) %s, world y %.2f … %.2f; a 2 px wobble -> y %.3f; "
-                "dragged back -> y %.3f %s, world y %.2f … %.2f\n", name, off.y, room_world.y_min,
-                shown.x, shown.y, shown.pinned() ? "pinned" : "on the paper", world.y_min,
-                world.y_max, wobbled.y, back.y, back_shown.pinned() ? "pinned" : "on the paper",
-                view.paperWorld().y_min, view.paperWorld().y_max);
+                "grabbed there and lifted %.0f px (%.1f px a unit): half way y %.4f (wanted "
+                "%.4f; the mouse at y %.4f), then y %.4f (wanted %.4f) %s, x %.4f -> %.4f, "
+                "world y %.2f … %.2f; gaps %.1e, %.1e\n", name, off.y, room_world.y_min, shown.x, shown.y,
+                shown.pinned() ? "pinned" : "on the paper", world.y_min, world.y_max, wobbled.y,
+                lift, px_per_unit, midway.y, want_mid, mouse_half_y, back.y, want_back,
+                back_shown.pinned() ? "pinned" : "on the paper", wobbled.x, back.x,
+                view.paperWorld().y_min, view.paperWorld().y_max, midway.y - want_mid,
+                back.y - want_back);
     const bool clamped = off.y == room_world.y_min;
     const bool shown_ok = canvas.contains(again) && shown.pinned() && shown.out_y == -1 &&
                           world == base;
     const bool wobble_ok = wobbled.y == off.y && wobbled.x == off.x; // pinned, it holds still
+    // Within 1e-4 (0.004 px): the px are floats on the way; the mouse is far away (> 1).
+    const bool relative_ok = std::abs(midway.y - want_mid) < 1e-4 &&
+                             std::abs(midway.y - mouse_half_y) > 1.0 &&
+                             std::abs(back.y - want_back) < 1e-4 && back.x == wobbled.x;
     const bool back_ok = back.y > base.y_min && back.y < base.y_max && !back_shown.pinned() &&
                          view.paperWorld() == base;
-    check(clamped && shown_ok && wobble_ok && back_ok,
+    check(clamped && shown_ok && wobble_ok && relative_ok && back_ok,
           "a point dragged off the paper stops half a paper below, is pinned, holds still under "
-          "a 2 px wobble, and comes back");
+          "a 2 px wobble, and grabbed there moves by the mouse's motion from where it lies "
+          "back onto the paper");
+  }
+}
+
+// B7.7: exact values and the time grid, through the real processor and editor.
+void exact_values() {
+  std::printf("-- exact values (B7.7)\n");
+  namespace curve = bounce::core::curve;
+  using bounce::plugin::HandleRef;
+  BounceAudioProcessor proc;
+  proc.setBallCount(12);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto* points = view.linePoints();
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  auto event = [&](juce::Point<float> p, int clicks, juce::ModifierKeys mods) {
+    return juce::MouseEvent(source, p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), clicks,
+                            false);
+  };
+  auto double_click = [&](juce::Point<float> p, juce::ModifierKeys mods) {
+    view.mouseDown(event(p, 1, mods));
+    view.mouseUp(event(p, 1, mods));
+    view.mouseDown(event(p, 2, mods));
+    view.mouseUp(event(p, 2, mods));
+    view.mouseDoubleClick(event(p, 2, mods));
+    view.refreshParts();
+  };
+  auto screen = [&](curve::Vec2 w) {
+    float x = 0.0f, y = 0.0f;
+    view.worldToScreen(w.x, w.y, x, y);
+    return juce::Point<float>(x, y);
+  };
+  auto bits = [](double a, double b) {
+    return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+  };
+  // Types into a field as a hand does (its text replaced), then Return or Escape; the
+  // editor's Return and Escape arrive through the message loop.
+  auto type = [&](int axis, const char* text) {
+    auto* f = view.valuesField(axis);
+    f->setText(juce::String::fromUTF8(text), juce::sendNotification);
+  };
+  auto press = [&](int key) {
+    view.valuesField(0)->keyPressed(juce::KeyPress(key));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
+    view.refreshParts();
+  };
+  auto seg = [&](int i) { return proc.getSetup().curve.segments[static_cast<std::size_t>(i)]; };
+
+  // The keyboard alone: the line's points, Right to the joint, Enter, x, Tab, y, Enter.
+  view.selectPoint(0);
+  points->keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+  points->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  const bool opened = view.valuesOpen();
+  const juce::String shown_x = view.valuesField(0)->getText();
+  const juce::String shown_y = view.valuesField(1)->getText();
+  // Tab goes from x to y inside the box (its focus order).
+  auto* box = view.valuesField(0)->getParentComponent();
+  auto order = box->createKeyboardFocusTraverser()->getAllComponents(box);
+  const bool tab_order = order.size() == 2 && order[0] == view.valuesField(0) &&
+                         order[1] == view.valuesField(1);
+  type(0, "0.3");
+  type(1, "\xe2\x88\x92" "3.25"); // −3.25
+  press(juce::KeyPress::returnKey);
+  const auto j0 = seg(0).control[2];
+  const auto j1 = seg(1).control[0];
+  std::printf("editor_check: keys: Right, Enter on point %d: box open %s (shows x %s, y %s; Tab "
+              "x -> y: %s); typed 0.3, \xe2\x88\x92" "3.25, Enter: the joint at (%.17g, %.17g) in "
+              "the processor, both pieces' copies bit for bit: %s; box closed: %s\n",
+              view.selectedPoint(), opened ? "yes" : "no", shown_x.toRawUTF8(),
+              shown_y.toRawUTF8(), tab_order ? "yes" : "no", j0.x, j0.y,
+              bits(j0.x, j1.x) && bits(j0.y, j1.y) ? "yes" : "no",
+              view.valuesOpen() ? "no" : "yes");
+  check(opened && tab_order && bits(j0.x, 0.3) && bits(j0.y, -3.25) && bits(j1.x, 0.3) &&
+            bits(j1.y, -3.25) && !view.valuesOpen(),
+        "by keyboard, a joint's typed x and y land in the setup bit for bit");
+
+  // Shift + Right walks onto the next piece's middle handle; only y typed.
+  points->keyPressed(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0));
+  const int middle = view.selectedMiddle();
+  const double mx = seg(1).control[1].x;
+  points->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  type(1, "0.7");
+  press(juce::KeyPress::returnKey);
+  std::printf("editor_check: Shift+Right -> middle handle of piece %d; y typed 0.7: (%.17g, "
+              "%.17g), x untouched bit for bit: %s\n", middle, seg(1).control[1].x,
+              seg(1).control[1].y, bits(seg(1).control[1].x, mx) ? "yes" : "no");
+  check(middle == 1 && bits(seg(1).control[1].y, 0.7) && bits(seg(1).control[1].x, mx),
+        "Shift + arrows reach a middle handle; a field left alone keeps its value");
+
+  // A value the box shows rounded (1/3) is kept bit for bit when its field is left alone.
+  points->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  type(0, "0.333333333333333314829616256247");
+  press(juce::KeyPress::returnKey);
+  points->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  const juce::String third = view.valuesField(0)->getText();
+  press(juce::KeyPress::returnKey);
+  std::printf("editor_check: x typed as 1/3 to 30 digits: shown again as %s, Enter: x is 1/3 "
+              "bit for bit: %s\n", third.toRawUTF8(),
+              bits(seg(1).control[1].x, 1.0 / 3.0) ? "yes" : "no");
+  check(bits(seg(1).control[1].x, 1.0 / 3.0) && third == "0.3333",
+        "a rounded value shown and left alone stays exact");
+
+  // Not a number: the box stays, the paper says why, nothing changes; Escape leaves it.
+  const auto before = proc.getSetup().curve;
+  points->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  type(1, "abc");
+  press(juce::KeyPress::returnKey);
+  const bool kept_open = view.valuesOpen();
+  const juce::String said = view.statusText();
+  press(juce::KeyPress::escapeKey);
+  const auto after = proc.getSetup().curve;
+  bool same = after.segments.size() == before.segments.size();
+  for (std::size_t i = 0; same && i < after.segments.size(); ++i) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      same = same && bits(after.segments[i].control[c].x, before.segments[i].control[c].x) &&
+             bits(after.segments[i].control[c].y, before.segments[i].control[c].y);
+    }
+  }
+  std::printf("editor_check: y \"abc\", Enter: box open %s, status \"%s\"; Escape: closed %s, the "
+              "line unchanged %s\n", kept_open ? "yes" : "no", said.toRawUTF8(),
+              view.valuesOpen() ? "no" : "yes", same ? "yes" : "no");
+  check(kept_open && said.contains("not a number") && !view.valuesOpen() && same,
+        "text that is not a number changes nothing and says why");
+
+  // Past the room: on its edge, and said.
+  points->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+  type(1, "100");
+  press(juce::KeyPress::returnKey);
+  const juce::String clamp_said = view.statusText();
+  std::printf("editor_check: y 100 -> %.17g, status \"%s\"\n", seg(1).control[1].y,
+              clamp_said.toRawUTF8());
+  check(seg(1).control[1].y > 12.0 && seg(1).control[1].y < 13.0 &&
+            clamp_said.contains("kept within"),
+        "a value past the room lands on its edge and says so");
+
+  // Alt + double-click on the ball line's left end; a plain double-click on a middle handle
+  // opens nothing.
+  const int pieces0 = static_cast<int>(proc.getSetup().curve.segments.size());
+  double_click(screen(seg(0).control[1]), {});
+  const bool plain_opened = view.valuesOpen();
+  const auto p0 = proc.getSetup().line_p0;
+  double_click(screen(p0), juce::ModifierKeys(juce::ModifierKeys::altModifier));
+  const bool alt_opened = view.valuesOpen();
+  type(0, "-2.5");
+  type(1, "6.25");
+  press(juce::KeyPress::returnKey);
+  const auto q0 = proc.getSetup().line_p0;
+  const auto b0 = proc.getSetup().balls.front().init;
+  std::printf("editor_check: plain double-click on a middle handle: box %s, pieces %d -> %zu; "
+              "Alt+double-click on the ball line's end: box %s; typed -2.5, 6.25: P0 (%.17g, "
+              "%.17g), first ball at (%g, %g)\n", plain_opened ? "open" : "closed", pieces0,
+              proc.getSetup().curve.segments.size(), alt_opened ? "open" : "closed", q0.x, q0.y,
+              b0.x0, b0.y0);
+  check(!plain_opened && alt_opened && bits(q0.x, -2.5) && bits(q0.y, 6.25) &&
+            bits(b0.x0, -2.5) && bits(b0.y0, 6.25),
+        "Alt + double-click opens a ball line end's values; its balls follow");
+
+  // Into the host's state and back: every typed value as it was.
+  juce::MemoryBlock state;
+  proc.getStateInformation(state);
+  BounceAudioProcessor proc2;
+  proc2.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+  const auto& r2 = proc2.getSetup();
+  const bool round_trip = bits(r2.curve.segments[0].control[2].x, 0.3) &&
+                          bits(r2.curve.segments[0].control[2].y, -3.25) &&
+                          bits(r2.curve.segments[1].control[1].x, 1.0 / 3.0) &&
+                          bits(r2.line_p0.x, -2.5) && bits(r2.line_p0.y, 6.25);
+  std::printf("editor_check: the host's state and back: typed values bit for bit %s\n",
+              round_trip ? "yes" : "no");
+  check(round_trip, "typed values survive the host's state bit for bit");
+
+  // While playing: no box.
+  proc.play();
+  const bool refused = !view.openValues(HandleRef{false, -1, 0, 0});
+  const juce::String play_said = view.statusText();
+  proc.pause();
+  std::printf("editor_check: while playing: refused %s, status \"%s\"\n", refused ? "yes" : "no",
+              play_said.toRawUTF8());
+  check(refused && !view.valuesOpen(), "no values typed while playing");
+
+  // The time grid: Steps in time (4), Tempo on, Fall 2; a step's joint dragged 2 px above its
+  // height lands on it exactly ("2 hits a bar"); 12 px above, it does not.
+  {
+    BounceAudioProcessor tp;
+    set_value(tp, bounce::plugin::param_id::kTempoLock, 1.0f);
+    auto ted = open_editor(tp);
+    auto& tv = ted->view();
+    tv.refreshParts();
+    tv.applyShape(bounce::plugin::LineShape::StepsInTime, 4);
+    const auto s = tp.getSetup();
+    std::vector<bounce::plugin::TimeStep> grid;
+    bounce::plugin::time_grid(s, 0.0, grid);
+    // Step 1 (2 hits per centre hit): its floor's first joint right of the centre's riser.
+    int seg_i = -1;
+    for (std::size_t i = 0; i < s.curve.segments.size(); ++i) {
+      const auto& c = s.curve.segments[i].control;
+      if (c[0].x > 0.0 && c[0].y == c[2].y && std::abs(c[0].y - grid[1].y) < 1e-9) {
+        seg_i = static_cast<int>(i);
+        break;
+      }
+    }
+    auto drag_to = [&](float dy_px) {
+      const auto w = tp.getSetup().curve.segments[static_cast<std::size_t>(seg_i)].control[2];
+      const auto from = [&] {
+        float x = 0.0f, y = 0.0f;
+        tv.worldToScreen(w.x, w.y, x, y);
+        return juce::Point<float>(x, y);
+      }();
+      const auto to = from + juce::Point<float>(0.0f, -dy_px);
+      tv.mouseDown(juce::MouseEvent(source, from, {}, 0, 0, 0, 0, 0, &tv, &tv,
+                                    juce::Time::getCurrentTime(), from,
+                                    juce::Time::getCurrentTime(), 1, false));
+      // Away first (no snap), then to the place.
+      const auto away = from + juce::Point<float>(0.0f, -40.0f);
+      tv.mouseDrag(juce::MouseEvent(source, away, {}, 0, 0, 0, 0, 0, &tv, &tv,
+                                    juce::Time::getCurrentTime(), from,
+                                    juce::Time::getCurrentTime(), 1, true));
+      tv.mouseDrag(juce::MouseEvent(source, to, {}, 0, 0, 0, 0, 0, &tv, &tv,
+                                    juce::Time::getCurrentTime(), from,
+                                    juce::Time::getCurrentTime(), 1, true));
+      const juce::String label = tv.timeSnapLabel();
+      tv.mouseUp(juce::MouseEvent(source, to, {}, 0, 0, 0, 0, 0, &tv, &tv,
+                                  juce::Time::getCurrentTime(), from,
+                                  juce::Time::getCurrentTime(), 1, true));
+      return label;
+    };
+    const juce::String near_label = seg_i >= 0 ? drag_to(2.0f) : juce::String();
+    const double y_near = seg_i >= 0 ? tp.getSetup().curve.segments[static_cast<std::size_t>(seg_i)].control[2].y : 0.0;
+    const juce::String far_label = seg_i >= 0 ? drag_to(12.0f) : juce::String();
+    const double y_far = seg_i >= 0 ? tp.getSetup().curve.segments[static_cast<std::size_t>(seg_i)].control[2].y : 0.0;
+    std::printf("editor_check: time grid (Steps in time 4, Tempo, Fall 2): step 1's joint dragged "
+                "2 px above its height -> y %.17g (grid %.17g), \"%s\"; 12 px above -> y %.6f, "
+                "\"%s\"\n", y_near, grid.size() > 1 ? grid[1].y : 0.0, near_label.toRawUTF8(),
+                y_far, far_label.toRawUTF8());
+    check(seg_i >= 0 && bits(y_near, grid[1].y) && near_label == "2 hits a bar" &&
+              !bits(y_far, grid[1].y) && far_label.isEmpty(),
+          "a dragged point snaps onto the time grid within 4 px and says what it gives");
   }
 }
 
@@ -2060,6 +2324,7 @@ int main() {
   line_points();
   line_shapes();
   paper_room();
+  exact_values();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

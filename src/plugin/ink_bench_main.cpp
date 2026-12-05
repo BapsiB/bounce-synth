@@ -11,6 +11,7 @@
 //   bounce-ink-bench --window <file.png>
 //                    [--preset NAME] [--shape NAME[:STEPS]] [--balls N]  (B7.5: a starting shape)
 //                    [--stopped]  (B7.6: stopped, the handles show)
+//                    [--values]  (B7.7: stopped, the first joint's x and y box open)
 //   bounce-ink-bench --only-drag [--drag-events N]
 //                                             (the slow drag alone for 60 s, to profile it;
 //                                              B1.8: N mouse events a frame, default 1)
@@ -79,6 +80,7 @@ using bounce::plugin::LiveSetup;
 bounce::plugin::guide::Look g_guide = bounce::plugin::guide::Look::Keys;
 // B7.6 (--window): the window stays stopped (the handles show, pinned where off the paper).
 bool g_stopped = false;
+bool g_values = false; // B7.7
 
 bool parse_guide(const char* v) {
   using bounce::plugin::guide::Look;
@@ -552,7 +554,9 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
   window.addToDesktop(0); // B5.7: no title bar (a fixed aspect ratio would count it in the height)
   window.setTopLeftPosition(60, 60);
   window.setVisible(true);
-  if (!g_stopped) {
+  if (g_values) { // B7.7: the box beside the first joint
+    ed.view().openValues(bounce::plugin::HandleRef{false, -1, 0, 2});
+  } else if (!g_stopped) {
     proc.play();
   }
 
@@ -661,12 +665,13 @@ int main(int argc, char** argv) {
       } else if (std::strcmp(argv[i], "--guide") == 0) {
         parse_guide(argv[i + 1]);
       }
-      if (std::strcmp(argv[i], "--stopped") == 0) {
+      if (std::strcmp(argv[i], "--stopped") == 0 || std::strcmp(argv[i], "--values") == 0) {
         --i; // takes no value
       }
     }
     for (int i = 3; i < argc; ++i) {
       g_stopped = g_stopped || std::strcmp(argv[i], "--stopped") == 0;
+      g_values = g_values || std::strcmp(argv[i], "--values") == 0;
     }
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     juce::ScopedJuceInitialiser_GUI juce_init;

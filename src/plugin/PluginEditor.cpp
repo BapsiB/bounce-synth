@@ -44,7 +44,7 @@ constexpr int kLitLevels = 16; // B7.2: the steps a lit key's fade is drawn in
 // width follows the paper so a unit is as long across as up (paper_room.hpp, B7.6).
 // B7.6: a point closer to the paper's edge than this (px) is pinned; pinned, it is drawn this
 // far in from the sides, under the status line at the top and over the keyboard at the foot,
-// its mark between it and the edge; and it moves once dragged this far.
+// its mark between it and the edge; and it moves once dragged this far, by the mouse's motion.
 constexpr float kPinVisiblePx = 6.0f;
 constexpr float kPinSidePx = 16.0f;
 constexpr float kPinTopPx = 30.0f;
@@ -214,8 +214,9 @@ class BounceView::LinePoints : public juce::Component {
 public:
   explicit LinePoints(BounceView& view) : view_(view) {
     setTitle("The line's points");
-    setDescription("Left and Right choose a point of the line; Delete removes it; + adds a "
-                   "point in the middle of the piece after it");
+    setDescription("Left and Right choose a point of the line (Shift: every handle, the "
+                   "pieces' middle handles too); Enter types its x and y; Delete removes it; "
+                   "+ adds a point in the middle of the piece after it");
     setWantsKeyboardFocus(true);
     setInterceptsMouseClicks(false, false);
   }
@@ -225,17 +226,44 @@ public:
   bool keyPressed(const juce::KeyPress& k) override {
     const int code = k.getKeyCode();
     const int p = view_.selected_point_;
+    const int m = view_.selected_middle_;
     if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey) {
-      view_.selectPoint(p < 0 ? 0 : std::max(0, p + (code == juce::KeyPress::rightKey ? 1 : -1)));
+      const int dir = code == juce::KeyPress::rightKey ? 1 : -1;
+      if (k.getModifiers().isShiftDown()) {
+        // B7.7: every handle in order: point 0, middle 0, point 1, middle 1 … point n.
+        const int n = line_point_count(view_.edit_setup_.curve);
+        const int at = m >= 0 ? 2 * m + 1 : p >= 0 ? 2 * p : -dir;
+        const int next = std::clamp(at + dir, 0, std::max(0, 2 * (n - 1)));
+        if (next % 2 == 1) {
+          view_.selectMiddle(next / 2);
+        } else {
+          view_.selectPoint(next / 2);
+        }
+        return true;
+      }
+      const int from = m >= 0 ? (dir > 0 ? m : m + 1) : p; // from a middle: its piece's ends
+      view_.selectPoint(from < 0 ? 0 : std::max(0, from + dir));
+      return true;
+    }
+    if (code == juce::KeyPress::returnKey) { // B7.7: type its x and y
+      if (m >= 0) {
+        view_.openValues({false, -1, m, 1});
+      } else if (p >= 0) {
+        view_.openValues(view_.pointRef(p));
+      }
       return true;
     }
     if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) {
-      view_.removePoint(p);
+      if (m >= 0) {
+        view_.say("a piece's middle handle shapes it and stays: choose a point to remove it");
+      } else {
+        view_.removePoint(p);
+      }
       return true;
     }
     const auto ch = k.getTextCharacter();
     if (ch == '+' || ch == '=' || code == juce::KeyPress::insertKey) {
-      view_.addPointAfter(std::max(0, p));
+      view_.addPointAfter(m >= 0 ? m : std::max(0, p));
       return true;
     }
     return false;
@@ -258,6 +286,16 @@ public:
     if (p >= 0 && p < n) {
       what << "point " << (p + 1) << " of " << n << ": "
            << (p == 0 ? "the left end" : p == n - 1 ? "the right end" : "a joint");
+    } else if (const int m = view_.selected_middle_; m >= 0 && m < n - 1) {
+      what << "the middle handle of piece " << (m + 1) << " of " << (n - 1);
+    }
+    if (what.isNotEmpty()) {
+      const auto at = view_.selected_middle_ >= 0
+                          ? view_.edit_setup_.curve.segments[static_cast<std::size_t>(
+                                                                 view_.selected_middle_)]
+                                .control[1]
+                          : line_point(line, p);
+      what << ", x " << format_coordinate(at.x) << ", y " << format_coordinate(at.y);
     }
     setHelpText(what);
     if (auto* h = getAccessibilityHandler()) {
@@ -271,6 +309,253 @@ private:
 
 juce::Component* BounceView::linePoints() const { return line_points_; }
 
+// ---- B7.7: exact values --------------------------------------------------------------------
+
+// A small box over the paper beside a handle: "x [ … ]  y [ … ]". Enter applies, Escape
+// leaves, Tab moves between the two; a click elsewhere applies (BounceView::closeValues).
+class BounceView::PointValues : public juce::Component, private juce::TextEditor::Listener {
+public:
+  static constexpr int kW = 196;
+  static constexpr int kH = 30;
+
+  explicit PointValues(BounceView& view) : view_(view) {
+    setTitle("The point's x and y");
+    setDescription("Type the handle's place in world units; Enter puts it there, Escape "
+                   "leaves it");
+    setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+    setWantsKeyboardFocus(false);
+    for (int a = 0; a < 2; ++a) {
+      auto& f = fields_[static_cast<std::size_t>(a)];
+      f.setTitle(a == 0 ? "x" : "y");
+      f.setDescription(a == 0 ? "across, world units (0 the centre)"
+                              : "up, world units (the paper shows -0.8 to 8)");
+      f.setFont(InkLookAndFeel::type(13.0f));
+      f.setJustification(juce::Justification::centredLeft);
+      f.setSelectAllWhenFocused(true);
+      f.setIndents(4, 4);
+      f.setExplicitFocusOrder(a + 1);
+      f.addListener(this);
+      addAndMakeVisible(f);
+    }
+    setInterceptsMouseClicks(true, true);
+  }
+
+  // Shows the handle's values; `select`: the x field's text selected, the focus there.
+  void show(HandleRef h, juce::Point<float> at) {
+    handle_ = h;
+    const auto p = handle_position(view_.edit_setup_, h);
+    for (int a = 0; a < 2; ++a) {
+      const auto t = juce::String(format_coordinate(a == 0 ? p.x : p.y));
+      shown_[static_cast<std::size_t>(a)] = t;
+      fields_[static_cast<std::size_t>(a)].setText(t, juce::dontSendNotification);
+    }
+    // Up and to the right of the handle, inside the paper.
+    const auto paper = view_.canvasBounds().reduced(4);
+    auto box = juce::Rectangle<int>(kW, kH).withPosition(juce::roundToInt(at.x) + 14,
+                                                        juce::roundToInt(at.y) - kH - 10);
+    if (box.getRight() > paper.getRight()) {
+      box.setX(juce::roundToInt(at.x) - 14 - kW);
+    }
+    if (box.getY() < paper.getY()) {
+      box.setY(juce::roundToInt(at.y) + 12);
+    }
+    setBounds(box.constrainedWithin(paper));
+    open_ = true;
+    setVisible(true);
+    toFront(false);
+    if (isShowing()) {
+      fields_[0].grabKeyboardFocus();
+    }
+  }
+  void hide() {
+    open_ = false;
+    setVisible(false);
+  }
+  bool isOpen() const noexcept { return open_; }
+  HandleRef handle() const noexcept { return handle_; }
+  juce::TextEditor& field(int a) { return fields_[static_cast<std::size_t>(a != 0 ? 1 : 0)]; }
+  // The field's text when the box opened (an untouched field is not read again).
+  bool edited(int a) const {
+    const auto i = static_cast<std::size_t>(a != 0 ? 1 : 0);
+    return fields_[i].getText().trim() != shown_[i];
+  }
+
+  void paint(juce::Graphics& g) override {
+    const auto r = getLocalBounds().toFloat();
+    g.setColour(view_.look_.paperColour());
+    g.fillRect(r);
+    g.setColour(view_.look_.inkColour(0.45f));
+    g.drawRect(r, 1.0f);
+    g.setColour(view_.look_.inkColour(0.8f));
+    g.setFont(InkLookAndFeel::type(13.0f, juce::Font::italic));
+    for (int a = 0; a < 2; ++a) {
+      g.drawText(a == 0 ? "x" : "y", label_[static_cast<std::size_t>(a)],
+                 juce::Justification::centred, false);
+    }
+  }
+  void resized() override {
+    auto r = getLocalBounds().reduced(4, 4);
+    for (int a = 0; a < 2; ++a) {
+      label_[static_cast<std::size_t>(a)] = r.removeFromLeft(16).toFloat();
+      fields_[static_cast<std::size_t>(a)].setBounds(r.removeFromLeft(74));
+      r.removeFromLeft(6);
+    }
+  }
+
+private:
+  void textEditorReturnKeyPressed(juce::TextEditor&) override { view_.closeValues(true); }
+  void textEditorEscapeKeyPressed(juce::TextEditor&) override { view_.closeValues(false); }
+  void textEditorFocusLost(juce::TextEditor&) override {
+    // The focus gone elsewhere than the other field (a click on the paper, Tab out): applied.
+    if (open_ && !isParentOf(juce::Component::getCurrentlyFocusedComponent())) {
+      view_.closeValues(true, true);
+    }
+  }
+
+  BounceView& view_;
+  std::array<juce::TextEditor, 2> fields_;
+  std::array<juce::String, 2> shown_;
+  std::array<juce::Rectangle<float>, 2> label_;
+  HandleRef handle_{};
+  bool open_ = false;
+};
+
+HandleRef BounceView::refOf(HandleId h) const {
+  HandleRef r;
+  r.ball_line = h.is_line_end;
+  r.index = h.line_end;
+  r.segment = h.segment;
+  r.control = h.control;
+  return r;
+}
+
+HandleRef BounceView::pointRef(int p) const {
+  const int n = line_point_count(edit_setup_.curve);
+  if (p < 0 || p >= n) {
+    return {};
+  }
+  return p < n - 1 ? HandleRef{false, -1, p, 0} : HandleRef{false, -1, p - 1, 2};
+}
+
+void BounceView::say(const juce::String& text, double ms) {
+  notice_ = text;
+  notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + ms;
+  updateParts(); // the status line now, not at the next tick
+}
+
+bool BounceView::openValues(HandleRef h) {
+  if (proc_.isPlaying()) {
+    say("pause to change the line");
+    return false;
+  }
+  handOverSetup(); // a drag's last edit first
+  if (!h.valid_for(edit_setup_)) {
+    return false;
+  }
+  if (!h.ball_line) {
+    // The handle chosen, as a click would (Delete, the arrows then act on it).
+    if (h.control == 1) {
+      selectMiddle(h.segment);
+    } else {
+      selectPoint(h.control == 0 ? h.segment : h.segment + 1);
+    }
+  }
+  const auto p = handle_position(edit_setup_, h);
+  const auto at = onPaper(p.x, p.y); // B7.6: beside where it is drawn
+  point_values_->show(h, {static_cast<float>(at.x), static_cast<float>(at.y)});
+  repaint(canvasBounds());
+  return true;
+}
+
+bool BounceView::valuesOpen() const { return point_values_ != nullptr && point_values_->isOpen(); }
+
+juce::TextEditor* BounceView::valuesField(int axis) const {
+  return point_values_ != nullptr ? &point_values_->field(axis) : nullptr;
+}
+
+bool BounceView::closeValues(bool apply, bool left) {
+  if (!valuesOpen()) {
+    return false;
+  }
+  const HandleRef h = point_values_->handle();
+  const bool back_to_points = !h.ball_line && point_values_->hasKeyboardFocus(true);
+  auto close = [&] {
+    point_values_->hide();
+    if (back_to_points && line_points_->isShowing()) {
+      line_points_->grabKeyboardFocus();
+    }
+    repaint(canvasBounds());
+  };
+  if (!apply || proc_.isPlaying() || !h.valid_for(edit_setup_)) {
+    close();
+    return true;
+  }
+  const auto was = handle_position(edit_setup_, h);
+  double v[2] = {was.x, was.y};
+  for (int a = 0; a < 2; ++a) {
+    if (!point_values_->edited(a)) {
+      continue; // as it was, bit for bit (the box may show it rounded)
+    }
+    const auto text = point_values_->field(a).getText();
+    if (!parse_coordinate(text.toStdString(), v[a])) {
+      say((a == 0 ? "x" : "y") + juce::String(": \"") + text.trim() +
+          "\" is not a number; nothing changed");
+      if (!left) {
+        if (point_values_->isShowing()) {
+          point_values_->field(a).grabKeyboardFocus();
+        }
+        point_values_->field(a).selectAll();
+        return false; // still open: the hand corrects it
+      }
+      close(); // clicked away: left as it was
+      return true;
+    }
+  }
+  close();
+  if (v[0] == was.x && v[1] == was.y && std::signbit(v[0]) == std::signbit(was.x) &&
+      std::signbit(v[1]) == std::signbit(was.y)) {
+    return true; // nothing changed
+  }
+  const auto r = canvasBounds();
+  const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
+  const auto res = set_handle(edit_setup_, h, v[0], v[1], room.x_min, room.x_max, room.y_min,
+                              room.y_max);
+  if (res != ValuesResult::Done && res != ValuesResult::Clamped) {
+    return true;
+  }
+  if (h.ball_line) {
+    sync_shared_controls(edit_setup_);
+    recompute_domain(edit_setup_);
+    fit_zones(edit_setup_);
+    setup_pending_ = true;
+    fall_dirty_ = true;
+    handOverSetup();
+    repaint(canvasBounds());
+  } else {
+    lineEdited();
+  }
+  if (res == ValuesResult::Clamped) {
+    say("kept within the paper's room: x " + juce::String(format_coordinate(room.x_min)) +
+        " to " + juce::String(format_coordinate(room.x_max)) + ", y " +
+        juce::String(format_coordinate(room.y_min)) + " to " +
+        juce::String(format_coordinate(room.y_max)));
+  }
+  return true;
+}
+
+void BounceView::selectMiddle(int piece) {
+  const int n = static_cast<int>(edit_setup_.curve.segments.size());
+  const int m = piece < 0 || n == 0 ? -1 : std::min(piece, n - 1);
+  if (m != selected_middle_ || selected_point_ >= 0) {
+    selected_middle_ = m;
+    selected_point_ = -1;
+    repaint(canvasBounds());
+  }
+  if (line_points_ != nullptr) {
+    line_points_->describe();
+  }
+}
+
 int BounceView::pointOfHandle(HandleId h) const {
   if (!h.valid() || h.is_line_end || h.control == 1) {
     return -1;
@@ -281,8 +566,9 @@ int BounceView::pointOfHandle(HandleId h) const {
 void BounceView::selectPoint(int point) {
   const int n = line_point_count(edit_setup_.curve);
   const int p = n == 0 || point < 0 ? -1 : std::min(point, n - 1);
-  if (p != selected_point_) {
+  if (p != selected_point_ || selected_middle_ >= 0) {
     selected_point_ = p;
+    selected_middle_ = -1; // B7.7: a point or a middle handle, not both
     repaint(canvasBounds());
   }
   if (line_points_ != nullptr) {
@@ -308,9 +594,7 @@ void BounceView::lineNotice(LineEditResult why) {
     s = "this line's pieces cannot be split";
     break;
   }
-  notice_ = s;
-  notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + 4000.0;
-  updateParts(); // the status line now, not at the next tick
+  say(s);
 }
 
 void BounceView::lineEdited() {
@@ -321,7 +605,11 @@ void BounceView::lineEdited() {
   fall_dirty_ = true; // B5.9: the fall drawing measures the new line
   handOverSetup();    // one edit, handed over at once (as a drag's release)
   layoutZoneGrips();
-  selectPoint(selected_point_); // still on the line
+  if (selected_middle_ >= 0) { // still on the line
+    selectMiddle(selected_middle_);
+  } else {
+    selectPoint(selected_point_);
+  }
   repaint(canvasBounds());
 }
 
@@ -692,6 +980,8 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     grips_[side > 0 ? 1 : 0] = &keep(std::make_unique<ZoneGrip>(*this, side));
   }
   line_points_ = &keep(std::make_unique<LinePoints>(*this)); // B7.4
+  point_values_ = &keep(std::make_unique<PointValues>(*this)); // B7.7: over the paper, hidden
+  point_values_->setVisible(false);
 
   // ---- Notes: length and velocity.
   length_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Note length", length_mode,
@@ -1235,8 +1525,15 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
     }
     // B7.4: the chosen point: a larger ring with an ink dot in it (a shape, not a colour); a
     // box round it while the keyboard is on the line's points.
-    if (selected_point_ >= 0 && selected_point_ < line_point_count(edit_setup_.curve)) {
-      const auto p = line_point(edit_setup_.curve, selected_point_);
+    const bool middle_chosen =
+        selected_middle_ >= 0 &&
+        selected_middle_ < static_cast<int>(edit_setup_.curve.segments.size());
+    if (middle_chosen ||
+        (selected_point_ >= 0 && selected_point_ < line_point_count(edit_setup_.curve))) {
+      const auto p = middle_chosen
+                         ? edit_setup_.curve.segments[static_cast<std::size_t>(selected_middle_)]
+                               .control[1]
+                         : line_point(edit_setup_.curve, selected_point_);
       const auto at = onPaper(p.x, p.y); // B7.6: where it is drawn
       const auto sx = static_cast<float>(at.x);
       const auto sy = static_cast<float>(at.y);
@@ -1247,6 +1544,24 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
         g.setColour(overlayInk(0.7f));
         g.drawRect(juce::Rectangle<float>(sx - 11.0f, sy - 11.0f, 22.0f, 22.0f), 1.0f);
       }
+    }
+    // B7.7: what a time-grid snap gives, beside the dragged handle, in words.
+    if (time_snap_label_.isNotEmpty() && drag_.valid() && !drag_.is_line_end) {
+      const auto w = edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
+                         .control[static_cast<std::size_t>(drag_.control)];
+      const auto at = onPaper(w.x, w.y);
+      const auto font = InkLookAndFeel::type(12.0f, juce::Font::italic);
+      g.setFont(font);
+      const float tw = juce::GlyphArrangement::getStringWidth(font, time_snap_label_) + 2.0f;
+      float tx = static_cast<float>(at.x) + 12.0f;
+      if (tx + tw > static_cast<float>(canvasBounds().getRight()) - 4.0f) {
+        tx = static_cast<float>(at.x) - 12.0f - tw;
+      }
+      const juce::Rectangle<float> box(tx, static_cast<float>(at.y) - 22.0f, tw, 14.0f);
+      g.setColour(paper_colour(paper).withAlpha(0.85f));
+      g.fillRect(box.expanded(2.0f, 0.0f));
+      g.setColour(overlayInk(0.85f));
+      g.drawText(time_snap_label_, box, juce::Justification::centredLeft, false);
     }
   }
 
@@ -1885,18 +2200,30 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   drag_moved_ = false;
   drag_pinned_ = false;
   if (drag_.valid()) {
-    // B7.6: grabbed on the paper's edge: it holds its place until dragged 4 px.
+    // B7.6: grabbed on the paper's edge: it holds its place until dragged 4 px, then moves by
+    // the mouse's motion from where it really lies.
     const auto w = drag_.is_line_end
                        ? (drag_.line_end == 0 ? edit_setup_.line_p0 : edit_setup_.line_p1)
                        : edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
                              .control[static_cast<std::size_t>(drag_.control)];
     drag_pinned_ = onPaper(w.x, w.y).pinned();
+    drag_from_x_ = w.x;
+    drag_from_y_ = w.y;
   }
   // B7.4: a click on a point of the line chooses it (Delete then removes a joint); elsewhere,
-  // none is chosen.
-  selectPoint(pointOfHandle(drag_));
-  if (selected_point_ >= 0 && isShowing()) {
+  // none is chosen. B7.7: a piece's middle handle is chosen too.
+  if (!drag_.is_line_end && drag_.valid() && drag_.control == 1) {
+    selectMiddle(drag_.segment);
+  } else {
+    selectPoint(pointOfHandle(drag_));
+  }
+  if ((selected_point_ >= 0 || selected_middle_ >= 0) && isShowing()) {
     line_points_->grabKeyboardFocus();
+  }
+  // B7.7: the time grid as the line stands now (a drag of the centre moves the reference).
+  time_snap_label_ = {};
+  if (drag_.valid() && !drag_.is_line_end) {
+    drag_start_ = edit_setup_;
   }
 }
 
@@ -1907,6 +2234,10 @@ void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
   const auto x = static_cast<float>(e.x);
   const auto y = static_cast<float>(e.y);
   const auto h = hitTestHandle(x, y);
+  if (h.valid() && e.mods.isAltDown()) {
+    openValues(refOf(h)); // B7.7: Alt (Option) + double-click: its x and y as text
+    return;
+  }
   if (h.valid()) {
     // On a point of the line: a joint is removed, an end says it stays. On a middle control
     // or the ball line's ends: nothing.
@@ -1929,6 +2260,16 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
   drag_moved_ = true;
   double wx = 0.0, wy = 0.0;
   screenToWorld(static_cast<float>(e.x), static_cast<float>(e.y), wx, wy);
+  if (drag_pinned_) {
+    // B7.6 (D56, the user: "it should move from where it is"): a pinned handle is drawn on the
+    // paper's edge, not where it lies; it follows the mouse's motion from its true place, for
+    // the whole drag (it does not jump to the mouse once back on the paper).
+    double down_x = 0.0, down_y = 0.0;
+    screenToWorld(static_cast<float>(e.getMouseDownX()), static_cast<float>(e.getMouseDownY()),
+                  down_x, down_y);
+    wx = drag_from_x_ + (wx - down_x);
+    wy = drag_from_y_ + (wy - down_y);
+  }
   {
     // B7.6: no further than half the paper's height past its default world.
     const auto r = canvasBounds();
@@ -1976,6 +2317,39 @@ void BounceView::mouseDrag(const juce::MouseEvent& e) {
     peer_snap_show_x_ = true;
     peer_snap_guide_x_ = edge;
   }
+  // B7.7: the time grid. A handle of the line within 4 px of a height where a ball dropped
+  // from the ball line bounces n times per bounce of the centre's lands on it, unless a peer
+  // snap's height is nearer. The grid is the drag's start's (time_grid()).
+  time_snap_label_ = {};
+  if (!drag_.is_line_end) {
+    time_grid(drag_start_, wx, time_grid_);
+    TimeStep step;
+    const double thr = snap_threshold_world_y(vp_.y_min, vp_.y_max,
+                                              static_cast<float>(canvasBounds().getHeight()),
+                                              kZoneSnapPx);
+    if (nearest_time_step(time_grid_, wy_before, thr, step) &&
+        (!snap.snapped_y || std::abs(wy_before - step.y) <= std::abs(wy_before - snap.y))) {
+      wy = step.y;
+      snapped_last_drag_ = true;
+      peer_snap_active_ = true;
+      peer_snap_show_y_ = true;
+      peer_snap_guide_y_ = step.y;
+      // The lock and Fall as the rack has them (the parameters, not this copy's setup).
+      const auto param = [&](const char* id) {
+        auto* p = proc_.parameters().getParameter(id);
+        return p->convertFrom0to1(p->getValue());
+      };
+      const double fall = fall_beats_from_index(
+          static_cast<int>(std::lround(param(param_id::kFall))));
+      if (param(param_id::kTempoLock) > 0.5f && fall > 0.0) {
+        const double a_bar = step.n * 2.0 / fall; // the centre hits every 2F beats
+        time_snap_label_ = hits_text(a_bar) + (a_bar == 1.0 ? " hit a bar" : " hits a bar");
+      } else {
+        time_snap_label_ = step.n == 1 ? juce::String("as the centre")
+                                       : juce::String(step.n) + "x the centre";
+      }
+    }
+  }
   if (snapped_last_drag_) {
     DBG("C-004-T5 peer: before=(" << wx_before << "," << wy_before << ") after=(" << wx << ","
                                   << wy << ") x_center=" << curveCenterX()
@@ -2000,6 +2374,7 @@ void BounceView::mouseUp(const juce::MouseEvent&) {
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
+  time_snap_label_ = {}; // B7.7
   repaint(canvasBounds());
 }
 
@@ -2010,6 +2385,8 @@ void BounceView::timerCallback() {
     edit_setup_ = proc_.getSetup();
     drag_ = {};
     selected_point_ = -1; // B7.4
+    selected_middle_ = -1;
+    point_values_->hide(); // B7.7: the box's handle may be gone
     setup_pending_ = false; // B1.8: the restored setup wins over a drag not yet handed over
     peer_snap_active_ = false;
     fall_dirty_ = true;
@@ -2018,6 +2395,9 @@ void BounceView::timerCallback() {
       onViewRestored(edit_setup_.view);
     }
     repaint(canvasBounds());
+  }
+  if (valuesOpen() && proc_.isPlaying()) {
+    closeValues(false); // B7.7: the handles are hidden while playing
   }
   preset_bar_->refresh(); // B6.1: its name and edited mark
   // B5.7: the system's reduced motion, about once a second (the timer runs at 30 Hz).
@@ -2143,7 +2523,8 @@ void BounceView::updateParts() {
               (shown.host_in_charge ? "restart" : "Play"));
     }
     if (!proc_.isPlaying()) {
-      why.add("drag the line's points to shape it; double-click to add or remove one");
+      why.add("drag the line's points to shape it; double-click to add or remove one; "
+              "Alt-double-click to type its x and y");
     }
     juce::String s = why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
     // B6.1: what a preset's load or save said, for a few seconds.
@@ -2187,6 +2568,13 @@ bool BounceView::keyPressed(const juce::KeyPress& k) {
        k.getKeyCode() == juce::KeyPress::backspaceKey) &&
       selected_point_ >= 0) {
     removePoint(selected_point_);
+    return true;
+  }
+  // B7.7: Enter types the chosen handle's x and y.
+  if (k.getKeyCode() == juce::KeyPress::returnKey &&
+      (selected_point_ >= 0 || selected_middle_ >= 0)) {
+    openValues(selected_middle_ >= 0 ? HandleRef{false, -1, selected_middle_, 1}
+                                     : pointRef(selected_point_));
     return true;
   }
   return false;

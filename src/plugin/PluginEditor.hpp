@@ -2,6 +2,7 @@
 #pragma once
 
 #include "InkCanvas.hpp"
+#include "exact_values.hpp"
 #include "PluginProcessor.hpp"
 #include "ink_look.hpp"
 #include "ink_parts.hpp"
@@ -150,6 +151,32 @@ public:
   int selectedPoint() const noexcept { return selected_point_; }
   void selectPoint(int point);
   juce::Component* linePoints() const;
+  // B7.7: exact values. Alt (Option) + double-click on any handle (an end, a joint, a piece's
+  // middle handle, the ball line's ends), or Enter on the chosen one, opens a small box over
+  // the paper with its x and y as text (exact_values.hpp: shown exactly when 4 decimals do
+  // it). Tab moves between the two; Enter puts the handle there exactly (only the fields
+  // edited are read: an untouched rounded value is kept as it was), Escape leaves it; a click
+  // elsewhere applies too. Not a number: the box stays and the status line says so. Past the
+  // drag's room: on its edge, and said. Only while stopped; handed over at once. A plain
+  // double-click keeps B7.4's meaning (the user: "Alt+double-click").
+  // On "The line's points", Shift + Left / Right walk every handle of the line, the pieces'
+  // middle handles between the points (plain Left / Right: the points, as B7.4).
+  // Tools call these as the mouse and keys do.
+  bool openValues(HandleRef h);
+  bool valuesOpen() const;
+  juce::TextEditor* valuesField(int axis) const; // 0: x, 1: y
+  // Closes the box; with `apply`, puts the handle at what the fields say. True when it
+  // closed: a field that is not a number keeps it open (Enter), unless the focus left it
+  // (`left`: a click elsewhere), which closes it with nothing changed.
+  bool closeValues(bool apply, bool left = false);
+  int selectedMiddle() const noexcept { return selected_middle_; }
+  void selectMiddle(int piece);
+  // B7.7: the time grid. A dragged point of the line (an end, a joint, a middle handle)
+  // within 4 px of a height where a ball dropped from the ball line bounces n times (n = 1 …
+  // 8) per bounce of the centre's ball lands on it exactly (time_grid(), on the setup as the
+  // drag started), unless a peer snap is nearer; the guide line shows it and the paper says
+  // what it gives ("3 hits a bar" with Tempo, "3x the centre" in Free).
+  const juce::String& timeSnapLabel() const noexcept { return time_snap_label_; }
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
@@ -213,6 +240,11 @@ private:
   // B7.4: after a point was added or removed: the line normalised, handed over, redrawn.
   void lineEdited();
   void lineNotice(LineEditResult why);
+  // What the status line says for `ms` (an edit's reason or result).
+  void say(const juce::String& text, double ms = 4000.0);
+  HandleRef refOf(HandleId h) const;
+  // B7.7: the line's point p (line_edit.hpp's numbering) as a handle.
+  HandleRef pointRef(int p) const;
   void applyDrag(HandleId id, double wx, double wy);
   juce::Rectangle<int> canvasBounds() const;
   // Fixed x=0 center (decision 26) + 6-px snap thresholds.
@@ -267,9 +299,19 @@ private:
   HandleId drag_{};
   bool drag_pinned_ = false; // B7.6: the handle grabbed was pinned on the edge
   bool drag_moved_ = false;  // B7.6: it has left its place (past 4 px, if pinned)
+  // B7.6 (D56, the user: "it should move from where it is"): where a pinned handle really lay
+  // when grabbed; the drag moves it by the mouse's motion from there, not to the mouse.
+  double drag_from_x_ = 0.0, drag_from_y_ = 0.0;
   int selected_point_ = -1; // B7.4: the line's chosen point (−1: none)
   class LinePoints;
   LinePoints* line_points_ = nullptr;
+  int selected_middle_ = -1; // B7.7: a piece's middle handle chosen (−1: none)
+  class PointValues;
+  PointValues* point_values_ = nullptr; // B7.7
+  // B7.7: the setup as the drag started (its time grid), the grid at the point, what it gives.
+  LiveSetup drag_start_;
+  std::vector<TimeStep> time_grid_;
+  juce::String time_snap_label_;
   bool setup_pending_ = false; // B1.8: edit_setup_ changed by a drag, not yet handed over
   bool snapped_last_drag_ = false;
   // Optional light feedback while a curve peer snap is active (C-004-T4).
