@@ -151,6 +151,16 @@ public:
   bool addPointAt(float view_x, float view_y);
   bool addPointAfter(int point);
   bool removePoint(int point);
+  // B7.12 (D59): two kinds of rings, drawn apart: the line's points (it passes through them),
+  // round, and the pieces' handles (they bend a piece), diamonds. A handle deleted (double-click, Delete, the
+  // keyboard on "The line's points") puts its piece straight: the handle to the chord's middle
+  // (line_edit.hpp), every other control bit for bit. A straight piece shows no handle; a drag
+  // from its middle bends it again, and a double-click there adds a point (B7.4). Tools call
+  // these as the mouse and keys do; true when the line changed.
+  bool straightenPiece(int piece);
+  // Whether piece `piece`'s handle is drawn (and so can be clicked, chosen, deleted): not on a
+  // straight piece, unless it is being dragged.
+  bool middleShown(int piece) const;
   int selectedPoint() const noexcept { return selected_point_; }
   void selectPoint(int point);
   juce::Component* linePoints() const;

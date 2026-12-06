@@ -4,6 +4,7 @@
 // (64 pieces, the ends stay, no piece too short) hold; 1000 random adds and removes never give
 // the engine an invalid line; an edited line replays the same MIDI twice.
 #include "line_edit.hpp"
+#include "line_shapes.hpp"
 #include "live_playback.hpp"
 #include "pitch_map.hpp"
 #include "plugin_test_util.hpp"
@@ -473,4 +474,238 @@ TEST_CASE("B7.4 a line point snaps onto a note zone's edge exactly, both sides, 
   m.source = PitchSource::Classic;
   CHECK_FALSE(nearest_zone_edge(m, zone_lower_bound(6.0, n, 3), 0.05, true, out));
   MESSAGE(n << " zones, W 6: " << exact << " edges found exactly from 0.04 away");
+}
+
+// ---- B7.12 (D59): a handle deleted puts its piece straight --------------------------------
+
+namespace {
+
+bool same_vec(curve::Vec2 a, curve::Vec2 b) {
+  return test::same_bits(a.x, b.x) && test::same_bits(a.y, b.y);
+}
+
+bool same_line(const curve::CompiledPiecewiseBezier& a, const curve::CompiledPiecewiseBezier& b) {
+  if (a.segments.size() != b.segments.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < a.segments.size(); ++i) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      if (!same_vec(a.segments[i].control[c], b.segments[i].control[c])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// n pieces through random joints, each bent by a random handle.
+curve::CompiledPiecewiseBezier random_line(std::mt19937_64& rng, int n) {
+  std::uniform_real_distribution<double> u(-8.0, 8.0);
+  curve::CompiledPiecewiseBezier line;
+  curve::Vec2 a{u(rng), u(rng)};
+  for (int i = 0; i < n; ++i) {
+    const curve::Vec2 b{u(rng), u(rng)};
+    line.segments.push_back(curve::compile_quadratic_bezier(a, {u(rng), u(rng)}, b));
+    a = b;
+  }
+  return line;
+}
+
+} // namespace
+
+TEST_CASE("B7.12 a deleted handle puts its piece straight; every other control stays bit for bit") {
+  std::mt19937_64 rng(0xB712);
+  int straightened = 0;
+  double worst_off_chord = 0.0;
+  for (int i = 0; i < 1000; ++i) {
+    const auto before = random_line(rng, 4);
+    for (int k = 0; k < 4; ++k) {
+      auto line = before;
+      REQUIRE(!piece_straight(line.segments[static_cast<std::size_t>(k)]));
+      REQUIRE(straighten_line_piece(line, k) == LineEditResult::Done);
+      ++straightened;
+      CHECK(line_valid(line));
+      const auto& seg = line.segments[static_cast<std::size_t>(k)];
+      const auto a = seg.control[0];
+      const auto b = seg.control[2];
+      // The handle at the chord's middle, as line_shapes.cpp's straight() puts it.
+      CHECK(same_vec(seg.control[1], {a.x + 0.5 * (b.x - a.x), a.y + 0.5 * (b.y - a.y)}));
+      CHECK(piece_straight(seg));
+      // Every other control of the line, bit for bit.
+      for (int j = 0; j < 4; ++j) {
+        for (std::size_t c = 0; c < 3; ++c) {
+          if (j != k || c != 1) {
+            CHECK(same_vec(line.segments[static_cast<std::size_t>(j)].control[c],
+                           before.segments[static_cast<std::size_t>(j)].control[c]));
+          }
+        }
+      }
+      // The piece is the chord itself, walked evenly.
+      for (int s = 0; s <= 20; ++s) {
+        const double t = s / 20.0;
+        worst_off_chord = std::max(
+            worst_off_chord, gap(curve::eval(seg, t), {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)}));
+      }
+      // Deleted again: nothing to do, and said so.
+      const auto once = line;
+      CHECK(straighten_line_piece(line, k) == LineEditResult::Straight);
+      CHECK(same_line(line, once));
+    }
+  }
+  auto line = random_line(rng, 2);
+  const auto kept = line;
+  CHECK(straighten_line_piece(line, -1) != LineEditResult::Done);
+  CHECK(straighten_line_piece(line, 2) != LineEditResult::Done);
+  CHECK(same_line(line, kept));
+  MESSAGE(straightened << " handles deleted: each piece on its chord within " << worst_off_chord
+                       << " world units, every other control bit for bit");
+  CHECK(worst_off_chord < 1e-13);
+}
+
+TEST_CASE("B7.12 a flat or upright piece comes out exactly flat or upright, as the Shapes make it") {
+  // The Steps shape is made of straight pieces, flat and upright: none shows a handle. Each one
+  // bent, then its handle deleted, gives the shape back bit for bit.
+  LiveSetup s = make_default_live_setup();
+  REQUIRE(apply_line_shape(s, LineShape::Steps, 4) == ShapeResult::Done);
+  const auto shape = s.curve;
+  int flat = 0, upright = 0;
+  for (std::size_t k = 0; k < shape.segments.size(); ++k) {
+    const auto& seg = shape.segments[k];
+    CHECK(piece_straight(seg));
+    flat += test::same_bits(seg.control[0].y, seg.control[2].y) ? 1 : 0;
+    upright += test::same_bits(seg.control[0].x, seg.control[2].x) ? 1 : 0;
+    auto line = shape;
+    line.segments[k].control[1].x += 0.37;
+    line.segments[k].control[1].y += 0.71;
+    REQUIRE(!piece_straight(line.segments[k]));
+    REQUIRE(straighten_line_piece(line, static_cast<int>(k)) == LineEditResult::Done);
+    CHECK(same_line(line, shape));
+  }
+  MESSAGE("4 steps: " << shape.segments.size() << " pieces (" << flat << " flat, " << upright
+                      << " upright), each bent then straightened: the shape back bit for bit");
+  CHECK(flat >= 5);
+  CHECK(upright >= 6);
+  // Random flat and upright pieces with any handle: straightened, every control shares the
+  // ends' y (x) bit for bit.
+  std::mt19937_64 rng(0xF1A712);
+  std::uniform_real_distribution<double> u(-8.0, 8.0);
+  for (int i = 0; i < 1000; ++i) {
+    const double y = u(rng), x = u(rng);
+    curve::CompiledPiecewiseBezier a, b;
+    a.segments.push_back(curve::compile_quadratic_bezier({u(rng), y}, {u(rng), u(rng)}, {u(rng), y}));
+    b.segments.push_back(curve::compile_quadratic_bezier({x, u(rng)}, {u(rng), u(rng)}, {x, u(rng)}));
+    REQUIRE(straighten_line_piece(a, 0) == LineEditResult::Done);
+    REQUIRE(straighten_line_piece(b, 0) == LineEditResult::Done);
+    CHECK(test::same_bits(a.segments[0].control[1].y, y));
+    CHECK(test::same_bits(b.segments[0].control[1].x, x));
+  }
+}
+
+TEST_CASE("B7.12 a straight piece split: both halves straight (no handle shown)") {
+  std::mt19937_64 rng(0x5717);
+  std::uniform_real_distribution<double> u(-8.0, 8.0);
+  std::uniform_real_distribution<double> tt(0.05, 0.95);
+  int splits = 0;
+  for (int i = 0; i < 2000; ++i) {
+    const curve::Vec2 a{u(rng), u(rng)}, b{u(rng), u(rng)};
+    curve::CompiledPiecewiseBezier line;
+    line.segments.push_back(curve::compile_quadratic_bezier(a, chord_middle(a, b), b));
+    REQUIRE(piece_straight(line.segments[0]));
+    if (split_line_piece(line, 0, tt(rng)) != LineEditResult::Done) {
+      continue;
+    }
+    ++splits;
+    CHECK(piece_straight(line.segments[0]));
+    CHECK(piece_straight(line.segments[1]));
+  }
+  CHECK(splits > 1900);
+  // A preset writes a straight piece's handle as (a + b) / 2: straight too.
+  int presets_straight = 0;
+  for (const auto& p : factory_presets()) {
+    LiveSetup s;
+    SetupLoadReport r;
+    REQUIRE(load_preset(p, s, r));
+    for (const auto& seg : s.curve.segments) {
+      presets_straight += piece_straight(seg) ? 1 : 0;
+    }
+  }
+  MESSAGE(splits << " straight pieces split: every half straight; factory presets: "
+                 << presets_straight << " straight pieces (no handle shown)");
+  CHECK(presets_straight > 0);
+}
+
+TEST_CASE("B7.12 a line with handles deleted saves, restores bit for bit and replays the same MIDI") {
+  LiveSetup s = make_default_live_setup();
+  s.line_count = 7;
+  regenerate_line_balls(s);
+  REQUIRE(split_line_piece(s.curve, 0, 0.4) == LineEditResult::Done);
+  normalise_line(s);
+  REQUIRE(straighten_line_piece(s.curve, 1) == LineEditResult::Done);
+  REQUIRE(straighten_line_piece(s.curve, 2) == LineEditResult::Done);
+  normalise_line(s);
+  const auto text = setup_to_json(s);
+  LiveSetup back = make_default_live_setup();
+  SetupLoadReport r;
+  REQUIRE(parse_setup_json(text, back, r));
+  CHECK(same_line(back.curve, s.curve));
+  CHECK(piece_straight(back.curve.segments[1]));
+  CHECK(piece_straight(back.curve.segments[2]));
+  CHECK(setup_to_json(back) == text);
+  const auto a = play(s, 30.0);
+  const auto b = play(s, 30.0);
+  const auto c = play(back, 30.0);
+  long ons = 0;
+  for (const auto& e : a) {
+    ons += e.kind == MidiEmitKind::NoteOn ? 1 : 0;
+  }
+  MESSAGE("3 pieces, 2 straightened, 7 balls, 30 s: " << ons << " note-ons; twice the same: "
+                                                       << std::string(same_emits(a, b) ? "yes" : "no")
+                                                       << "; restored the same: "
+                                                       << std::string(same_emits(a, c) ? "yes" : "no"));
+  CHECK(ons > 50);
+  CHECK(same_emits(a, b));
+  CHECK(same_emits(a, c));
+}
+
+TEST_CASE("B7.12 a point moved: the straight pieces beside it stay straight, bent ones keep their handle") {
+  // The user, after a split of a straight piece: "i move it and 2 anchors appear at its side".
+  std::mt19937_64 rng(0x30E);
+  std::uniform_real_distribution<double> u(-8.0, 8.0);
+  int moved = 0;
+  for (int i = 0; i < 1000; ++i) {
+    auto line = random_line(rng, 3);
+    // Piece 0 straight, piece 1 bent, piece 2 straight.
+    REQUIRE(straighten_line_piece(line, 0) == LineEditResult::Done);
+    REQUIRE(straighten_line_piece(line, 2) == LineEditResult::Done);
+    const auto before = line;
+    const curve::Vec2 to{u(rng), u(rng)};
+    const int p = 1 + static_cast<int>(i % 2); // joint 1 (pieces 0, 1) or 2 (pieces 1, 2)
+    move_line_point(line, p, to);
+    ++moved;
+    CHECK(line_valid(line));
+    CHECK(same_vec(line_point(line, p), to));
+    for (int k = 0; k < 3; ++k) {
+      const auto& seg = line.segments[static_cast<std::size_t>(k)];
+      if (k == 1) {
+        CHECK(same_vec(seg.control[1], before.segments[1].control[1])); // bent: kept
+      } else {
+        CHECK(same_vec(seg.control[1], chord_middle(seg.control[0], seg.control[2])));
+      }
+    }
+    // The points not moved, bit for bit.
+    for (int q = 0; q < 4; ++q) {
+      if (q != p) {
+        CHECK(same_vec(line_point(line, q), line_point(before, q)));
+      }
+    }
+  }
+  // A split straight piece, its new point dragged anywhere: two straight pieces, no handle.
+  curve::CompiledPiecewiseBezier line;
+  line.segments.push_back(curve::compile_quadratic_bezier({-4.0, 1.0}, chord_middle({-4.0, 1.0}, {4.0, 1.0}), {4.0, 1.0}));
+  REQUIRE(split_line_piece(line, 0, 0.5) == LineEditResult::Done);
+  move_line_point(line, 1, {0.7, 3.2});
+  CHECK(piece_straight(line.segments[0]));
+  CHECK(piece_straight(line.segments[1]));
+  MESSAGE(moved << " joints moved between a straight and a bent piece: straight ones straight, "
+                   "bent handles bit for bit");
 }

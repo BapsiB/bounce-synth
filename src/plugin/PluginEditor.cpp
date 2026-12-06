@@ -214,9 +214,10 @@ class BounceView::LinePoints : public juce::Component {
 public:
   explicit LinePoints(BounceView& view) : view_(view) {
     setTitle("The line's points");
-    setDescription("Left and Right choose a point of the line (Shift: every handle, the "
-                   "pieces' middle handles too); Enter types its x and y; Delete removes it; "
-                   "+ adds a point in the middle of the piece after it");
+    setDescription("Left and Right choose a point of the line (Shift: the pieces' handles "
+                   "too, between the points); Enter types its x and y; Delete removes a point "
+                   "(its two pieces become one) or a handle (its piece goes straight); + adds "
+                   "a point in the middle of the piece after it");
     setWantsKeyboardFocus(true);
     setInterceptsMouseClicks(false, false);
   }
@@ -255,7 +256,7 @@ public:
     }
     if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) {
       if (m >= 0) {
-        view_.say("a piece's middle handle shapes it and stays: choose a point to remove it");
+        view_.straightenPiece(m); // B7.12 (D59): a handle deleted straightens its piece
       } else {
         view_.removePoint(p);
       }
@@ -285,11 +286,15 @@ public:
     const int n = line_point_count(line);
     const int p = view_.selected_point_;
     juce::String what;
+    bool straight = false;
     if (p >= 0 && p < n) {
-      what << "point " << (p + 1) << " of " << n << ": "
+      what << "point " << (p + 1) << " of " << n << " on the line: "
            << (p == 0 ? "the left end" : p == n - 1 ? "the right end" : "a joint");
     } else if (const int m = view_.selected_middle_; m >= 0 && m < n - 1) {
-      what << "the middle handle of piece " << (m + 1) << " of " << (n - 1);
+      // B7.12: a handle, not a point; a straight piece has none shown.
+      straight = !view_.middleShown(m);
+      what << (straight ? "the middle of piece " : "the handle bending piece ") << (m + 1)
+           << " of " << (n - 1) << (straight ? ", straight: no handle" : "");
     }
     if (what.isNotEmpty()) {
       const auto at = view_.selected_middle_ >= 0
@@ -297,7 +302,9 @@ public:
                                                                  view_.selected_middle_)]
                                 .control[1]
                           : line_point(line, p);
-      what << ", x " << format_coordinate(at.x) << ", y " << format_coordinate(at.y);
+      if (!straight) {
+        what << ", x " << format_coordinate(at.x) << ", y " << format_coordinate(at.y);
+      }
     }
     setHelpText(what);
     if (auto* h = getAccessibilityHandler()) {
@@ -595,6 +602,9 @@ void BounceView::lineNotice(LineEditResult why) {
   case LineEditResult::NotQuadratic:
     s = "this line's pieces cannot be split";
     break;
+  case LineEditResult::Straight:
+    s = "this piece is straight already: drag its middle to bend it";
+    break;
   }
   say(s);
 }
@@ -776,6 +786,39 @@ bool BounceView::removePoint(int point) {
   // The next joint takes its place; at the right end, the point before.
   selected_point_ = is_line_joint(edit_setup_.curve, point) ? point : point - 1;
   lineEdited();
+  return true;
+}
+
+bool BounceView::middleShown(int piece) const {
+  const auto& segs = edit_setup_.curve.segments;
+  if (piece < 0 || piece >= static_cast<int>(segs.size())) {
+    return false;
+  }
+  const bool dragged = drag_.valid() && !drag_.is_line_end && drag_.segment == piece &&
+                       drag_.control == 1 && drag_moved_;
+  return dragged || !piece_straight(segs[static_cast<std::size_t>(piece)]);
+}
+
+bool BounceView::straightenPiece(int piece) {
+  if (proc_.isPlaying()) {
+    return false;
+  }
+  const auto why = straighten_line_piece(edit_setup_.curve, piece);
+  if (why == LineEditResult::Straight) {
+    say("piece " + juce::String(piece + 1) +
+        " is straight already: drag its middle to bend it, or Enter to type where its handle goes");
+    return false;
+  }
+  if (why != LineEditResult::Done) {
+    lineNotice(why);
+    return false;
+  }
+  // The keyboard stays on the piece's middle (Shift + arrows go on from there); the paper
+  // draws no handle there now, only the keyboard's box.
+  selected_point_ = -1;
+  selected_middle_ = piece;
+  lineEdited();
+  say("piece " + juce::String(piece + 1) + " straightened: drag its middle to bend it again");
   return true;
 }
 
@@ -1219,19 +1262,31 @@ BounceView::HandleId BounceView::hitTestHandle(
       }
     }
 
-    for (std::size_t si = 0; si < edit_setup_.curve.segments.size(); ++si) {
-      const auto& seg = edit_setup_.curve.segments[si];
-      for (int c = 0; c < 3; ++c) {
-        const auto at = onPaper(seg.control[static_cast<std::size_t>(c)].x,
-                                seg.control[static_cast<std::size_t>(c)].y);
-        const float dx = static_cast<float>(at.x) - mx;
-        const float dy = static_cast<float>(at.y) - my;
-        const float d2 = dx * dx + dy * dy;
-        if (d2 <= best_d2) {
-          best_d2 = d2;
-          best = {};
-          best.segment = static_cast<int>(si);
-          best.control = c;
+    // B7.12: a straight piece's handle is not drawn: it is found only where no ring is (a
+    // drag from the piece's middle bends it again; a double-click there adds a point).
+    for (const bool hidden : {false, true}) {
+      if (hidden && best.valid()) {
+        break;
+      }
+      for (std::size_t si = 0; si < edit_setup_.curve.segments.size(); ++si) {
+        const auto& seg = edit_setup_.curve.segments[si];
+        const bool shown = middleShown(static_cast<int>(si));
+        for (int c = 0; c < 3; ++c) {
+          if ((c == 1 && shown == hidden) || (c != 1 && hidden)) {
+            continue;
+          }
+          const auto at = onPaper(seg.control[static_cast<std::size_t>(c)].x,
+                                  seg.control[static_cast<std::size_t>(c)].y);
+          const float dx = static_cast<float>(at.x) - mx;
+          const float dy = static_cast<float>(at.y) - my;
+          const float d2 = dx * dx + dy * dy;
+          // A point wins over a handle at the same distance (it is drawn over it).
+          if (d2 <= best_d2 && (d2 < best_d2 || c != 1)) {
+            best_d2 = d2;
+            best = {};
+            best.segment = static_cast<int>(si);
+            best.control = c;
+          }
         }
       }
     }
@@ -1253,19 +1308,14 @@ void BounceView::applyDrag(HandleId id, double wx, double wy) {
       edit_setup_.line_p1.y = wy;
     }
     regenerate_line_balls(edit_setup_);
+  } else if (const int p = pointOfHandle(id); p >= 0) {
+    // A point of the line: both pieces' copies (C0 junctions shared). B7.12: a straight piece
+    // beside it stays straight (it shows no handle to hold a bend).
+    move_line_point(edit_setup_.curve, p, {wx, wy});
   } else {
     auto& seg = edit_setup_.curve.segments[static_cast<std::size_t>(id.segment)];
     seg.control[static_cast<std::size_t>(id.control)].x = wx;
     seg.control[static_cast<std::size_t>(id.control)].y = wy;
-    // Keep C0 junctions shared.
-    if (id.control == 2 && id.segment + 1 < static_cast<int>(edit_setup_.curve.segments.size())) {
-      edit_setup_.curve.segments[static_cast<std::size_t>(id.segment + 1)].control[0] =
-          seg.control[2];
-    }
-    if (id.control == 0 && id.segment > 0) {
-      edit_setup_.curve.segments[static_cast<std::size_t>(id.segment - 1)].control[2] =
-          seg.control[0];
-    }
   }
   sync_shared_controls(edit_setup_);
   recompute_domain(edit_setup_);
@@ -1442,21 +1492,43 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
   }
 
   // Handles (edit mode): paper-filled rings, as in the style studies. The ball line and its
-  // ends in the accent and larger; the line's Bézier handles in ink.
+  // ends in the accent and larger; the line's points in ink. B7.12 (D59): the pieces' handles
+  // drawn apart from the points by shape, not by colour: diamonds (the user's choice, from
+  // window snapshots of diamonds, squares and crosses).
   if (!proc_.isPlaying()) {
-    const auto ring = [&](float x, float y, float r, juce::Colour c, float w) {
+    enum class Mark { Ring, Diamond };
+    // A mark of `shape` around (x, y), `r` its radius: paper-filled, outlined in c.
+    const auto mark = [&](Mark shape, float x, float y, float r, juce::Colour c, float w) {
+      juce::Path p;
+      switch (shape) {
+      case Mark::Ring:
+        p.addEllipse(x - r, y - r, 2.0f * r, 2.0f * r);
+        break;
+      case Mark::Diamond: {
+        const float d = r * 1.25f; // as much ink as a ring of r
+        p.startNewSubPath(x, y - d);
+        p.lineTo(x + d, y);
+        p.lineTo(x, y + d);
+        p.lineTo(x - d, y);
+        p.closeSubPath();
+        break;
+      }
+      }
       g.setColour(paper_colour(paper));
-      g.fillEllipse(x - r, y - r, 2.0f * r, 2.0f * r);
+      g.fillPath(p);
       g.setColour(c);
-      g.drawEllipse(x - r, y - r, 2.0f * r, 2.0f * r, w);
+      g.strokePath(p, juce::PathStrokeType(w));
     };
+    // B7.12: a handle's diamond: as much ink as a point's ring.
+    constexpr float kHandleR = 4.5f;
     // B7.6: a point off the paper: its ring on the edge, a small arrowhead between the ring
     // and the edge pointing the way it lies, and the coordinate that is off ("y 9.5").
-    const auto pinned_ring = [&](double wx, double wy, float r, juce::Colour c, float w) {
+    const auto pinned_mark = [&](Mark shape, double wx, double wy, float r, juce::Colour c,
+                                 float w) {
       const auto at = onPaper(wx, wy);
       const auto x = static_cast<float>(at.x);
       const auto y = static_cast<float>(at.y);
-      ring(x, y, r, c, w);
+      mark(shape, x, y, r, c, w);
       if (!at.pinned()) {
         return;
       }
@@ -1496,6 +1568,9 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
       g.setColour(overlayInk(0.8f));
       g.drawText(text, box, juce::Justification::centredLeft, false);
     };
+    const auto pinned_ring = [&](double wx, double wy, float r, juce::Colour c, float w) {
+      pinned_mark(Mark::Ring, wx, wy, r, c, w);
+    };
     {
       float x0, y0, x1, y1;
       worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
@@ -1512,8 +1587,14 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
       pinned_ring(edit_setup_.line_p0.x, edit_setup_.line_p0.y, 6.0f, accent, 1.8f);
       pinned_ring(edit_setup_.line_p1.x, edit_setup_.line_p1.y, 6.0f, accent, 1.8f);
     }
-    for (const auto& seg : edit_setup_.curve.segments) {
-      // Control polygon.
+    const auto& segs = edit_setup_.curve.segments;
+    const int pieces = static_cast<int>(segs.size());
+    for (int i = 0; i < pieces; ++i) {
+      if (!middleShown(i)) {
+        continue; // B7.12: a straight piece: no handle, no arms (they would lie on the line)
+      }
+      // Control polygon: the handle's arms.
+      const auto& seg = segs[static_cast<std::size_t>(i)];
       float x0, y0, x1, y1, x2, y2;
       worldToScreen(seg.control[0].x, seg.control[0].y, x0, y0);
       worldToScreen(seg.control[1].x, seg.control[1].y, x1, y1);
@@ -1522,11 +1603,16 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
       g.drawLine(x0, y0, x1, y1, 1.0f);
       g.drawLine(x1, y1, x2, y2, 1.0f);
     }
-    for (const auto& seg : edit_setup_.curve.segments) {
-      for (int c = 0; c < 3; ++c) {
-        pinned_ring(seg.control[static_cast<std::size_t>(c)].x,
-                    seg.control[static_cast<std::size_t>(c)].y, 5.0f, overlayInk(0.8f), 1.2f);
+    // The handles first, then the points over them (a point is never hidden by a handle).
+    for (int i = 0; i < pieces; ++i) {
+      if (middleShown(i)) {
+        const auto& c = segs[static_cast<std::size_t>(i)].control[1];
+        pinned_mark(Mark::Diamond, c.x, c.y, kHandleR, overlayInk(0.8f), 1.2f);
       }
+    }
+    for (int p = 0; p < line_point_count(edit_setup_.curve); ++p) {
+      const auto c = line_point(edit_setup_.curve, p);
+      pinned_ring(c.x, c.y, 5.0f, overlayInk(0.8f), 1.2f);
     }
     // B7.4: the chosen point: a larger ring with an ink dot in it (a shape, not a colour); a
     // box round it while the keyboard is on the line's points.
@@ -1542,9 +1628,13 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
       const auto at = onPaper(p.x, p.y); // B7.6: where it is drawn
       const auto sx = static_cast<float>(at.x);
       const auto sy = static_cast<float>(at.y);
-      ring(sx, sy, 7.0f, overlayInk(0.9f), 1.4f);
-      g.setColour(overlayInk(0.9f));
-      g.fillEllipse(sx - 2.5f, sy - 2.5f, 5.0f, 5.0f);
+      // B7.12: a chosen handle keeps its own shape, larger, with the dot; a straight piece's
+      // middle (chosen from the keyboard) shows only the keyboard's box.
+      if (!middle_chosen || middleShown(selected_middle_)) {
+        mark(middle_chosen ? Mark::Diamond : Mark::Ring, sx, sy, 7.0f, overlayInk(0.9f), 1.4f);
+        g.setColour(overlayInk(0.9f));
+        g.fillEllipse(sx - 2.5f, sy - 2.5f, 5.0f, 5.0f);
+      }
       if (line_points_ != nullptr && line_points_->hasKeyboardFocus(false)) {
         g.setColour(overlayInk(0.7f));
         g.drawRect(juce::Rectangle<float>(sx - 11.0f, sy - 11.0f, 22.0f, 22.0f), 1.0f);
@@ -2384,9 +2474,12 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
     drag_from_y_ = w.y;
   }
   // B7.4: a click on a point of the line chooses it (Delete then removes a joint); elsewhere,
-  // none is chosen. B7.7: a piece's middle handle is chosen too.
-  if (!drag_.is_line_end && drag_.valid() && drag_.control == 1) {
+  // none is chosen. B7.7: a piece's middle handle is chosen too. B7.12: not a straight piece's
+  // (none is drawn): it is chosen once the drag bends it.
+  if (!drag_.is_line_end && drag_.valid() && drag_.control == 1 && middleShown(drag_.segment)) {
     selectMiddle(drag_.segment);
+  } else if (!drag_.is_line_end && drag_.valid() && drag_.control == 1) {
+    selectPoint(-1);
   } else {
     selectPoint(pointOfHandle(drag_));
   }
@@ -2406,19 +2499,21 @@ void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
   }
   const auto x = static_cast<float>(e.x);
   const auto y = static_cast<float>(e.y);
-  const auto h = hitTestHandle(x, y);
+  auto h = hitTestHandle(x, y);
+  if (h.valid() && !h.is_line_end && h.control == 1 && !middleShown(h.segment)) {
+    h = {}; // B7.12: a straight piece's middle shows no handle: the line there (adds a point)
+  }
   if (h.valid() && e.mods.isAltDown()) {
     openValues(refOf(h)); // B7.7: Alt (Option) + double-click: its x and y as text
     return;
   }
   if (h.valid()) {
-    // On a point of the line: a joint is removed, an end says it stays. On a middle control:
-    // why it stays (as Delete says; a split's middle handles can lie on the curve and look
-    // like points). On the ball line's ends: nothing.
+    // On a point of the line: a joint is removed, an end says it stays. B7.12 (D59): on a
+    // handle, its piece goes straight. On the ball line's ends: nothing.
     if (const int p = pointOfHandle(h); p >= 0) {
       removePoint(p);
     } else if (!h.is_line_end && h.control == 1) {
-      say("a piece's middle handle shapes it and stays: choose a point to remove it");
+      straightenPiece(h.segment);
     }
     return;
   }
@@ -2452,6 +2547,13 @@ void BounceView::dragTo(const DragInput& in, bool free) {
   // double-click that removes a joint). Measured unrounded, as JUCE does.
   if (!drag_moved_ && in.at.getDistanceFrom(in.down) < kPinDragPx) {
     return;
+  }
+  if (!drag_moved_ && !drag_.is_line_end && drag_.control == 1 && selected_middle_ != drag_.segment) {
+    drag_moved_ = true;
+    selectMiddle(drag_.segment); // B7.12: a straight piece bent from its middle: its handle now
+    if (isShowing()) {
+      line_points_->grabKeyboardFocus();
+    }
   }
   drag_moved_ = true;
   double wx = 0.0, wy = 0.0;
@@ -2763,8 +2865,23 @@ void BounceView::updateParts() {
       why.add("hold Ctrl to place it freely, without snapping");
 #endif
     } else if (!proc_.isPlaying()) {
-      why.add("drag the line's points to shape it; double-click to add or remove one; "
-              "Alt-double-click to type its x and y");
+      // B7.12 (D59): which kind is chosen, and what Delete does to it.
+      const int n = line_point_count(edit_setup_.curve);
+      const int p = selected_point_;
+      const int m = selected_middle_;
+      if (p >= 0 && p < n) {
+        why.add(is_line_joint(edit_setup_.curve, p)
+                    ? "a point on the line: drag it; Delete removes it, its two pieces become one"
+                    : "an end of the line: drag it; the line keeps its two ends");
+      } else if (m >= 0 && m < n - 1 && middleShown(m)) {
+        why.add("a handle, bending its piece: drag it; Delete puts the piece straight");
+      } else if (m >= 0 && m < n - 1) {
+        why.add("piece " + juce::String(m + 1) +
+                " is straight: drag its middle to bend it, or Enter to type its handle");
+      } else {
+        why.add("drag the line's points and handles; double-click to add a point, or to "
+                "remove a point or handle; Alt-double-click to type its x and y");
+      }
     }
     juce::String s = why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
     // B6.1: what a preset's load or save said, for a few seconds.
@@ -2803,11 +2920,16 @@ bool BounceView::keyPressed(const juce::KeyPress& k) {
     buttonClicked(&play_btn_);
     return true;
   }
-  // B7.4: Delete removes the point chosen by a click, wherever the focus is.
+  // B7.4: Delete removes the point chosen by a click, wherever the focus is. B7.12: a chosen
+  // handle's piece goes straight.
   if ((k.getKeyCode() == juce::KeyPress::deleteKey ||
        k.getKeyCode() == juce::KeyPress::backspaceKey) &&
-      selected_point_ >= 0) {
-    removePoint(selected_point_);
+      (selected_point_ >= 0 || selected_middle_ >= 0)) {
+    if (selected_middle_ >= 0) {
+      straightenPiece(selected_middle_);
+    } else {
+      removePoint(selected_point_);
+    }
     return true;
   }
   // B7.7: Enter types the chosen handle's x and y.

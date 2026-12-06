@@ -1033,8 +1033,8 @@ void status_line() {
     proc.releaseResources();
   }
   check(counters == 0, "no counter in any state (time, hits, balls, tempo, bar)");
-  check(stopped == "drag the line's points to shape it; double-click to add or remove one; "
-                   "Alt-double-click to type its x and y",
+  check(stopped == "drag the line's points and handles; double-click to add a point, or to "
+                   "remove a point or handle; Alt-double-click to type its x and y",
         "stopped: the hint to drag the line, alone");
   check(playing.isEmpty(), "playing with nothing to explain: nothing shows");
   check(waiting_balls.contains("balls from the next Play"),
@@ -1934,7 +1934,7 @@ void paper_room() {
   const auto factory = bounce::plugin::factory_presets();
   {
     const char* name = "pinned";
-    int total = 0, grabbed = 0, off_drawn = 0, pinned_n = 0, shadowed = 0;
+    int total = 0, grabbed = 0, off_drawn = 0, pinned_n = 0, shadowed = 0, undrawn = 0;
     for (const auto& e : factory) {
       bounce::plugin::LiveSetup preset;
       bounce::plugin::SetupLoadReport report;
@@ -1943,8 +1943,18 @@ void paper_room() {
       view.refreshParts();
       const auto pts = points_of(proc.getSetup());
       const auto world = view.paperWorld();
-      int n_grabbed = 0, n_pinned = 0;
+      // B7.12: a straight piece's handle is not drawn (grab_points lists piece k's controls at
+      // 3k … 3k + 2, its handle at 3k + 1).
+      const auto& segs = proc.getSetup().curve.segments;
+      const auto not_drawn = [&](std::size_t i) {
+        return i < 3 * segs.size() && i % 3 == 1 && !view.middleShown(static_cast<int>(i / 3));
+      };
+      int n_grabbed = 0, n_pinned = 0, n_undrawn = 0;
       for (std::size_t i = 0; i < pts.size(); ++i) {
+        if (not_drawn(i)) {
+          ++n_undrawn;
+          continue;
+        }
         const auto from = drawn(pts[i]);
         if (!canvas.contains(from)) {
           ++off_drawn;
@@ -1954,7 +1964,7 @@ void paper_room() {
         }
         // Drawn on the very place of another point that is not the same point: one hides it.
         for (std::size_t j = 0; j < pts.size(); ++j) {
-          if (j != i && from.getDistanceFrom(drawn(pts[j])) < 0.5f &&
+          if (j != i && !not_drawn(j) && from.getDistanceFrom(drawn(pts[j])) < 0.5f &&
               (pts[j].x != pts[i].x || pts[j].y != pts[i].y)) {
             ++shadowed;
             break;
@@ -1976,15 +1986,17 @@ void paper_room() {
         view.refreshParts();
       }
       std::printf("editor_check: %s %-14s world y %6.2f … %5.2f: %2d of %2zu points grabbed and "
-                  "moved, %d pinned on the edge\n", name, e.name.c_str(), world.y_min, world.y_max,
-                  n_grabbed, pts.size(), n_pinned);
-      total += static_cast<int>(pts.size());
+                  "moved, %d pinned on the edge (%d handles of straight pieces not drawn)\n",
+                  name, e.name.c_str(), world.y_min, world.y_max, n_grabbed,
+                  pts.size() - static_cast<std::size_t>(n_undrawn), n_pinned, n_undrawn);
+      total += static_cast<int>(pts.size()) - n_undrawn;
+      undrawn += n_undrawn;
       grabbed += n_grabbed;
       pinned_n += n_pinned;
     }
     std::printf("editor_check: %s: %d of %d points grabbed and moved; drawn off the canvas %d; "
-                "pinned %d; hidden under another %d\n", name, grabbed, total, off_drawn,
-                pinned_n, shadowed);
+                "pinned %d; hidden under another %d; straight pieces' handles not drawn %d\n",
+                name, grabbed, total, off_drawn, pinned_n, shadowed, undrawn);
     check(grabbed == total && off_drawn == 0 && shadowed == 0 && pinned_n > 0,
           "every factory preset's point drawn on the paper (pinned where off it), grabbed and "
           "moved");
@@ -2498,6 +2510,10 @@ void proportions() {
 // within the double-click time and 8 px, the second one held under 300 ms and moved under
 // 4 px). Check 13 calls the view's handlers directly and never meets those rules. Each gesture
 // starts from a fresh editor; every point but the removed one must stay, bit for bit.
+// The window gestures' clock (real_double_clicks, deletable_rings): always forward, since JUCE
+// compares a press with the last four it saw.
+juce::int64 g_event_ms = 0;
+
 void real_double_clicks() {
   std::printf("-- double-clicks through the window (bug fix)\n");
   namespace curve = bounce::core::curve;
@@ -2524,7 +2540,10 @@ void real_double_clicks() {
            std::bit_cast<std::uint64_t>(a.y) == std::bit_cast<std::uint64_t>(b.y);
   };
   // The events' times: always forward (JUCE compares a press with the ones before it).
-  juce::int64 t = juce::Time::currentTimeMillis();
+  if (g_event_ms == 0) {
+    g_event_ms = juce::Time::currentTimeMillis();
+  }
+  juce::int64& t = g_event_ms;
   // `extra`: the default line with a joint added in the middle of its left piece (3 pieces).
   const auto run = [&](bool extra, int p, const std::vector<Press>& presses, const char* what) {
     BounceAudioProcessor proc;
@@ -2666,47 +2685,350 @@ void real_double_clicks() {
   o = run(true, 1, {{0, 300, {{2, 0}, {6, 0}, {12, 0}, {20, 0}}}}, "added joint, dragged 20 px");
   check(o.pieces_after == 3 && !o.all_kept && o.joint_after.x > o.joint_before.x,
         "a drag of 20 px still moves the joint");
+}
 
-  // A split's middle handles can lie on the curve and look like points (the user:
-  // "these 2 points cannot be deleted"): a double-click on one changes nothing and says why.
+// ---- B7.12 (D59): every ring deletable: points and handles drawn apart ------------------
+
+// The editor in a window nobody sees, on top for a moment (as real_double_clicks()), and real
+// presses and keys sent into its peer, so JUCE counts the clicks and routes the keys itself.
+class TopWindow {
+public:
+  explicit TopWindow(BounceAudioProcessorEditor& ed) : ed_(ed), view_(ed.view()) {
+    if (g_event_ms == 0) {
+      g_event_ms = juce::Time::currentTimeMillis();
+    }
+    ed_.setAlpha(0.0f);
+    ed_.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+    ed_.setAlwaysOnTop(true);
+    ed_.setVisible(true);
+    peer_ = ed_.getPeer();
+    on_screen_ = shows(view_.getLocalBounds().getCentre().toFloat());
+  }
+  ~TopWindow() { ed_.removeFromDesktop(); }
+  // False when the window never came on screen (a locked screen): nothing sent reaches it.
+  bool onScreen() const { return on_screen_; }
+
+  // The view's pixel (a pixel's centre, as real_double_clicks() aims) where a world point lies.
+  juce::Point<float> at(bounce::core::curve::Vec2 w) const {
+    float x = 0.0f, y = 0.0f;
+    view_.worldToScreen(w.x, w.y, x, y);
+    return {std::round(x) + 0.5f, std::round(y) - 0.5f};
+  }
+  // Whether the window is on screen under that pixel (waits up to 2 s for it).
+  bool shows(juce::Point<float> v) {
+    for (int k = 0; k < 200 && !peer_->contains(local(v), false); ++k) {
+      juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+    }
+    return peer_->contains(local(v), false);
+  }
+  // n presses at v (70 ms each, 130 ms apart: a quick double-click for n = 2).
+  void clicks(juce::Point<float> v, int n, juce::ModifierKeys mods = {}) {
+    g_event_ms += 5000;
+    send(v, false, mods);
+    for (int i = 0; i < n; ++i) {
+      g_event_ms += i == 0 ? 0 : 130;
+      send(v, true, mods);
+      g_event_ms += 70;
+      send(v, false, mods);
+    }
+    view_.refreshParts();
+  }
+  // A press at `from`, moved to `to` in four steps, let go there.
+  void drag(juce::Point<float> from, juce::Point<float> to) {
+    g_event_ms += 5000;
+    send(from, false, {});
+    send(from, true, {});
+    for (const float k : {0.1f, 0.3f, 0.6f, 1.0f}) {
+      g_event_ms += 40;
+      send(from + (to - from) * k, true, {});
+    }
+    g_event_ms += 40;
+    send(to, false, {});
+    view_.refreshParts();
+  }
+  bool key(const juce::KeyPress& k) {
+    const bool used = peer_->handleKeyPress(k);
+    view_.refreshParts();
+    return used;
+  }
+
+private:
+  juce::Point<int> local(juce::Point<float> v) const { return ed_.getLocalPoint(&view_, v).toInt(); }
+  void send(juce::Point<float> v, bool down, juce::ModifierKeys mods) {
+    // JUCE reads the keys held (Alt, ⌘) from its own record of them, not from the event.
+    juce::ModifierKeys::currentModifiers = mods;
+    peer_->handleMouseEvent(juce::MouseInputSource::InputSourceType::mouse,
+                            ed_.getLocalPoint(&view_, v),
+                            down ? mods.withFlags(juce::ModifierKeys::leftButtonModifier) : mods,
+                            juce::MouseInputSource::defaultPressure,
+                            juce::MouseInputSource::defaultOrientation, g_event_ms);
+    juce::ModifierKeys::currentModifiers = juce::ModifierKeys();
+  }
+
+  BounceAudioProcessorEditor& ed_;
+  BounceView& view_;
+  juce::ComponentPeer* peer_ = nullptr;
+  bool on_screen_ = false;
+};
+
+void deletable_rings() {
+  std::printf("-- every ring deletable, points and handles drawn apart (B7.12)\n");
+  namespace curve = bounce::core::curve;
+  using bounce::plugin::chord_middle;
+  using bounce::plugin::LineShape;
+  using bounce::plugin::piece_straight;
+  const auto bits = [](curve::Vec2 a, curve::Vec2 b) {
+    return std::bit_cast<std::uint64_t>(a.x) == std::bit_cast<std::uint64_t>(b.x) &&
+           std::bit_cast<std::uint64_t>(a.y) == std::bit_cast<std::uint64_t>(b.y);
+  };
+  // Every control of `b` as in `a`, bit for bit, but piece `except`'s handle (−1: none).
+  const auto kept = [&](const curve::CompiledPiecewiseBezier& a,
+                        const curve::CompiledPiecewiseBezier& b, int except) {
+    if (a.segments.size() != b.segments.size()) {
+      return false;
+    }
+    for (std::size_t i = 0; i < a.segments.size(); ++i) {
+      for (std::size_t c = 0; c < 3; ++c) {
+        if ((static_cast<int>(i) != except || c != 1) &&
+            !bits(a.segments[i].control[c], b.segments[i].control[c])) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  const auto shown_count = [](BounceView& view, const curve::CompiledPiecewiseBezier& line) {
+    int n = 0;
+    for (int i = 0; i < static_cast<int>(line.segments.size()); ++i) {
+      n += view.middleShown(i) ? 1 : 0;
+    }
+    return n;
+  };
+  // The default line with a point added in the middle of its left piece: three bent pieces.
+  const auto split_default = [](BounceAudioProcessor& proc) {
+    proc.setBallCount(12);
+    auto ed = open_editor(proc);
+    ed->view().refreshParts();
+    ed->view().selectPoint(0);
+    ed->view().linePoints()->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+    ed->view().selectPoint(-1);
+    return ed;
+  };
+
+  // 1. Each handle the paper shows, double-clicked: its piece straight, the rest bit for bit.
+  int handles = 0, straightened = 0;
+  bool all_kept = true, all_exact = true, said = true;
+  for (int k = 0; k < 3; ++k) {
+    BounceAudioProcessor proc;
+    auto ed = split_default(proc);
+    auto& view = ed->view();
+    TopWindow win(*ed);
+    const auto line0 = proc.getSetup().curve;
+    if (line0.segments.size() != 3 || !view.middleShown(k)) {
+      all_kept = false;
+      continue;
+    }
+    ++handles;
+    const auto v = win.at(line0.segments[static_cast<std::size_t>(k)].control[1]);
+    if (!win.shows(v)) {
+      std::printf("editor_check: skip the window never came on screen (screen locked?): B7.12's "
+                  "gestures were not sent\n");
+      return;
+    }
+    win.clicks(v, 2);
+    const auto line1 = proc.getSetup().curve;
+    const auto& seg = line1.segments[static_cast<std::size_t>(k)];
+    const bool exact = bits(seg.control[1], chord_middle(seg.control[0], seg.control[2]));
+    straightened += exact && piece_straight(seg) ? 1 : 0;
+    all_exact = all_exact && exact;
+    all_kept = all_kept && kept(line0, line1, k);
+    said = said && view.statusText().contains("straightened");
+    std::printf("editor_check: handle of piece %d double-clicked: (%.6g, %.6g) -> (%.6g, %.6g), "
+                "the chord's middle bit for bit: %s, shown now: %s, status \"%s\"\n", k + 1,
+                line0.segments[static_cast<std::size_t>(k)].control[1].x,
+                line0.segments[static_cast<std::size_t>(k)].control[1].y, seg.control[1].x,
+                seg.control[1].y, exact ? "yes" : "no", view.middleShown(k) ? "yes" : "no",
+                view.statusText().toRawUTF8());
+    if (k == 0) {
+      // 2. The straight piece's middle, double-clicked: a point added there (B7.4).
+      win.clicks(win.at(seg.control[1]), 2);
+      const auto line2 = proc.getSetup().curve;
+      std::printf("editor_check: the straight piece's middle double-clicked: pieces %zu -> %zu\n",
+                  line1.segments.size(), line2.segments.size());
+      check(line2.segments.size() == 4 && piece_straight(line2.segments[0]) &&
+                piece_straight(line2.segments[1]),
+            "a double-click on a straight piece's middle adds a point there (two straight halves)");
+      // The user: "i click on the curve, a new point appears, then i move it and 2 anchors
+      // appear at its side". The new point dragged 30 px: its two pieces stay straight.
+      const auto joint = bounce::plugin::line_point(line2, 1);
+      win.drag(win.at(joint), win.at(joint) + juce::Point<float>(12.0f, -30.0f));
+      const auto line3 = proc.getSetup().curve;
+      const auto moved = bounce::plugin::line_point(line3, 1);
+      std::printf("editor_check: its new point dragged 30 px: (%.6g, %.6g) -> (%.6g, %.6g); "
+                  "pieces 1, 2 straight: %s, %s; handles shown %d\n", joint.x, joint.y,
+                  moved.x, moved.y, piece_straight(line3.segments[0]) ? "yes" : "no",
+                  piece_straight(line3.segments[1]) ? "yes" : "no", shown_count(view, line3));
+      check(!bits(moved, joint) && piece_straight(line3.segments[0]) &&
+                piece_straight(line3.segments[1]) && !view.middleShown(0) &&
+                !view.middleShown(1) && kept(line2, line3, -1) == false &&
+                bits(line3.segments[2].control[1], line2.segments[2].control[1]) &&
+                bits(line3.segments[3].control[1], line2.segments[3].control[1]),
+            "that point dragged: its two pieces stay straight (no handle appears), bent "
+            "pieces keep their handles");
+    }
+  }
+  check(handles == 3 && straightened == 3 && all_exact,
+        "each of a split line's 3 handles, double-clicked through the window: its piece straight, "
+        "the handle on the chord's middle bit for bit, no handle shown there");
+  check(all_kept, "every other control of the line kept bit for bit");
+  check(said, "the status line says the piece was straightened");
+
+  // 3. A click on a handle, then Delete: the status line and the screen reader say a handle.
+  {
+    BounceAudioProcessor proc;
+    auto ed = split_default(proc);
+    auto& view = ed->view();
+    TopWindow win(*ed);
+    const auto line0 = proc.getSetup().curve;
+    win.clicks(win.at(bounce::plugin::line_point(line0, 1)), 1);
+    const auto status_point = view.statusText();
+    const auto reader_point = view.linePoints()->getHelpText();
+    win.clicks(win.at(line0.segments[1].control[1]), 1);
+    const auto status_handle = view.statusText();
+    const auto reader_handle = view.linePoints()->getHelpText();
+    const bool chosen = view.selectedMiddle() == 1;
+    win.key(juce::KeyPress(juce::KeyPress::deleteKey));
+    const auto line1 = proc.getSetup().curve;
+    std::printf("editor_check: a click on piece 2's handle: chosen %s; status \"%s\"; screen "
+                "reader \"%s\"\n", chosen ? "yes" : "no", status_handle.toRawUTF8(),
+                reader_handle.toRawUTF8());
+    std::printf("editor_check: before it, a click on point 2: status \"%s\"; screen reader \"%s\"\n",
+                status_point.toRawUTF8(), reader_point.toRawUTF8());
+    check(chosen && piece_straight(line1.segments[1]) && kept(line0, line1, 1),
+          "a click on a handle, then Delete: its piece straight, the rest bit for bit");
+    check(status_handle.startsWith("a handle") && reader_handle.contains("handle bending piece 2"),
+          "a handle chosen: the status line and the screen reader say it is a handle");
+    check(status_point.startsWith("a point on the line") &&
+              reader_point.contains("on the line: a joint"),
+          "a point chosen: the status line and the screen reader say it is a point");
+  }
+
+  // 4. The keyboard on "The line's points": Shift + Right to a handle, Delete, Delete again.
+  {
+    BounceAudioProcessor proc;
+    auto ed = split_default(proc);
+    auto& view = ed->view();
+    TopWindow win(*ed);
+    view.selectPoint(0);
+    view.linePoints()->grabKeyboardFocus();
+    const auto line0 = proc.getSetup().curve;
+    win.key(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0));
+    const bool on_handle = view.selectedMiddle() == 0;
+    win.key(juce::KeyPress(juce::KeyPress::deleteKey));
+    const auto line1 = proc.getSetup().curve;
+    const auto reader = view.linePoints()->getHelpText();
+    win.key(juce::KeyPress(juce::KeyPress::deleteKey));
+    const auto line2 = proc.getSetup().curve;
+    const auto again = view.statusText();
+    std::printf("editor_check: keyboard: Shift+Right -> handle of piece 1: %s; Delete: straight "
+                "%s; screen reader \"%s\"; Delete again: status \"%s\"\n",
+                on_handle ? "yes" : "no", piece_straight(line1.segments[0]) ? "yes" : "no",
+                reader.toRawUTF8(), again.toRawUTF8());
+    check(on_handle && piece_straight(line1.segments[0]) && kept(line0, line1, 0) &&
+              reader.contains("straight: no handle"),
+          "by keyboard, Delete on a handle straightens its piece; the screen reader says straight");
+    check(kept(line1, line2, -1) && again.contains("straight already"),
+          "Delete on a straight piece changes nothing and says why");
+  }
+
+  // 5. Steps: straight pieces show no handle; a drag from a middle bends a flat and an upright
+  // piece; the handle deleted gives the shape back bit for bit. Saved and restored.
   {
     BounceAudioProcessor proc;
     proc.setBallCount(12);
     auto ed = open_editor(proc);
     auto& view = ed->view();
     view.refreshParts();
-    view.selectPoint(0);
-    view.linePoints()->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
-    const auto line0 = proc.getSetup().curve;
-    const auto mid = line0.segments[0].control[1];
-    float mx = 0.0f, my = 0.0f;
-    view.worldToScreen(mid.x, mid.y, mx, my);
-    const juce::Point<float> at(mx, my);
-    auto source = juce::Desktop::getInstance().getMainMouseSource();
-    auto event = [&](int clicks) {
-      return juce::MouseEvent(source, at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
-                              juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(),
-                              clicks, false);
-    };
-    view.mouseDown(event(1));
-    view.mouseUp(event(1));
-    view.mouseDown(event(2));
-    view.mouseUp(event(2));
-    view.mouseDoubleClick(event(2));
-    view.refreshParts();
-    const auto line1 = proc.getSetup().curve;
-    bool kept = line1.segments.size() == line0.segments.size();
-    for (std::size_t i = 0; kept && i < line0.segments.size(); ++i) {
-      for (std::size_t c = 0; c < 3; ++c) {
-        kept = kept && bits(line0.segments[i].control[c], line1.segments[i].control[c]);
+    view.applyShape(LineShape::Steps, 4);
+    const auto shape = proc.getSetup().curve;
+    const int none_shown = shown_count(view, shape);
+    TopWindow win(*ed);
+    // The first flat and the first upright piece at least 60 px long.
+    int flat = -1, upright = -1;
+    for (int i = 0; i < static_cast<int>(shape.segments.size()); ++i) {
+      const auto& sg = shape.segments[static_cast<std::size_t>(i)];
+      const float len = win.at(sg.control[0]).getDistanceFrom(win.at(sg.control[2]));
+      if (len < 60.0f) {
+        continue;
+      }
+      if (flat < 0 && bits({0.0, sg.control[0].y}, {0.0, sg.control[2].y})) {
+        flat = i;
+      }
+      if (upright < 0 && bits({sg.control[0].x, 0.0}, {sg.control[2].x, 0.0})) {
+        upright = i;
       }
     }
-    const auto said = view.statusText();
-    std::printf("editor_check: double-click on a split's middle handle: pieces %zu -> %zu, line "
-                "kept bit for bit: %s, status \"%s\"\n", line0.segments.size(),
-                line1.segments.size(), kept ? "yes" : "no", said.toRawUTF8());
-    check(kept && said.contains("middle handle"),
-          "a double-click on a middle handle changes nothing and says why");
+    bool bent = true, back = true, shown_bent = true;
+    for (const int k : {flat, upright}) {
+      if (k < 0) {
+        bent = false;
+        continue;
+      }
+      const auto before = proc.getSetup().curve;
+      const auto mid = win.at(before.segments[static_cast<std::size_t>(k)].control[1]);
+      const juce::Point<float> by = k == flat ? juce::Point<float>(0.0f, -24.0f)
+                                              : juce::Point<float>(24.0f, 0.0f);
+      win.drag(mid, mid + by);
+      const auto after = proc.getSetup().curve;
+      const auto& sg = after.segments[static_cast<std::size_t>(k)];
+      const bool this_bent = !piece_straight(sg) && kept(before, after, k);
+      bent = bent && this_bent;
+      shown_bent = shown_bent && view.middleShown(k);
+      std::printf("editor_check: steps: %s piece %d dragged from its middle 24 px: handle "
+                  "(%.6g, %.6g) -> (%.6g, %.6g), bent %s, handle shown %s\n",
+                  k == flat ? "flat" : "upright", k + 1,
+                  before.segments[static_cast<std::size_t>(k)].control[1].x,
+                  before.segments[static_cast<std::size_t>(k)].control[1].y, sg.control[1].x,
+                  sg.control[1].y, this_bent ? "yes" : "no", view.middleShown(k) ? "yes" : "no");
+      win.clicks(win.at(sg.control[1]), 2);
+      back = back && kept(shape, proc.getSetup().curve, -1);
+    }
+    std::printf("editor_check: steps: %zu pieces, handles shown %d; flat piece %d, upright piece "
+                "%d; each bent then its handle double-clicked: the shape back bit for bit: %s\n",
+                shape.segments.size(), none_shown, flat + 1, upright + 1, back ? "yes" : "no");
+    check(none_shown == 0, "a shape of straight pieces (4 steps) shows no handle");
+    check(bent && shown_bent && flat >= 0 && upright >= 0,
+          "a drag from a straight piece's middle bends it again (flat and upright), its handle shown");
+    check(back, "its handle double-clicked: flat and upright again exactly, the shape bit for bit");
+    // A straightened, bent and straightened line, through the host's state.
+    win.drag(win.at(shape.segments[static_cast<std::size_t>(flat)].control[1]),
+             win.at(shape.segments[static_cast<std::size_t>(flat)].control[1]) +
+                 juce::Point<float>(10.0f, -30.0f));
+    const auto saved = proc.getSetup().curve;
+    juce::MemoryBlock state;
+    proc.getStateInformation(state);
+    BounceAudioProcessor other;
+    other.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    check(kept(saved, other.getSetup().curve, -1),
+          "the edited line saved in the host's state and restored bit for bit");
+  }
+
+  // 6. B7.7 on the handles shown: Alt + double-click opens a handle's values.
+  {
+    BounceAudioProcessor proc;
+    auto ed = split_default(proc);
+    auto& view = ed->view();
+    TopWindow win(*ed);
+    const auto line0 = proc.getSetup().curve;
+    win.clicks(win.at(line0.segments[2].control[1]), 2,
+               juce::ModifierKeys(juce::ModifierKeys::altModifier));
+    const bool open = view.valuesOpen() && view.selectedMiddle() == 2;
+    std::printf("editor_check: Alt + double-click on piece 3's handle: values open %s, chosen "
+                "middle %d, point %d\n", view.valuesOpen() ? "yes" : "no", view.selectedMiddle(),
+                view.selectedPoint());
+    view.closeValues(false);
+    check(open && kept(line0, proc.getSetup().curve, -1),
+          "Alt + double-click on a handle opens its x and y (B7.7), the line unchanged");
   }
 }
 
@@ -2730,6 +3052,7 @@ int main() {
   exact_values();
   proportions();
   real_double_clicks();
+  deletable_rings();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

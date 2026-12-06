@@ -214,6 +214,58 @@ LineEditResult remove_line_joint(CompiledPiecewiseBezier& line, int p) {
   return LineEditResult::Done;
 }
 
+Vec2 chord_middle(Vec2 a, Vec2 b) { return {a.x + 0.5 * (b.x - a.x), a.y + 0.5 * (b.y - a.y)}; }
+
+bool piece_straight(const CompiledBezierSegment& seg) {
+  if (seg.kind != BezierKind::Quadratic) {
+    return false;
+  }
+  const Vec2 m = chord_middle(seg.control[0], seg.control[2]);
+  const double chord = dist(seg.control[0], seg.control[2]);
+  return dist(seg.control[1], m) <= 1e-9 * std::max(chord, 1e-9);
+}
+
+LineEditResult straighten_line_piece(CompiledPiecewiseBezier& line, int segment) {
+  if (segment < 0 || segment >= static_cast<int>(line.segments.size())) {
+    return LineEditResult::NotAJoint;
+  }
+  auto& seg = line.segments[static_cast<std::size_t>(segment)];
+  if (seg.kind != BezierKind::Quadratic) {
+    return LineEditResult::NotQuadratic;
+  }
+  if (piece_straight(seg)) {
+    return LineEditResult::Straight;
+  }
+  seg.control[1] = chord_middle(seg.control[0], seg.control[2]);
+  return LineEditResult::Done;
+}
+
+void move_line_point(CompiledPiecewiseBezier& line, int p, Vec2 to) {
+  const int n = static_cast<int>(line.segments.size());
+  if (p < 0 || p > n || n == 0) {
+    return;
+  }
+  // The pieces p − 1 (ending at p) and p (starting at p), where there are.
+  const bool before = p > 0;
+  const bool after = p < n;
+  auto* a = before ? &line.segments[static_cast<std::size_t>(p - 1)] : nullptr;
+  auto* b = after ? &line.segments[static_cast<std::size_t>(p)] : nullptr;
+  const bool a_straight = a != nullptr && piece_straight(*a);
+  const bool b_straight = b != nullptr && piece_straight(*b);
+  if (a != nullptr) {
+    a->control[2] = to;
+    if (a_straight) {
+      a->control[1] = chord_middle(a->control[0], a->control[2]);
+    }
+  }
+  if (b != nullptr) {
+    b->control[0] = to;
+    if (b_straight) {
+      b->control[1] = chord_middle(b->control[0], b->control[2]);
+    }
+  }
+}
+
 bool line_valid(const CompiledPiecewiseBezier& line) {
   const int n = static_cast<int>(line.segments.size());
   if (n < kMinLinePieces || n > kMaxLinePieces || !all_quadratic(line)) {

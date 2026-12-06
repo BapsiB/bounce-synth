@@ -83,9 +83,8 @@ CompiledBezierSegment quad(Vec2 a, Vec2 c, Vec2 b) {
 }
 
 // A straight piece: its control halfway, so a flat (upright) piece is exactly flat (upright).
-CompiledBezierSegment straight(Vec2 a, Vec2 b) {
-  return quad(a, {a.x + 0.5 * (b.x - a.x), a.y + 0.5 * (b.y - a.y)}, b);
-}
+// B7.12: the same middle a deleted handle goes to (line_edit.hpp).
+CompiledBezierSegment straight(Vec2 a, Vec2 b) { return quad(a, chord_middle(a, b), b); }
 
 void polyline(const std::vector<Vec2>& pts, std::vector<CompiledBezierSegment>& out) {
   for (std::size_t i = 1; i < pts.size(); ++i) {

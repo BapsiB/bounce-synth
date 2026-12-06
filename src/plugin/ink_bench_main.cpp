@@ -92,6 +92,9 @@ int g_drag_index = -1;
 double g_drag_x = 0.0, g_drag_y = 0.0;
 bool g_drag_cmd = false;
 int g_octaves = 0; // 0: the default Range
+std::string g_splits; // B7.12: "P,P,…": the piece after point P split at its middle, in turn
+std::string g_straighten; // B7.12: "I,I,…": piece I's handle deleted (the piece straight)
+std::string g_choose;     // B7.12: "p:I" point I chosen, "m:I" piece I's handle chosen
 
 bool parse_drag(const char* v) {
   char kind = 0;
@@ -570,6 +573,32 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
     }
     std::printf("ink_bench: window: shape %s: %s\n", shape.c_str(), found ? "applied" : "NOT FOUND");
   }
+  // B7.12: points added (split at a piece's middle) and handles deleted, as the keys do.
+  const auto each = [](const std::string& list, auto&& f) {
+    for (std::size_t at = 0; at < list.size();) {
+      const auto comma = list.find(',', at);
+      f(std::atoi(list.substr(at, comma - at).c_str()));
+      at = comma == std::string::npos ? list.size() : comma + 1;
+    }
+  };
+  each(g_splits, [&](int p) {
+    std::printf("ink_bench: window: split after point %d: %s\n", p,
+                ed.view().addPointAfter(p) ? "done" : "NOT DONE");
+  });
+  each(g_straighten, [&](int i) {
+    std::printf("ink_bench: window: piece %d straightened: %s\n", i,
+                ed.view().straightenPiece(i) ? "done" : "NOT DONE");
+  });
+  if (g_choose.size() > 2 && g_choose[1] == ':') {
+    const int i = std::atoi(g_choose.c_str() + 2);
+    if (g_choose[0] == 'm') {
+      ed.view().selectMiddle(i);
+    } else {
+      ed.view().selectPoint(i);
+    }
+    std::printf("ink_bench: window: chosen %s: status \"%s\"\n", g_choose.c_str(),
+                ed.view().statusText().toRawUTF8());
+  }
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * scale)));
   PaintTimer window;
@@ -759,6 +788,12 @@ int main(int argc, char** argv) {
         }
       } else if (std::strcmp(argv[i], "--octaves") == 0) {
         g_octaves = std::atoi(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--split") == 0) {
+        g_splits = argv[i + 1];
+      } else if (std::strcmp(argv[i], "--straighten") == 0) {
+        g_straighten = argv[i + 1];
+      } else if (std::strcmp(argv[i], "--choose") == 0) {
+        g_choose = argv[i + 1];
       }
       if (std::strcmp(argv[i], "--stopped") == 0 || std::strcmp(argv[i], "--values") == 0 ||
           std::strcmp(argv[i], "--cmd") == 0) {

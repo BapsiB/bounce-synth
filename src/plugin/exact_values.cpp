@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "exact_values.hpp"
 
+#include "line_edit.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -170,17 +172,12 @@ ValuesResult set_handle(LiveSetup& s, HandleRef h, double x, double y, double ro
   if (h.ball_line) {
     (h.index == 0 ? s.line_p0 : s.line_p1) = p;
     regenerate_line_balls(s);
+  } else if (h.control == 1) {
+    s.curve.segments[static_cast<std::size_t>(h.segment)].control[1] = p;
   } else {
-    auto& segs = s.curve.segments;
-    const auto i = static_cast<std::size_t>(h.segment);
-    segs[i].control[static_cast<std::size_t>(h.control)] = p;
-    // A joint is one point: both pieces' copies.
-    if (h.control == 2 && i + 1 < segs.size()) {
-      segs[i + 1].control[0] = p;
-    }
-    if (h.control == 0 && i > 0) {
-      segs[i - 1].control[2] = p;
-    }
+    // A joint is one point: both pieces' copies. B7.12: a straight piece beside it stays
+    // straight.
+    move_line_point(s.curve, h.control == 0 ? h.segment : h.segment + 1, p);
   }
   return cx != x || cy != y ? ValuesResult::Clamped : ValuesResult::Done;
 }
