@@ -17,8 +17,10 @@ set(JUCE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(juce)
 
 juce_add_plugin(BouncePlugin
-  COMPANY_NAME "Bounce Research"
-  BUNDLE_ID "org.bounce.plugin"
+  # D64: the Cuicui Instruments identity, as Syrinx and cuicui-verb (maker code Cuic).
+  COMPANY_NAME "Cuicui Instruments"
+  COMPANY_WEBSITE "www.cuicui-instruments.com"
+  BUNDLE_ID "com.cuicuiinstruments.bounce"
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT FALSE
   NEEDS_MIDI_OUTPUT TRUE
@@ -26,7 +28,7 @@ juce_add_plugin(BouncePlugin
   EDITOR_WANTS_KEYBOARD_FOCUS TRUE
   # Keep artefacts under build/; do not install into ~/Library (sandbox/CI friendly).
   COPY_PLUGIN_AFTER_BUILD FALSE
-  PLUGIN_MANUFACTURER_CODE Bnce
+  PLUGIN_MANUFACTURER_CODE Cuic
   PLUGIN_CODE Bnc1
   FORMATS VST3 AU Standalone
   PRODUCT_NAME "Bounce"
