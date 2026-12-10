@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Rain",
   "about": "100 balls, short soft notes on 1/16 triplets",

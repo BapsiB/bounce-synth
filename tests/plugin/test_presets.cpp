@@ -28,7 +28,7 @@ public:
   explicit SetupParams(const LiveSetup& s) {
     v_.gravity = s.gravity;
     v_.run = true;
-    v_.ball_count = s.line_count;
+    v_.ball_count = static_cast<int>(s.balls.size()); // B7.9: every ball (D60)
     v_.follow_host = s.follow_host;
     v_.restart_bars = s.restart_bars;
     v_.notes = s.notes;
@@ -141,9 +141,18 @@ TEST_CASE("B6.1 the factory presets: 6 to 10, each parses cleanly and starts eve
     // Its file is "NN Name.bounce".
     const std::string file(factory_preset_texts()[i].file);
     CHECK(file == (i + 1 < 10 ? "0" : "") + std::to_string(i + 1) + " " + e.name + ".bounce");
-    REQUIRE(static_cast<int>(s.balls.size()) == s.line_count);
-    CHECK(s.line_count >= kMinLiveBalls);
-    CHECK(s.line_count <= kMaxLiveBalls);
+    // B7.9: the line's balls, then the single balls (Mirrored run's two thrown, Figures' three
+    // placed by hand); together 1 … 100.
+    REQUIRE(static_cast<int>(s.balls.size()) == s.line_count + single_count(s));
+    CHECK(static_cast<int>(s.balls.size()) >= kMinLiveBalls);
+    CHECK(static_cast<int>(s.balls.size()) <= kMaxLiveBalls);
+    CHECK(s.spare_singles.empty());
+    if (e.name == "Mirrored run" || e.name == "Figures") {
+      CHECK(s.line_count == 0);
+      CHECK(single_count(s) == (e.name == "Figures" ? 3 : 2));
+    } else {
+      CHECK(single_count(s) == 0);
+    }
     for (const auto& b : s.balls) {
       const double low = lowest_line_at(s, b.init.x0);
       REQUIRE(!std::isnan(low));

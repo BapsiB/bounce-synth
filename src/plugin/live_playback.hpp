@@ -35,6 +35,9 @@ struct LiveBallSpec {
   int ball_id = 0;
   bounce::core::engine::BallisticInit init{};
   double restitution = 1.0;
+  // B7.9: a single ball, placed (and thrown) by hand; false: one of the ball line's, placed
+  // evenly on it at rest (line_ball()).
+  bool single = false;
 };
 
 // B5.7: how the editor shows a setup: the orbit trace (B5.5) and the editor's size (white
@@ -67,11 +70,20 @@ struct LiveSetup {
   double domain_min = -6.0;
   double domain_max = 6.0;
   double gravity = 11.0;
+  // The balls in play: the ball line's first (line_count of them, ids 0 …), then the single
+  // balls (B7.9, `single`), oldest first. The Balls parameter is their number (D60: every
+  // ball), 1 … kMaxLiveBalls.
   std::vector<LiveBallSpec> balls{};
   // Ball line editor (C-004-T3): balls regenerate evenly on segment P0→P1.
   bounce::core::curve::Vec2 line_p0{-5.0, 7.0};
   bounce::core::curve::Vec2 line_p1{5.0, 7.0};
+  // The ball line's balls in play (B7.9: 0 when every ball is single).
   int line_count = 1;
+  // B7.9: single balls out of play. Balls lowered below the number of single balls leaves
+  // the line empty and takes the newest single balls out of play, kept here (oldest first)
+  // so that raising it brings them back as they were placed (place_balls()). Not empty only
+  // when line_count is 0.
+  std::vector<LiveBallSpec> spare_singles{};
   // B1.4: the transport settings, host parameters saved with the setup.
   bool follow_host = true;
   int restart_bars = 0; // 0 (off), 1, 2, 4 or 8
@@ -140,12 +152,12 @@ public:
   void reset(const LiveSetup& setup);
   // Back to t = 0 with the setup already held. Allocation-free.
   void restart();
-  // B1.3: back to t = 0 with this start gravity and this many balls. When `line_count`
-  // differs from the balls held, the balls are placed afresh on the ball line, as
-  // regenerate_line_balls() places them (same arithmetic, bit for bit). Allocation-free.
-  // A program that has not advanced yet and already has these values is left as it is
-  // (keeping contacts prime() solved).
-  void restart_with(double gravity, int line_count);
+  // B1.3: back to t = 0 with this start gravity and this many balls. When `ball_total`
+  // differs from the balls held, the balls are placed afresh, as place_balls() places them
+  // (B7.9: the single balls kept, the line's placed as regenerate_line_balls() does; same
+  // arithmetic, bit for bit). Allocation-free. A program that has not advanced yet and
+  // already has these values is left as it is (keeping contacts prime() solved).
+  void restart_with(double gravity, int ball_total);
   // B1.3: gravity for what follows. A ball in flight keeps its arc (it is never moved);
   // it takes `g` when it leaves its next accepted contact. Balls that have stopped seeking
   // contacts keep theirs. restart() goes back to the setup's gravity. Allocation-free.
@@ -269,6 +281,7 @@ private:
   CollisionSearchFn search_ = nullptr;
   bool cache_steps_ = true;
   std::array<BallRuntime, kMaxLiveBalls> balls_{};
+  std::array<LiveBallSpec, kMaxLiveBalls> scratch_{}; // B7.9: restart_with's single balls
   int ball_count_ = 0;
   double sim_time_ = 0.0;
   int event_count_ = 0;
@@ -301,8 +314,19 @@ double line_reach(const bounce::core::curve::CompiledPiecewiseBezier& line);
 void fit_zones(LiveSetup& setup);
 // Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
+// B7.9: the single balls in play are kept after them, as they are (ids renumbered on from
+// the line's); line_count then lies in [0, 100 − their number] (at least 1 with none). Single
+// balls out of play (spare_singles) come back into play first when line_count > 0.
 void regenerate_line_balls(LiveSetup& setup);
 int clamp_line_count(int n);
+// B7.9 (D60): the Balls parameter, `total` balls in play (clamped to 1 … kMaxLiveBalls).
+// The single balls stay in play first, oldest first; the line holds the rest. With fewer
+// than the single balls, the line is empty and the newest single balls go out of play
+// (spare_singles), to come back when `total` rises. Nothing to do when `total` is already
+// in play (the balls are kept bit for bit). The same arithmetic as LivePlayback::restart_with.
+void place_balls(LiveSetup& setup, int total);
+// B7.9: the single balls in play (balls after the line's).
+int single_count(const LiveSetup& setup);
 // B2.6: the Tempo lock's reference fall (tempo.hpp): a drop from rest from the ball line at
 // the centre (x = 0) to the line below. The ball line's height at x = 0 is read on the line
 // through P0 and P1, extended past its ends when it stops short of the centre (a vertical
@@ -335,13 +359,19 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //   8  B6.1: "preset": {"name": text, "about": text, "order": 0…, "sum": "16 hex digits"},
 //      the preset the setup came from (written only when it has a name; text as UTF-8, \" \\ and control characters
 //      escaped). A state of version 1–7 has none.
+//   9  B7.9: single balls. A ball of "balls" with "single": true was placed by hand (the
+//      line's come first; "line"."count" counts only them, 0 … 100); "spare_singles": [balls]
+//      are single balls out of play (written only when there are some). A state of version
+//      1–8 has no flag: its balls are the line's when each lies where the line puts it, at
+//      rest (within 1e-9 world units), else they are all single and the line holds none
+//      (factory presets Mirrored run and Figures before B7.9).
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
 // (malformed JSON, no or unknown schema) is refused.
 inline constexpr const char* kSetupSchema = "bounce-plugin-setup";
 inline constexpr const char* kSetupSchemaV1 = "bounce-plugin-setup-v1";
-inline constexpr int kSetupSchemaVersion = 8;
+inline constexpr int kSetupSchemaVersion = 9;
 
 struct SetupLoadReport {
   int version = 0;                // version the text was written with

@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Groove",
   "about": "1/16, swung 62 %; in a host it restarts every 2 bars",

@@ -195,7 +195,7 @@ std::vector<MidiEmit> play_switch(const LiveSetup& setup, double w_after, double
   src.v.pitch = pitch_params_of(setup.pitch);
   src.v.run = true;
   src.v.gravity = setup.gravity;
-  src.v.ball_count = setup.line_count;
+  src.v.ball_count = static_cast<int>(setup.balls.size()); // B7.9: every ball (D60)
   src.v.notes = setup.notes;
   RtEngine engine(setup);
   engine.load(setup, false);

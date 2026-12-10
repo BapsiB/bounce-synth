@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Glass",
   "about": "fast and high; a five-note scale, harder hits softer",

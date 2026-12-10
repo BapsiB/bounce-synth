@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """B6.1: writes Bounce's factory presets to assets/presets/*.bounce.
 
-Each preset is a setup in the host-state format (live_playback.hpp, version 8) with a
+Each preset is a setup in the host-state format (live_playback.hpp, version 9) with a
 "preset" block (name, about, order). The geometry is computed here so it can be checked and
 changed; the numbers that matter are explained beside each preset. Chosen with
 build/default/src/plugin/bounce-preset-explore (loops, orbits, lost balls; journal B6.1).
@@ -80,7 +80,7 @@ def preset(order, name, about, curve, *, gravity=11.0, p0, p1, count, balls=None
            notes=None, tempo=None, restart_bars=0, trace=True):
     d = {
         "schema": "bounce-plugin-setup",
-        "version": 8,
+        "version": 9,
         "preset": {"name": name, "about": about, "order": order},
         "gravity": gravity,
         "line": {"count": count, "p0": list(p0), "p1": list(p1)},
@@ -105,6 +105,11 @@ def preset(order, name, about, curve, *, gravity=11.0, p0, p1, count, balls=None
 def at_rest(xs, y):
     return [{"ball_id": i, "x": x, "y": y, "vx": 0.0, "vy": 0.0, "restitution": 1.0}
             for i, x in enumerate(xs)]
+
+
+def single(balls):
+    """B7.9: balls placed (and thrown) by hand, not the ball line's (version 9)."""
+    return [dict(b, single=True) for b in balls]
 
 
 PRESETS = []
@@ -148,9 +153,10 @@ x0 = -(N - 1) * w - 0.35 * w
 x1 = (N - 1) * w + 0.35 * w
 PRESETS.append(preset(
     3, "Mirrored run", "a scale down to the centre and up again, and in thirds",
-    box(X), p0=(x0, top), p1=(x1, top), count=2,
-    balls=[{"ball_id": 0, "x": x0, "y": top, "vx": w / F, "vy": 0.0, "restitution": 1.0},
-           {"ball_id": 1, "x": x1, "y": top, "vx": -2 * w / F, "vy": 0.0, "restitution": 1.0}],
+    box(X), p0=(x0, top), p1=(x1, top), count=0,
+    balls=single([{"ball_id": 0, "x": x0, "y": top, "vx": w / F, "vy": 0.0, "restitution": 1.0},
+                  {"ball_id": 1, "x": x1, "y": top, "vx": -2 * w / F, "vy": 0.0,
+                   "restitution": 1.0}]),
     pitch={"root": 48, "scale": "major", "range_octaves": 1, "field_half_width": X},
     tempo={"lock": True, "fall_beats": F, "bpm": 120},
     notes={"length": "fixed", "length_ms": 110, "velocity_min": 85, "velocity_max": 112}))
@@ -162,7 +168,8 @@ PRESETS.append(preset(
 xs = [1.1137727786960392 + 0.01, 2.3744753285506883 + 0.01, 3.1927797109672373 + 0.003]
 PRESETS.append(preset(
     4, "Figures", "three melodies that almost repeat, slowly turning",
-    bowl(), gravity=9.0, p0=(xs[0], 7.0), p1=(xs[-1], 7.0), count=3, balls=at_rest(xs, 7.0),
+    bowl(), gravity=9.0, p0=(xs[0], 7.0), p1=(xs[-1], 7.0), count=0,
+    balls=single(at_rest(xs, 7.0)),
     pitch={"root": 57, "scale": "minor", "range_octaves": 2},
     notes={"length": "next_hit", "velocity_min": 30, "velocity_max": 110}))
 

@@ -4,6 +4,7 @@
 // audio channels), while another thread works the editor's side of the processor.
 #include "PluginProcessor.hpp"
 #include "rt_trap.h"
+#include "single_balls.hpp"
 
 #include <juce_events/juce_events.h>
 
@@ -23,6 +24,16 @@ bounce::plugin::LiveSetup bowl_setup(const bounce::plugin::LiveSetup& base, int 
   setup.curve.segments[1].control[2] = {6.0, 9.0};
   setup.line_count = balls;
   bounce::plugin::regenerate_line_balls(setup);
+  return setup;
+}
+
+// B7.9: `k` of the line's balls taken off it and thrown, each its own way.
+bounce::plugin::LiveSetup with_singles(bounce::plugin::LiveSetup setup, int k) {
+  for (int j = 0; j < k && setup.line_count > 1; ++j) {
+    int ball = -1;
+    bounce::plugin::take_off_line(setup, 0, {-4.0 + 2.0 * j, 6.0 + 0.5 * j}, ball);
+    bounce::plugin::throw_single(setup, ball, {1.5 - 0.75 * j, 0.25 * j});
+  }
   return setup;
 }
 
@@ -203,6 +214,75 @@ AutomationRun automation_run(bool automate) {
               bounce_rt_trap_io_hits(), r.midi.note_on,
               static_cast<unsigned long long>(r.midi.hash), shown.ball_count, shown.play_time);
   return r;
+}
+
+// B7.9: single balls on the audio thread. 30 balls, 4 of them single and thrown; Balls
+// lowered below the single balls (2: the newest wait out of play), raised (40: back as they
+// were, the line holds 36) and lowered again (3), each started afresh with Run off and on.
+// The trap is armed throughout.
+AutomationRun singles_run() {
+  constexpr double kSr = 48000.0;
+  constexpr int kBlock = 32;
+  constexpr long kPerS = static_cast<long>(kSr / kBlock);
+  constexpr long kBlocks = 40 * kPerS;
+  bounce::plugin::BounceAudioProcessor proc;
+  proc.setRateAndBufferSizeDetails(kSr, kBlock);
+  proc.prepareToPlay(kSr, kBlock);
+  proc.setSetup(with_singles(bowl_setup(proc.getSetup(), 30), 4));
+  auto& params = proc.parameters();
+  auto* balls = params.getParameter(bounce::plugin::param_id::kBalls);
+  auto* run = params.getParameter(bounce::plugin::param_id::kRun);
+  juce::AudioBuffer<float> buffer(0, kBlock);
+  juce::MidiBuffer midi;
+  midi.ensureSize(2048);
+  AutomationRun r;
+  bounce_rt_trap_reset();
+  bounce_rt_trap_arm();
+  for (long b = 0; b < kBlocks; ++b) {
+    const auto at = [&](long sec, float count) {
+      if (b == sec * kPerS) {
+        balls->setValue(balls->convertTo0to1(count));
+        run->setValue(0.0f);
+      }
+      if (b == sec * kPerS + kPerS / 2) {
+        run->setValue(1.0f);
+      }
+    };
+    if (b == 0) {
+      run->setValue(1.0f);
+    }
+    at(10, 2.0f);
+    at(20, 40.0f);
+    at(30, 3.0f);
+    proc.processBlock(buffer, midi);
+    for (const auto meta : midi) {
+      const auto* d = meta.data;
+      ((d[0] & 0xF0) == 0x90 && d[2] > 0) ? ++r.midi.note_on : ++r.midi.note_off;
+      for (int k = 0; k < meta.numBytes; ++k) {
+        r.midi.hash = (r.midi.hash ^ d[k]) * 1099511628211ull;
+      }
+      r.midi.hash = (r.midi.hash ^ static_cast<std::uint64_t>(b * kBlock + meta.samplePosition)) *
+                    1099511628211ull;
+    }
+  }
+  bounce_rt_trap_disarm();
+  r.hits = hits();
+  const auto& shown = proc.pullDisplay();
+  const auto kept = proc.getSetup();
+  std::printf("rt_check: single balls 40 s alloc=%ld lock=%ld io=%ld note_on=%ld hash=%llx "
+              "balls_shown=%d; the setup: %zu balls, %d single, %zu out of play\n",
+              bounce_rt_trap_alloc_hits(), bounce_rt_trap_lock_hits(), bounce_rt_trap_io_hits(),
+              r.midi.note_on, static_cast<unsigned long long>(r.midi.hash), shown.ball_count,
+              kept.balls.size(), bounce::plugin::single_count(kept), kept.spare_singles.size());
+  return r;
+}
+
+bool single_balls_audio() {
+  const auto a = singles_run();
+  const auto b = singles_run();
+  const bool same = a.midi.hash == b.midi.hash && a.midi.note_on == b.midi.note_on;
+  std::printf("rt_check: single balls replay %s\n", same ? "SAME" : "DIFFER");
+  return same && a.hits == 0 && b.hits == 0 && a.midi.note_on > 0;
 }
 
 bool host_automation() {
@@ -387,6 +467,7 @@ int main() {
 
   const bool state_ok = state_round_trip();
   const bool automation_ok = host_automation();
+  const bool singles_ok = single_balls_audio(); // B7.9
   const bool transport_ok = host_transport(false);
   const bool tempo_ok = host_transport(true); // B2.6
 
@@ -446,7 +527,9 @@ int main() {
           proc.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
         }
         break;
-      case 0: proc.setSetup(bowl_setup(setup, 1 + (i * 7) % 100)); break;
+      case 0: // B7.9: every other one with single balls, thrown
+        proc.setSetup(with_singles(bowl_setup(setup, 1 + (i * 7) % 100), (i / 6) % 2 * 3));
+        break;
       case 1: proc.play(); break;
       case 2:
         proc.setGravity(5.0 + static_cast<double>(i % 20));
@@ -479,7 +562,7 @@ int main() {
   print_hits("processBlock while the editor side works");
   std::printf("rt_check: editor_calls=%d blocks=%ld\n", calls.load(), blocks2);
 
-  const bool ok = state_ok && automation_ok && transport_ok && tempo_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
+  const bool ok = state_ok && automation_ok && singles_ok && transport_ok && tempo_ok && run_hits == 0 && editor_hits == 0 && note_on > 0 && calls.load() > 10 &&
                   proc.midiEventsDropped() == 0;
   std::printf("rt_check: %s\n", ok ? "OK" : "FAIL");
   return ok ? 0 : 1;

@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Chimes",
   "about": "Classic pitch: each of 24 balls rings its own note",

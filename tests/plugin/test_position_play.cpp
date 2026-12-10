@@ -271,7 +271,7 @@ std::vector<MidiEmit> play_bound(const LiveSetup& setup, PitchParamsSource& src,
   engine.bind_params(&src);
   src.v.run = true;
   src.v.gravity = setup.gravity;
-  src.v.ball_count = setup.line_count;
+  src.v.ball_count = static_cast<int>(setup.balls.size()); // B7.9: every ball (D60)
   src.v.notes = setup.notes;
   const auto before = src.v.pitch;
   std::vector<MidiEmit> all;

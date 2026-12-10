@@ -367,11 +367,11 @@ void BounceAudioProcessor::setParam(juce::RangedAudioParameter& p, float value) 
   }
 }
 
-bool BounceAudioProcessor::pushSetupToParams(double gravity, int line_count) {
+bool BounceAudioProcessor::pushSetupToParams(double gravity, int ball_total) {
   const auto g = static_cast<float>(gravity);
   const float clamped = juce::jlimit(kGravityMin, kGravityMax, g);
   setParam(*gravity_param_, clamped);
-  setParam(*balls_param_, static_cast<float>(clamp_line_count(line_count)));
+  setParam(*balls_param_, static_cast<float>(clamp_line_count(ball_total)));
   return clamped == g;
 }
 
@@ -393,11 +393,9 @@ void BounceAudioProcessor::syncSetupFromParamsLocked() {
       b.init.g = g;
     }
   }
-  const int n = balls_param_->get();
-  if (n != static_cast<int>(setup_.balls.size())) {
-    setup_.line_count = n;
-    regenerate_line_balls(setup_); // what the audio thread's restart_with does in place
-  }
+  // B7.9 (D60): Balls is every ball; the single balls stay, the line holds the rest. What
+  // the audio thread's restart_with does in place.
+  place_balls(setup_, balls_param_->get());
 }
 
 void BounceAudioProcessor::prepareToPlay(double sampleRate, int) {
@@ -533,7 +531,7 @@ void BounceAudioProcessor::applyRestored(LiveSetup restored, SetupLoadReport& re
   pushNotesToParams(restored.notes);
   pushTempoToParams(restored.tempo);
   pushPitchToParams(restored.pitch);
-  if (!pushSetupToParams(restored.gravity, restored.line_count)) {
+  if (!pushSetupToParams(restored.gravity, static_cast<int>(restored.balls.size()))) {
     report.notes.push_back("gravity " + std::to_string(restored.gravity) +
                            " outside the Gravity parameter's range: clamped");
   }
@@ -599,17 +597,14 @@ LiveSetup BounceAudioProcessor::getSetupLocked() const {
   for (auto& b : copy.balls) {
     b.init.g = g;
   }
-  if (const int n = balls_param_->get(); n != static_cast<int>(copy.balls.size())) {
-    copy.line_count = n;
-    regenerate_line_balls(copy);
-  }
+  place_balls(copy, balls_param_->get()); // B7.9: nothing when already so
   return copy;
 }
 
 void BounceAudioProcessor::setSetup(const LiveSetup& setup) {
   LiveSetup s = setup;
   normalise(s);
-  pushSetupToParams(s.gravity, s.line_count);
+  pushSetupToParams(s.gravity, static_cast<int>(s.balls.size()));
   std::lock_guard<std::mutex> lock(setup_mutex_);
   s.view = setup_.view; // B5.7: the editor's view changes only through setViewPrefs
   // B7.11: the setup's W wins (with Fit, the reach of its line, worked out by normalise).

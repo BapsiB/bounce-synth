@@ -95,6 +95,10 @@ int g_octaves = 0; // 0: the default Range
 std::string g_splits; // B7.12: "P,P,…": the piece after point P split at its middle, in turn
 std::string g_straighten; // B7.12: "I,I,…": piece I's handle deleted (the piece straight)
 std::string g_choose;     // B7.12: "p:I" point I chosen, "m:I" piece I's handle chosen
+                          // B7.9: "b:I" single ball I chosen, "t:I" its throw
+std::vector<std::string> g_offs;   // B7.9: "I:X,Y": ball I of the ball line taken off to (X, Y)
+std::vector<std::string> g_throws; // B7.9: "I:VX,VY": single ball I thrown at (VX, VY)
+int g_flight = -1;                 // B7.9: the first flight drawn for ball I
 
 bool parse_drag(const char* v) {
   char kind = 0;
@@ -589,10 +593,36 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
     std::printf("ink_bench: window: piece %d straightened: %s\n", i,
                 ed.view().straightenPiece(i) ? "done" : "NOT DONE");
   });
+  // B7.9: balls taken off the ball line, thrown (in turn; indices as they are then).
+  const auto ball_args = [](const std::string& a, int& i, double& x, double& y) {
+    return std::sscanf(a.c_str(), "%d:%lf,%lf", &i, &x, &y) == 3;
+  };
+  for (const auto& a : g_offs) {
+    int i = 0;
+    double x = 0.0, y = 0.0;
+    const bool ok = ball_args(a, i, x, y) && ed.view().takeBallOff(i, x, y);
+    std::printf("ink_bench: window: ball %s off the line: %s\n", a.c_str(), ok ? "done" : "NOT DONE");
+  }
+  for (const auto& a : g_throws) {
+    int i = 0;
+    double x = 0.0, y = 0.0;
+    const bool ok = ball_args(a, i, x, y) && ed.view().throwBall(i, x, y);
+    std::printf("ink_bench: window: ball %s thrown: %s\n", a.c_str(), ok ? "done" : "NOT DONE");
+  }
+  if (g_flight >= 0) {
+    ed.view().showFlight(g_flight);
+    const auto& f = ed.view().flightShown();
+    std::printf("ink_bench: window: ball %d's first flight: %s at t %.4f s, x %.4f, y %.4f "
+                "(gravity %.4f)\n",
+                g_flight, f.hit ? "hits" : "meets no line", f.t, f.at.x, f.at.y,
+                ed.view().playGravity());
+  }
   if (g_choose.size() > 2 && g_choose[1] == ':') {
     const int i = std::atoi(g_choose.c_str() + 2);
     if (g_choose[0] == 'm') {
       ed.view().selectMiddle(i);
+    } else if (g_choose[0] == 'b' || g_choose[0] == 't') {
+      ed.view().selectBall(i, g_choose[0] == 't');
     } else {
       ed.view().selectPoint(i);
     }
@@ -794,6 +824,12 @@ int main(int argc, char** argv) {
         g_straighten = argv[i + 1];
       } else if (std::strcmp(argv[i], "--choose") == 0) {
         g_choose = argv[i + 1];
+      } else if (std::strcmp(argv[i], "--off") == 0) {
+        g_offs.emplace_back(argv[i + 1]); // B7.9
+      } else if (std::strcmp(argv[i], "--throw") == 0) {
+        g_throws.emplace_back(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--flight") == 0) {
+        g_flight = std::atoi(argv[i + 1]);
       }
       if (std::strcmp(argv[i], "--stopped") == 0 || std::strcmp(argv[i], "--values") == 0 ||
           std::strcmp(argv[i], "--cmd") == 0) {

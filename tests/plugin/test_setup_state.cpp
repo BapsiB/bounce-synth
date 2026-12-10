@@ -258,7 +258,10 @@ TEST_CASE("B1.2 missing fields take the defaults") {
     const auto out = restore(R"({"schema": "bounce-plugin-setup-v1",
       "balls": [{"x": 1.5, "y": 8}, {"x": -1.5, "y": 8, "ball_id": 7}]})");
     REQUIRE(out.balls.size() == 2);
-    CHECK(out.line_count == 2);
+    // B7.9: not where the line puts its balls: placed by hand, single, the line empty.
+    CHECK(out.line_count == 0);
+    CHECK(out.balls[0].single);
+    CHECK(out.balls[1].single);
     CHECK(out.balls[0].ball_id == 0);
     CHECK(out.balls[1].ball_id == 7);
     CHECK(out.balls[0].init.vx == 0.0);
@@ -276,7 +279,8 @@ TEST_CASE("B1.2 unusable values fall back, with a note") {
   many += "]}";
   REQUIRE(parse_setup_json(many, out, report));
   CHECK(out.balls.size() == static_cast<std::size_t>(bounce::plugin::kMaxLiveBalls));
-  CHECK(out.line_count == bounce::plugin::kMaxLiveBalls);
+  CHECK(out.line_count == 0); // B7.9: all at (0, 7), not where the line puts them: single
+  CHECK(out.balls[99].single);
   CHECK(out.balls[0].restitution == 1.0);
   CHECK(report.notes.size() == 1);
 

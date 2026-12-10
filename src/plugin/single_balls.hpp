@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+// B7.9: single balls and throws (JUCE-free, so the tests reach it).
+//
+// A setup's balls are the ball line's (placed evenly on it, at rest) and the single balls,
+// placed by hand and perhaps thrown (live_playback.hpp: LiveSetup::balls, line's first). The
+// Balls parameter counts every ball (D60). A ball dragged off the ball line becomes single
+// where it is dropped and the line's others close up (D61); dropped back on the ball line it
+// is the line's again. A single ball's throw is its start velocity, drawn as an arrow from
+// its centre to where it would be kThrowArrowSeconds later without gravity (D62). Each edit
+// below keeps every other ball bit for bit, except the line's, which are placed afresh when
+// their number changes (regenerate_line_balls()); ids follow the order (line's 0 …, then the
+// single balls).
+
+#include "live_playback.hpp"
+
+namespace bounce::plugin {
+
+// The arrow's length is the throw's speed times this (seconds; physics seconds under the
+// Tempo lock, as the speed is).
+inline constexpr double kThrowArrowSeconds = 0.25;
+// A typed throw's speed along each axis is kept within this (world units a second).
+inline constexpr double kMaxThrowSpeed = 1000.0;
+
+enum class BallEditResult {
+  Done,
+  NotSingle,   // the ball is not a single ball (or no such ball)
+  NotOnLine,   // the ball is not one of the line's (or no such ball)
+  LastBall,    // removing it would leave no ball: Balls is at least 1
+  SparesWait,  // single balls are out of play (Balls lowered): the line holds none until they are back
+  Unchanged,   // already so
+};
+
+inline bool is_single(const LiveSetup& s, int ball) {
+  return ball >= 0 && ball < static_cast<int>(s.balls.size()) &&
+         s.balls[static_cast<std::size_t>(ball)].single;
+}
+inline bool is_line_ball(const LiveSetup& s, int ball) {
+  return ball >= 0 && ball < static_cast<int>(s.balls.size()) &&
+         !s.balls[static_cast<std::size_t>(ball)].single;
+}
+
+// Line ball `ball` taken off the ball line to `at`, at rest: it becomes the newest single ball
+// (its index is written to `out_ball`), the line's others placed afresh, one fewer. Balls
+// stays the same.
+BallEditResult take_off_line(LiveSetup& s, int ball, bounce::core::curve::Vec2 at, int& out_ball);
+// Single ball `ball` back on the ball line: the line holds one more, placed afresh; the ball's
+// place and throw are forgotten. Balls stays the same. SparesWait while single balls are out
+// of play (the line then holds none; raising Balls brings them back first).
+BallEditResult return_to_line(LiveSetup& s, int ball);
+// Single ball `ball` removed: Balls one fewer. LastBall when it is the only ball.
+BallEditResult remove_single(LiveSetup& s, int ball);
+// Single ball `ball` moved to `at` (its throw kept), or thrown at `v` (its place kept).
+BallEditResult move_single(LiveSetup& s, int ball, bounce::core::curve::Vec2 at);
+BallEditResult throw_single(LiveSetup& s, int ball, bounce::core::curve::Vec2 v);
+// The throw's arrow tip (world units): the ball's place plus its velocity × kThrowArrowSeconds.
+bounce::core::curve::Vec2 throw_tip(const LiveBallSpec& b);
+// The throw an arrow tip gives: (tip − place) / kThrowArrowSeconds.
+bounce::core::curve::Vec2 throw_from_tip(const LiveBallSpec& b, bounce::core::curve::Vec2 tip);
+
+// The ball's first flight under gravity `g`, as the plugin plays it (the live path's contact
+// search): up to its first contact with the line (`hit`, at `t` seconds), or, when it meets
+// none, `hit` false. Off the audio thread (it copies the setup).
+struct FirstFlight {
+  bool hit = false;
+  double t = 0.0;
+  bounce::core::curve::Vec2 at{};
+};
+FirstFlight first_flight(const LiveSetup& s, int ball, double g);
+
+} // namespace bounce::plugin

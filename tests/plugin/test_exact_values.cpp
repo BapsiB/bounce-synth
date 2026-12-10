@@ -48,7 +48,7 @@ public:
   explicit SetupParams(const LiveSetup& s) {
     v_.gravity = s.gravity;
     v_.run = true;
-    v_.ball_count = s.line_count;
+    v_.ball_count = static_cast<int>(s.balls.size()); // B7.9: every ball (D60)
     v_.follow_host = s.follow_host;
     v_.restart_bars = s.restart_bars;
     v_.notes = s.notes;

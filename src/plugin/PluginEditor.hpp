@@ -13,6 +13,7 @@
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
 #include "proportion_snap.hpp"
+#include "single_balls.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -201,6 +202,40 @@ public:
   const Proportions& proportions() const noexcept { return proportions_; }
   // The words beside the dragged point now: the proportions', then the time grid's.
   juce::StringArray snapLabels() const;
+  // B7.9: single balls and throws (single_balls.hpp; D60 Balls is every ball, D61 a ball
+  // dragged off the ball line is single, D62 a throw is an arrow with a head, D63 the keyboard
+  // and values as the line's points). Only while stopped. A ball of the ball line dragged 4 px
+  // leaves it (the line's others close up) and follows the hand; a single ball dragged moves
+  // (snapping to the other balls' and the ball line's heights, the mirror and the centre, as
+  // the line's points do; ⌘ none), and dropped within 8 px of the ball line goes back on it.
+  // Each single ball shows its throw: an arrow from its centre, the head a handle (at rest a
+  // small head above it); the head dragged aims the throw (its tip: where the ball would be
+  // kThrowArrowSeconds later without gravity; back onto the ball: at rest), the first flight
+  // drawn dotted down to its first hit. Double-click a single ball: removed (Balls one fewer);
+  // its head: at rest. Alt-double-click (or Enter): x and y, or the throw's vx and vy. On the
+  // keyboard: "The balls" on the Tab path (after the line's points): Left / Right choose a
+  // single ball, Shift the throw too; Enter types; Delete removes the ball or stops the throw;
+  // + takes the line's last ball off. Tools call these as the mouse and keys do; true when
+  // the setup changed.
+  bool takeBallOff(int ball, double wx, double wy);
+  bool returnBall(int ball);
+  bool removeBall(int ball);
+  bool throwBall(int ball, double vx, double vy);
+  int selectedBall() const noexcept { return selected_ball_; }
+  bool selectedThrow() const noexcept { return selected_throw_; }
+  void selectBall(int ball, bool throw_head = false);
+  juce::Component* ballKeys() const;
+  // Where ball `ball` is drawn (its circle's centre) and where its throw's head is (view
+  // coordinates).
+  juce::Point<float> ballCentre(int ball) const;
+  juce::Point<float> throwHead(int ball) const;
+  // The first flight drawn now (while a throw is dragged; `hit` false when none is drawn).
+  const FirstFlight& flightShown() const noexcept { return flight_; }
+  int flightBall() const noexcept { return flight_ball_; }
+  // B7.9 (tools): the first flight drawn for this ball, as during a drag of its throw.
+  void showFlight(int ball);
+  // The gravity the balls will fall with when played (the Tempo lock's, when it is on).
+  double playGravity() const;
   // B1.7: time each vblank frame into this log (nullptr: not timed).
   void setPerfLog(PerfLog* log) noexcept { perf_ = log; }
   const PartContext& partContext() const noexcept { return ctx_; }
@@ -228,16 +263,22 @@ private:
     double y_max = 8.0;
   };
 
-  // Line mode: individual ball drag disabled; only endpoints + Bézier handles.
+  // The ball line's ends, the line's controls, and (B7.9) a ball or a single ball's throw.
   struct HandleId {
     bool is_line_end = false;
     int line_end = -1; // 0 = P0, 1 = P1
     int segment = -1;
     int control = -1;
+    int ball = -1;           // B7.9: a ball (the line's or single)
+    bool throw_head = false; // B7.9: the single ball's throw (its arrow's head)
     bool valid() const {
+      if (ball >= 0) {
+        return true;
+      }
       return is_line_end ? (line_end == 0 || line_end == 1)
                          : (segment >= 0 && control >= 0);
     }
+    bool lineHandle() const { return valid() && ball < 0 && !is_line_end; }
   };
 
   void paintPitchZones(juce::Graphics& g) const; // B2.2
@@ -270,6 +311,12 @@ private:
   // B7.7: the line's point p (line_edit.hpp's numbering) as a handle.
   HandleRef pointRef(int p) const;
   void applyDrag(HandleId id, double wx, double wy);
+  // B7.9: after a ball's edit: handed over, redrawn; the edit's result said.
+  void ballsEdited();
+  void ballNotice(BallEditResult why);
+  void paintBalls(juce::Graphics& g) const;
+  // Where a point at world (wx, wy) is drawn as a ball's centre (the pebble rests on it).
+  juce::Point<float> pebbleCentre(double wx, double wy) const;
   juce::Rectangle<int> canvasBounds() const;
   // Fixed x=0 center (decision 26) + 6-px snap thresholds.
   double curveCenterX() const;
@@ -330,6 +377,13 @@ private:
   class LinePoints;
   LinePoints* line_points_ = nullptr;
   int selected_middle_ = -1; // B7.7: a piece's middle handle chosen (−1: none)
+  int selected_ball_ = -1;     // B7.9: a single ball chosen (−1: none)
+  bool selected_throw_ = false; // B7.9: its throw (the arrow's head) rather than its place
+  class BallKeys;
+  BallKeys* ball_keys_ = nullptr;
+  FirstFlight flight_{};  // B7.9: drawn while a throw is dragged
+  int flight_ball_ = -1;
+  bool drop_on_line_ = false; // B7.9: the dragged single ball would go back on the ball line
   class PointValues;
   PointValues* point_values_ = nullptr; // B7.7
   // B7.7: the setup as the drag started (its time grid), the grid at the point, what it gives.
@@ -347,6 +401,8 @@ private:
   };
   DragInput last_drag_{};
   void dragTo(const DragInput& in, bool free);
+  // B7.9: a ball's drag (taken off the line, moved, thrown).
+  void ballDragTo(const DragInput& in, bool free);
   // B7.8: the screen points whose places a proportion compares (its ticks' anchors).
   std::vector<juce::Point<float>> proportionAnchors(const ProportionSnap& s) const;
   void paintProportion(juce::Graphics& g, const ProportionSnap& s) const;

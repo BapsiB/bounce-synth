@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Tide",
   "about": "slow and low; each note holds through the flight",

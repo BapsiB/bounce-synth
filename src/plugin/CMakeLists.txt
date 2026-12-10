@@ -99,6 +99,8 @@ target_sources(BouncePlugin
     exact_values.hpp
     proportion_snap.cpp
     proportion_snap.hpp
+    single_balls.cpp
+    single_balls.hpp
     live_playback.cpp
     live_playback.hpp
     presets.cpp
@@ -158,6 +160,7 @@ add_library(bounce-plugin-live STATIC
   proportion_snap.cpp
   presets.cpp
   ${_presets_cpp}
+  single_balls.cpp
   rt_collision.cpp
   rt_engine.cpp
 )
@@ -238,6 +241,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_paper_room.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_exact_values.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_proportion_snap.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_single_balls.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

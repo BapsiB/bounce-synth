@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Clockwork",
   "about": "2 against 3 against 4 … against 7, one bar",

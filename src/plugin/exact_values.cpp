@@ -2,6 +2,7 @@
 #include "exact_values.hpp"
 
 #include "line_edit.hpp"
+#include "single_balls.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -72,6 +73,9 @@ std::string trim_zeros(std::string t) {
 } // namespace
 
 bool HandleRef::valid_for(const LiveSetup& s) const {
+  if (ball >= 0) {
+    return is_single(s, ball); // B7.9
+  }
   if (ball_line) {
     return index == 0 || index == 1;
   }
@@ -82,6 +86,10 @@ bool HandleRef::valid_for(const LiveSetup& s) const {
 Vec2 handle_position(const LiveSetup& s, HandleRef h) {
   if (!h.valid_for(s)) {
     return {};
+  }
+  if (h.ball >= 0) {
+    const auto& init = s.balls[static_cast<std::size_t>(h.ball)].init; // B7.9
+    return h.throw_v ? Vec2{init.vx, init.vy} : Vec2{init.x0, init.y0};
   }
   if (h.ball_line) {
     return h.index == 0 ? s.line_p0 : s.line_p1;
@@ -166,10 +174,18 @@ ValuesResult set_handle(LiveSetup& s, HandleRef h, double x, double y, double ro
   if (!std::isfinite(x) || !std::isfinite(y)) {
     return ValuesResult::Invalid;
   }
+  if (h.ball >= 0 && h.throw_v) { // B7.9: a throw, not a place
+    const double vx = std::clamp(x, -kMaxThrowSpeed, kMaxThrowSpeed);
+    const double vy = std::clamp(y, -kMaxThrowSpeed, kMaxThrowSpeed);
+    throw_single(s, h.ball, {vx, vy});
+    return vx != x || vy != y ? ValuesResult::Clamped : ValuesResult::Done;
+  }
   const double cx = std::clamp(x, room_x_min, room_x_max);
   const double cy = std::clamp(y, room_y_min, room_y_max);
   const Vec2 p{cx, cy};
-  if (h.ball_line) {
+  if (h.ball >= 0) {
+    move_single(s, h.ball, p); // B7.9
+  } else if (h.ball_line) {
     (h.index == 0 ? s.line_p0 : s.line_p1) = p;
     regenerate_line_balls(s);
   } else if (h.control == 1) {

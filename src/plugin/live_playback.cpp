@@ -313,14 +313,74 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n) {
   return ball;
 }
 
-void regenerate_line_balls(LiveSetup& setup) {
-  const int n = clamp_line_count(setup.line_count);
-  setup.line_count = n;
+namespace {
+// B7.9: the balls in play: `line` of the ball line's, then the first `k` of `singles` (ids
+// renumbered on from the line's). The same arithmetic as LivePlayback::restart_with.
+void build_balls(LiveSetup& setup, int line, const LiveBallSpec* singles, int k) {
+  setup.line_count = line;
   setup.balls.clear();
-  setup.balls.reserve(static_cast<std::size_t>(n));
-  for (int i = 0; i < n; ++i) {
-    setup.balls.push_back(line_ball(setup, i, n));
+  setup.balls.reserve(static_cast<std::size_t>(line + k));
+  for (int i = 0; i < line; ++i) {
+    setup.balls.push_back(line_ball(setup, i, line));
   }
+  for (int j = 0; j < k; ++j) {
+    LiveBallSpec b = singles[j];
+    b.ball_id = line + j;
+    b.single = true;
+    b.init.g = setup.gravity;
+    setup.balls.push_back(b);
+  }
+}
+
+// Every single ball, in play first (oldest first), then those out of play.
+std::vector<LiveBallSpec> all_singles(const LiveSetup& setup) {
+  std::vector<LiveBallSpec> out;
+  for (const auto& b : setup.balls) {
+    if (b.single) {
+      out.push_back(b);
+    }
+  }
+  out.insert(out.end(), setup.spare_singles.begin(), setup.spare_singles.end());
+  return out;
+}
+} // namespace
+
+int single_count(const LiveSetup& setup) {
+  int n = 0;
+  for (const auto& b : setup.balls) {
+    n += b.single ? 1 : 0;
+  }
+  return n;
+}
+
+void regenerate_line_balls(LiveSetup& setup) {
+  std::vector<LiveBallSpec> singles;
+  for (const auto& b : setup.balls) {
+    if (b.single) {
+      singles.push_back(b);
+    }
+  }
+  if (setup.line_count > 0 || singles.empty()) {
+    // Balls on the line again: the single balls out of play come back first.
+    singles.insert(singles.end(), setup.spare_singles.begin(), setup.spare_singles.end());
+    setup.spare_singles.clear();
+  }
+  const int k = std::min(static_cast<int>(singles.size()), kMaxLiveBalls);
+  setup.spare_singles.insert(setup.spare_singles.begin(),
+                             singles.begin() + k, singles.end()); // past 100: out of play
+  const int n = std::clamp(setup.line_count, k == 0 ? kMinLiveBalls : 0, kMaxLiveBalls - k);
+  build_balls(setup, n, singles.data(), k);
+}
+
+void place_balls(LiveSetup& setup, int total) {
+  const int n = clamp_line_count(total);
+  if (n == static_cast<int>(setup.balls.size())) {
+    return;
+  }
+  const auto singles = all_singles(setup);
+  const int k = std::min(static_cast<int>(singles.size()), n);
+  build_balls(setup, n - k, singles.data(), k);
+  setup.spare_singles.assign(singles.begin() + k, singles.end());
 }
 
 void sync_shared_controls(LiveSetup& setup) {
@@ -526,14 +586,26 @@ std::string setup_to_json(const LiveSetup& setup) {
     out << "    {\"ball_id\": " << b.ball_id << ", \"x\": " << fmt_num(b.init.x0)
         << ", \"y\": " << fmt_num(b.init.y0) << ", \"vx\": " << fmt_num(b.init.vx)
         << ", \"vy\": " << fmt_num(b.init.vy) << ", \"restitution\": " << fmt_num(b.restitution)
-        << "}";
+        << (b.single ? ", \"single\": true" : "") << "}";
     if (i + 1 < setup.balls.size()) {
       out << ",";
     }
     out << "\n";
   }
-  out << "  ]\n";
-  out << "}\n";
+  out << "  ]";
+  // B7.9: single balls out of play (Balls lowered below them), to come back as placed.
+  if (!setup.spare_singles.empty()) {
+    out << ",\n  \"spare_singles\": [\n";
+    for (std::size_t i = 0; i < setup.spare_singles.size(); ++i) {
+      const auto& b = setup.spare_singles[i];
+      out << "    {\"x\": " << fmt_num(b.init.x0) << ", \"y\": " << fmt_num(b.init.y0)
+          << ", \"vx\": " << fmt_num(b.init.vx) << ", \"vy\": " << fmt_num(b.init.vy)
+          << ", \"restitution\": " << fmt_num(b.restitution) << "}"
+          << (i + 1 < setup.spare_singles.size() ? "," : "") << "\n";
+    }
+    out << "  ]";
+  }
+  out << "\n}\n";
   return out.str();
 }
 
@@ -883,7 +955,8 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
 
   if (const JsonValue* line = root.get("line")) {
     if (const JsonValue* c = line->get("count")) {
-      if (!int_number(c, kMinLiveBalls, kMaxLiveBalls, out.line_count)) {
+      // B7.9: since version 9 the line may hold none (every ball single).
+      if (!int_number(c, report.version >= 9 ? 0 : kMinLiveBalls, kMaxLiveBalls, out.line_count)) {
         note("line.count unusable: default kept");
       }
     }
@@ -1157,38 +1230,44 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     }
   }
 
+  // One ball of "balls" or "spare_singles"; false when unusable.
+  const auto read_ball = [](const JsonValue& bv, LiveBallSpec& ball) {
+    if (!finite_number(bv.get("x"), ball.init.x0) || !finite_number(bv.get("y"), ball.init.y0)) {
+      return false;
+    }
+    if (const JsonValue* id = bv.get("ball_id")) {
+      int_number(id, 0, std::numeric_limits<int>::max(), ball.ball_id);
+    }
+    if (const JsonValue* v = bv.get("vx"); v != nullptr && !finite_number(v, ball.init.vx)) {
+      return false;
+    }
+    if (const JsonValue* v = bv.get("vy"); v != nullptr && !finite_number(v, ball.init.vy)) {
+      return false;
+    }
+    if (const JsonValue* v = bv.get("restitution")) {
+      double r = 1.0;
+      if (!finite_number(v, r)) {
+        return false;
+      }
+      ball.restitution = std::clamp(r, 0.0, 1.0);
+    }
+    if (const JsonValue* v = bv.get("single"); v != nullptr && v->kind == JsonValue::Kind::Bool) {
+      ball.single = v->boolean; // B7.9
+    }
+    return true;
+  };
+
   bool balls_loaded = false;
   if (const JsonValue* balls = root.get("balls")) {
     bool ok = balls->kind == JsonValue::Kind::Array && !balls->items.empty();
     std::vector<LiveBallSpec> loaded;
     if (ok) {
       for (std::size_t i = 0; i < balls->items.size(); ++i) {
-        const JsonValue& bv = balls->items[i];
         LiveBallSpec ball{};
         ball.ball_id = static_cast<int>(i);
-        if (!finite_number(bv.get("x"), ball.init.x0) ||
-            !finite_number(bv.get("y"), ball.init.y0)) {
+        if (!read_ball(balls->items[i], ball)) {
           ok = false;
           break;
-        }
-        if (const JsonValue* id = bv.get("ball_id")) {
-          int_number(id, 0, std::numeric_limits<int>::max(), ball.ball_id);
-        }
-        if (const JsonValue* v = bv.get("vx"); v != nullptr && !finite_number(v, ball.init.vx)) {
-          ok = false;
-          break;
-        }
-        if (const JsonValue* v = bv.get("vy"); v != nullptr && !finite_number(v, ball.init.vy)) {
-          ok = false;
-          break;
-        }
-        if (const JsonValue* v = bv.get("restitution")) {
-          double r = 1.0;
-          if (!finite_number(v, r)) {
-            ok = false;
-            break;
-          }
-          ball.restitution = std::clamp(r, 0.0, 1.0);
         }
         loaded.push_back(ball);
       }
@@ -1207,10 +1286,51 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
   }
 
   if (balls_loaded) {
-    // The editor keeps the balls as saved only when the count matches the line's.
-    out.line_count = static_cast<int>(out.balls.size());
+    auto& balls = out.balls;
+    const int n = static_cast<int>(balls.size());
+    if (report.version < 9) {
+      // B7.9: no flag before version 9. The line's balls when each lies where the line puts
+      // it (n of them), at rest; else every ball was placed by hand (Mirrored run, Figures).
+      bool on_line = true;
+      for (int i = 0; i < n && on_line; ++i) {
+        const auto& b = balls[static_cast<std::size_t>(i)].init;
+        const auto at = line_ball(out, i, n).init;
+        on_line = b.vx == 0.0 && b.vy == 0.0 && std::abs(b.x0 - at.x0) <= 1e-9 &&
+                  std::abs(b.y0 - at.y0) <= 1e-9;
+      }
+      for (auto& b : balls) {
+        b.single = !on_line;
+      }
+    }
+    // The line's balls first, then the single balls, each in the order saved.
+    std::stable_partition(balls.begin(), balls.end(),
+                          [](const LiveBallSpec& b) { return !b.single; });
+    // The editor keeps the balls as saved (until the line or the count changes).
+    out.line_count = n - single_count(out);
+    if (const JsonValue* spare = root.get("spare_singles");
+        spare != nullptr && spare->kind == JsonValue::Kind::Array && !spare->items.empty()) {
+      bool ok = out.line_count == 0;
+      for (std::size_t i = 0; ok && i < spare->items.size(); ++i) {
+        LiveBallSpec ball{};
+        ok = read_ball(spare->items[i], ball);
+        ball.single = true;
+        out.spare_singles.push_back(ball);
+      }
+      const int room = kMaxLiveBalls - n;
+      if (!ok) {
+        out.spare_singles.clear();
+        note("spare_singles unusable: dropped");
+      } else if (static_cast<int>(out.spare_singles.size()) > room) {
+        out.spare_singles.resize(static_cast<std::size_t>(room));
+        note("more than " + std::to_string(kMaxLiveBalls) + " balls: the first " +
+             std::to_string(kMaxLiveBalls) + " kept");
+      }
+    }
   } else {
     regenerate_line_balls(out);
+  }
+  for (auto& b : out.spare_singles) {
+    b.init.g = out.gravity;
   }
   for (auto& b : out.balls) {
     b.init.g = out.gravity;
@@ -1254,6 +1374,7 @@ bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& err
 void LivePlayback::reset(const LiveSetup& setup) {
   setup_ = setup;
   setup_.balls.reserve(static_cast<std::size_t>(kMaxLiveBalls)); // restart_with never grows it
+  setup_.spare_singles.reserve(static_cast<std::size_t>(kMaxLiveBalls)); // B7.9: nor this
   sync_shared_controls(setup_);
   recompute_domain(setup_);
   for (auto& b : setup_.balls) {
@@ -1300,19 +1421,43 @@ void LivePlayback::restart() {
   clear_diag_events();
 }
 
-void LivePlayback::restart_with(double gravity, int line_count) {
-  const int n = clamp_line_count(line_count);
+void LivePlayback::restart_with(double gravity, int ball_total) {
+  const int n = clamp_line_count(ball_total);
   const bool same_balls = n == static_cast<int>(setup_.balls.size());
   if (same_balls && gravity == setup_.gravity && at_start() && gravity_now_ == gravity) {
     return; // nothing to change: keep the contacts already solved
   }
   setup_.gravity = gravity;
   if (!same_balls) {
-    // Within the capacity reserved by reset(): no allocation.
-    setup_.line_count = n;
+    // place_balls()'s arithmetic, within the capacity reserved by reset(): no allocation.
+    // B7.9: every single ball, in play first, then those out of play.
+    int singles = 0;
+    for (const auto& b : setup_.balls) {
+      if (b.single && singles < kMaxLiveBalls) {
+        scratch_[static_cast<std::size_t>(singles++)] = b;
+      }
+    }
+    for (const auto& b : setup_.spare_singles) {
+      if (singles < kMaxLiveBalls) {
+        scratch_[static_cast<std::size_t>(singles++)] = b;
+      }
+    }
+    const int k = std::min(singles, n);
+    const int line = n - k;
+    setup_.line_count = line;
     setup_.balls.resize(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
-      setup_.balls[static_cast<std::size_t>(i)] = line_ball(setup_, i, n);
+    for (int i = 0; i < line; ++i) {
+      setup_.balls[static_cast<std::size_t>(i)] = line_ball(setup_, i, line);
+    }
+    for (int j = 0; j < k; ++j) {
+      auto& b = setup_.balls[static_cast<std::size_t>(line + j)];
+      b = scratch_[static_cast<std::size_t>(j)];
+      b.ball_id = line + j;
+      b.single = true;
+    }
+    setup_.spare_singles.resize(static_cast<std::size_t>(singles - k));
+    for (int j = k; j < singles; ++j) {
+      setup_.spare_singles[static_cast<std::size_t>(j - k)] = scratch_[static_cast<std::size_t>(j)];
     }
   }
   for (auto& b : setup_.balls) {

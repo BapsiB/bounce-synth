@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Pendulum",
   "about": "8 balls drift apart and meet again every 4 bars",

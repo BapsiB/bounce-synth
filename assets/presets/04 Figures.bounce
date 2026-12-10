@@ -1,6 +1,6 @@
 {
  "schema": "bounce-plugin-setup",
- "version": 8,
+ "version": 9,
  "preset": {
   "name": "Figures",
   "about": "three melodies that almost repeat, slowly turning",
@@ -8,7 +8,7 @@
  },
  "gravity": 9.0,
  "line": {
-  "count": 3,
+  "count": 0,
   "p0": [
    1.1237727786960392,
    7.0
@@ -109,7 +109,8 @@
    "y": 7.0,
    "vx": 0.0,
    "vy": 0.0,
-   "restitution": 1.0
+   "restitution": 1.0,
+   "single": true
   },
   {
    "ball_id": 1,
@@ -117,7 +118,8 @@
    "y": 7.0,
    "vx": 0.0,
    "vy": 0.0,
-   "restitution": 1.0
+   "restitution": 1.0,
+   "single": true
   },
   {
    "ball_id": 2,
@@ -125,7 +127,8 @@
    "y": 7.0,
    "vx": 0.0,
    "vy": 0.0,
-   "restitution": 1.0
+   "restitution": 1.0,
+   "single": true
   }
  ]
 }

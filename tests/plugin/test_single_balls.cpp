@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// B7.9: single balls and throws — a ball taken off the ball line and put back, moved, thrown,
+// removed; the Balls parameter as every ball (D60), single balls out of play and back; saved
+// and restored; replayed twice; setups of version 8 read as before. The editor's mouse and
+// keys are checked in bounce-editor-check.
+#include "plugin_test_util.hpp"
+#include "presets.hpp"
+#include "rt_engine.hpp"
+#include "single_balls.hpp"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace bounce::plugin;
+using bounce::core::curve::Vec2;
+using test::same_bits;
+
+namespace {
+
+class SetupParams final : public RtParamSource {
+public:
+  explicit SetupParams(const LiveSetup& s) {
+    v_.gravity = s.gravity;
+    v_.run = true;
+    v_.ball_count = static_cast<int>(s.balls.size()); // D60: every ball
+    v_.follow_host = s.follow_host;
+    v_.restart_bars = s.restart_bars;
+    v_.notes = s.notes;
+    v_.tempo = s.tempo;
+  }
+  RtParamValues read() const noexcept override { return v_; }
+
+private:
+  RtParamValues v_{};
+};
+
+struct Played {
+  std::vector<MidiEmit> emits;
+  long note_on = 0;
+};
+
+// `seconds` of MIDI from t = 0, as processBlock makes it with no host (48 kHz × 512).
+Played play(const LiveSetup& setup, double seconds) {
+  static MidiEmitBuffer out;
+  SetupParams params(setup);
+  RtEngine engine(setup);
+  engine.bind_params(&params);
+  engine.load(setup, true);
+  Played r;
+  const long blocks = static_cast<long>(seconds * 48000.0 / 512.0);
+  for (long b = 0; b < blocks; ++b) {
+    engine.process(512, 48000.0, out);
+    for (const auto& e : out) {
+      r.emits.push_back(e);
+      r.note_on += e.kind == MidiEmitKind::NoteOn ? 1 : 0;
+    }
+  }
+  return r;
+}
+
+bool same_emits(const std::vector<MidiEmit>& a, const std::vector<MidiEmit>& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    const auto& x = a[i];
+    const auto& y = b[i];
+    if (x.kind != y.kind || x.pitch != y.pitch || x.velocity != y.velocity ||
+        x.channel != y.channel || x.sample_offset != y.sample_offset || x.ball_id != y.ball_id ||
+        !same_bits(x.t, y.t))
+      return false;
+  }
+  return true;
+}
+
+bool same_ball(const LiveBallSpec& a, const LiveBallSpec& b) {
+  return a.ball_id == b.ball_id && a.single == b.single && same_bits(a.init.x0, b.init.x0) &&
+         same_bits(a.init.y0, b.init.y0) && same_bits(a.init.vx, b.init.vx) &&
+         same_bits(a.init.vy, b.init.vy) && same_bits(a.init.g, b.init.g) &&
+         same_bits(a.restitution, b.restitution);
+}
+
+// Place and throw, ignoring the id (a ball's id follows its rank).
+bool same_place(const LiveBallSpec& a, const LiveBallSpec& b) {
+  return a.single == b.single && same_bits(a.init.x0, b.init.x0) &&
+         same_bits(a.init.y0, b.init.y0) && same_bits(a.init.vx, b.init.vx) &&
+         same_bits(a.init.vy, b.init.vy);
+}
+
+bool same_balls(const std::vector<LiveBallSpec>& a, const std::vector<LiveBallSpec>& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (!same_ball(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+// What every setup holds: the line's balls first, where the line puts them (bit for bit:
+// placed afresh after every edit that changes their number), then the single balls; ids in
+// order; 1 … 100 in play; spare single balls only with the line empty.
+void check_shape(const LiveSetup& s) {
+  const int n = static_cast<int>(s.balls.size());
+  REQUIRE(n >= kMinLiveBalls);
+  REQUIRE(n <= kMaxLiveBalls);
+  REQUIRE(s.line_count + single_count(s) == n);
+  for (int i = 0; i < n; ++i) {
+    const auto& b = s.balls[static_cast<std::size_t>(i)];
+    REQUIRE(b.ball_id == i);
+    if (i < s.line_count) {
+      REQUIRE_FALSE(b.single);
+      REQUIRE(same_ball(b, line_ball(s, i, s.line_count)));
+    } else {
+      REQUIRE(b.single);
+    }
+  }
+  if (!s.spare_singles.empty()) {
+    REQUIRE(s.line_count == 0);
+  }
+}
+
+// A bowl with `line` balls on the line and `singles` single balls, placed and thrown at random.
+LiveSetup with_singles(std::mt19937_64& rng, int line, int singles) {
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  auto s = test::make_bowl(line, 9.0);
+  for (int j = 0; j < singles; ++j) {
+    int ball = -1;
+    if (s.line_count == 0) {
+      s.line_count = 1; // one more on the line, to take off
+      regenerate_line_balls(s);
+    }
+    REQUIRE(take_off_line(s, 0, {-5.0 + 10.0 * u(rng), 3.0 + 5.0 * u(rng)}, ball) ==
+            BallEditResult::Done);
+    if (u(rng) < 0.7) {
+      REQUIRE(throw_single(s, ball, {(u(rng) - 0.5) * 8.0, (u(rng) - 0.3) * 6.0}) ==
+              BallEditResult::Done);
+    }
+  }
+  place_balls(s, line + singles);
+  return s;
+}
+
+} // namespace
+
+TEST_CASE("B7.9 a ball off the line and back: Balls the same, every other ball bit for bit") {
+  auto s = test::make_bowl(5, 9.0);
+  const auto before = s;
+  int a = -1;
+  REQUIRE(take_off_line(s, 2, {1.25, 6.0}, a) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(s.balls.size() == 5);
+  CHECK(s.line_count == 4);
+  CHECK(a == 4);
+  CHECK(same_bits(s.balls[4].init.x0, 1.25));
+  CHECK(same_bits(s.balls[4].init.y0, 6.0));
+  CHECK(s.balls[4].init.vx == 0.0);
+  int b = -1;
+  REQUIRE(take_off_line(s, 0, {-3.0, 7.5}, b) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(b == 4); // the newest single ball is the last
+  CHECK(same_bits(s.balls[3].init.x0, 1.25)); // the first one, moved up one rank, kept
+  REQUIRE(throw_single(s, 3, {2.5, 1.0}) == BallEditResult::Done);
+  const auto thrown = s;
+  REQUIRE(move_single(s, 4, {-2.5, 7.0}) == BallEditResult::Done);
+  for (int i = 0; i < 4; ++i) CHECK(same_ball(s.balls[i], thrown.balls[i]));
+  CHECK(same_bits(s.balls[4].init.x0, -2.5));
+  CHECK(move_single(s, 4, {-2.5, 7.0}) == BallEditResult::Unchanged);
+  CHECK(move_single(s, 0, {0.0, 7.0}) == BallEditResult::NotSingle);
+  CHECK(throw_single(s, 1, {1.0, 0.0}) == BallEditResult::NotSingle);
+  int c = -1;
+  CHECK(take_off_line(s, 3, {0.0, 7.0}, c) == BallEditResult::NotOnLine);
+  // Back on the line: the line holds 4 again, the thrown one keeps its place and throw.
+  REQUIRE(return_to_line(s, 4) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(s.line_count == 4);
+  CHECK(same_place(s.balls[4], thrown.balls[3]));
+  REQUIRE(return_to_line(s, 4) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(same_balls(s.balls, before.balls)); // all five on the line, as at first
+  // Removing: Balls one fewer; never the last ball.
+  REQUIRE(take_off_line(s, 4, {2.0, 7.0}, c) == BallEditResult::Done);
+  REQUIRE(remove_single(s, 4) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(s.balls.size() == 4);
+  CHECK(s.line_count == 4);
+  auto one = test::make_bowl(1, 9.0);
+  REQUIRE(take_off_line(one, 0, {1.0, 7.0}, c) == BallEditResult::Done);
+  CHECK(one.line_count == 0);
+  CHECK(remove_single(one, 0) == BallEditResult::LastBall);
+  check_shape(one);
+  // Thrown: the arrow's tip and back.
+  REQUIRE(throw_single(one, 0, {2.8, -1.5}) == BallEditResult::Done);
+  const Vec2 tip = throw_tip(one.balls[0]);
+  CHECK(same_bits(tip.x, 1.0 + 2.8 * kThrowArrowSeconds));
+  const Vec2 v = throw_from_tip(one.balls[0], tip);
+  CHECK(std::abs(v.x - 2.8) < 1e-12);
+  CHECK(std::abs(v.y + 1.5) < 1e-12);
+
+  // At random: 4000 edits, each keeping the shape and every ball it does not touch.
+  std::mt19937_64 rng(97);
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  auto r = test::make_bowl(10, 9.0);
+  int edits = 0;
+  for (int k = 0; k < 4000; ++k) {
+    const auto was = r;
+    const int n = static_cast<int>(r.balls.size());
+    const int pick = static_cast<int>(u(rng) * n);
+    const double what = u(rng);
+    if (what < 0.25) {
+      int out = -1;
+      if (take_off_line(r, pick, {(u(rng) - 0.5) * 10.0, 2.0 + 6.0 * u(rng)}, out) ==
+          BallEditResult::Done) {
+        ++edits;
+        CHECK(out == n - 1);
+        for (int j = was.line_count; j < n; ++j) {
+          REQUIRE(same_place(r.balls[j - 1], was.balls[j])); // the single balls, one rank down
+        }
+      }
+    } else if (what < 0.45) {
+      if (return_to_line(r, pick) == BallEditResult::Done) {
+        ++edits;
+        REQUIRE(r.line_count == was.line_count + 1);
+      }
+    } else if (what < 0.55) {
+      if (remove_single(r, pick) == BallEditResult::Done) {
+        ++edits;
+        REQUIRE(r.balls.size() == was.balls.size() - 1);
+        for (int j = 0; j < pick; ++j) REQUIRE(same_ball(r.balls[j], was.balls[j]));
+      }
+    } else if (what < 0.75) {
+      if (move_single(r, pick, {(u(rng) - 0.5) * 10.0, 2.0 + 6.0 * u(rng)}) ==
+          BallEditResult::Done) {
+        ++edits;
+        for (int j = 0; j < n; ++j) {
+          if (j != pick) REQUIRE(same_ball(r.balls[j], was.balls[j]));
+        }
+      }
+    } else if (what < 0.95) {
+      if (throw_single(r, pick, {(u(rng) - 0.5) * 8.0, (u(rng) - 0.5) * 8.0}) ==
+          BallEditResult::Done) {
+        ++edits;
+        for (int j = 0; j < n; ++j) {
+          if (j != pick) REQUIRE(same_ball(r.balls[j], was.balls[j]));
+        }
+      }
+    } else {
+      place_balls(r, 1 + static_cast<int>(u(rng) * 30.0));
+      ++edits;
+    }
+    check_shape(r);
+  }
+  MESSAGE(edits << " edits of 4000 applied (the rest refused, saying why); every setup kept its shape");
+}
+
+TEST_CASE("B7.9 Balls below the single balls takes the newest out of play and brings them back as placed") {
+  std::mt19937_64 rng(11);
+  auto s = with_singles(rng, 3, 4);
+  check_shape(s);
+  const auto all = s;
+  place_balls(s, 2);
+  check_shape(s);
+  CHECK(s.line_count == 0);
+  CHECK(s.balls.size() == 2);
+  CHECK(s.spare_singles.size() == 2);
+  CHECK(same_place(s.balls[0], all.balls[3])); // the oldest stay in play
+  CHECK(same_place(s.balls[1], all.balls[4]));
+  CHECK(same_place(s.spare_singles[0], all.balls[5]));
+  place_balls(s, 5);
+  check_shape(s);
+  CHECK(s.line_count == 1);
+  CHECK(s.spare_singles.empty());
+  place_balls(s, 7);
+  CHECK(same_balls(s.balls, all.balls)); // as it was, bit for bit
+  // The line's ends moved while some are out of play: they stay out.
+  place_balls(s, 3);
+  s.line_p0 = {-4.0, 7.25};
+  regenerate_line_balls(s);
+  check_shape(s);
+  CHECK(s.balls.size() == 3);
+  CHECK(s.spare_singles.size() == 1);
+  CHECK(return_to_line(s, 0) == BallEditResult::SparesWait);
+
+  // Path-independent: any run of Balls values ends where the last value alone puts it, here
+  // and on the audio thread (restart_with: the same arithmetic, the same MIDI).
+  std::uniform_int_distribution<int> total_d(1, 40);
+  int runs = 0;
+  for (int k = 0; k < 40; ++k) {
+    const auto start = with_singles(rng, total_d(rng) % 12, 1 + total_d(rng) % 9);
+    auto walked = start;
+    LivePlayback pb;
+    pb.reset(start);
+    int last = static_cast<int>(start.balls.size());
+    for (int step = 0; step < 12; ++step) {
+      last = total_d(rng);
+      place_balls(walked, last);
+      check_shape(walked);
+      pb.restart_with(start.gravity, last);
+    }
+    auto direct = start;
+    place_balls(direct, last);
+    REQUIRE(same_balls(walked.balls, direct.balls));
+    REQUIRE(walked.spare_singles.size() == direct.spare_singles.size());
+    LivePlayback ref;
+    ref.reset(direct);
+    REQUIRE(pb.ball_count() == ref.ball_count());
+    const auto a = test::run_events(pb, 8.0, 0.01);
+    const auto b = test::run_events(ref, 8.0, 0.01);
+    REQUIRE(a.size() == b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) REQUIRE(test::same_event(a[i], b[i]));
+    ++runs;
+  }
+  MESSAGE(runs << " runs of 12 Balls values: the same balls as the last value alone, and on "
+                  "the audio thread the same events, bit for bit");
+}
+
+TEST_CASE("B7.9 placed and thrown balls saved and restored bit for bit, spare ones too") {
+  std::mt19937_64 rng(5);
+  std::uniform_int_distribution<int> d(0, 12);
+  int with_spares = 0;
+  for (int k = 0; k < 200; ++k) {
+    auto s = with_singles(rng, d(rng), 1 + d(rng));
+    if (k % 3 == 0) {
+      place_balls(s, 1 + d(rng) % 4); // some out of play
+    }
+    with_spares += s.spare_singles.empty() ? 0 : 1;
+    const std::string text = setup_to_json(s);
+    LiveSetup back;
+    SetupLoadReport report;
+    REQUIRE(parse_setup_json(text, back, report));
+    CHECK(report.notes.empty());
+    CHECK(back.line_count == s.line_count);
+    REQUIRE(same_balls(back.balls, s.balls));
+    REQUIRE(back.spare_singles.size() == s.spare_singles.size());
+    for (std::size_t i = 0; i < s.spare_singles.size(); ++i) {
+      REQUIRE(same_place(back.spare_singles[i], s.spare_singles[i]));
+    }
+    CHECK(setup_to_json(back) == text);
+  }
+  MESSAGE("200 setups (" << with_spares << " with single balls out of play): read back bit for bit");
+  // Restored, it plays the same MIDI.
+  auto s = with_singles(rng, 4, 5);
+  LiveSetup back;
+  SetupLoadReport report;
+  REQUIRE(parse_setup_json(setup_to_json(s), back, report));
+  const auto a = play(s, 30.0);
+  const auto b = play(back, 30.0);
+  CHECK(a.note_on > 30);
+  CHECK(same_emits(a.emits, b.emits));
+  MESSAGE("4 on the line + 5 single, 30 s: " << a.note_on << " note-ons; restored the same: "
+                                             << std::string(same_emits(a.emits, b.emits) ? "yes" : "no"));
+}
+
+TEST_CASE("B7.9 thrown balls replayed twice give the same MIDI, bit for bit") {
+  std::mt19937_64 rng(3);
+  for (const bool lock : {false, true}) {
+    auto s = with_singles(rng, 4, 6);
+    s.tempo.lock = lock;
+    s.tempo.fall_beats = 1.0;
+    const auto a = play(s, 60.0);
+    const auto b = play(s, 60.0);
+    CHECK(a.note_on > 60);
+    CHECK(same_emits(a.emits, b.emits));
+    MESSAGE(std::string(lock ? "Tempo lock" : "Free") << ", 4 on the line + 6 single (thrown), 60 s: "
+                                           << a.note_on << " note-ons; twice the same: "
+                                           << std::string(same_emits(a.emits, b.emits) ? "yes" : "no"));
+  }
+}
+
+TEST_CASE("B7.9 a version 8 setup reads hand-placed balls as single: Mirrored run as before") {
+  const auto texts = factory_preset_texts();
+  for (const char* name : {"Mirrored run", "Figures", "Pendulum"}) {
+    const std::string shown(name);
+    CAPTURE(shown);
+    std::string v9;
+    for (const auto& t : texts) {
+      if (std::string(t.file).find(name) != std::string::npos) v9 = std::string(t.json);
+    }
+    REQUIRE(!v9.empty());
+    // As written before B7.9: version 8, the line's count the balls', no flag.
+    std::string v8 = v9;
+    const auto swap = [&](const std::string& from, const std::string& to) {
+      for (auto at = v8.find(from); at != std::string::npos; at = v8.find(from, at + to.size())) {
+        v8.replace(at, from.size(), to);
+      }
+    };
+    swap("\"version\": 9", "\"version\": 8");
+    swap(",\n   \"single\": true", "");
+    LiveSetup now, old;
+    SetupLoadReport r9, r8;
+    REQUIRE(parse_setup_json(v9, now, r9));
+    swap("\"count\": 0", "\"count\": " + std::to_string(now.balls.size()));
+    REQUIRE(v8.find("single") == std::string::npos);
+    REQUIRE(parse_setup_json(v8, old, r8));
+    CHECK(r8.version == 8);
+    CHECK(old.line_count == now.line_count);
+    REQUIRE(same_balls(old.balls, now.balls));
+    const auto a = play(now, 30.0);
+    const auto b = play(old, 30.0);
+    CHECK(same_emits(a.emits, b.emits));
+    MESSAGE(std::string(name) << ": version 8 reads " << old.line_count << " on the line, "
+                 << single_count(old) << " single; 30 s the same MIDI: "
+                 << std::string(same_emits(a.emits, b.emits) ? "yes" : "no") << " (" << a.note_on
+                 << " note-ons)");
+  }
+}
+
+TEST_CASE("B7.9 the first flight drawn while throwing ends where the ball first strikes") {
+  std::mt19937_64 rng(8);
+  int checked = 0;
+  for (int k = 0; k < 50; ++k) {
+    const auto s = with_singles(rng, 0, 3);
+    const int ball = k % 3;
+    const auto f = first_flight(s, ball, s.gravity);
+    // The same ball alone, played: its first event.
+    LiveSetup one = s;
+    one.balls = {s.balls[static_cast<std::size_t>(ball)]};
+    one.balls[0].ball_id = 0;
+    one.line_count = 0;
+    LivePlayback pb;
+    pb.reset(one);
+    const auto evs = test::run_events(pb, 20.0, 0.05);
+    if (evs.empty()) {
+      CHECK_FALSE(f.hit);
+      continue;
+    }
+    REQUIRE(f.hit);
+    CHECK(same_bits(f.t, evs.front().t));
+    CHECK(same_bits(f.at.x, evs.front().s));
+    ++checked;
+  }
+  MESSAGE(checked << " throws: the drawn flight ends at the first hit's time and place, bit for bit");
+}

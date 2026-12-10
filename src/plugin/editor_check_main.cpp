@@ -1033,8 +1033,9 @@ void status_line() {
     proc.releaseResources();
   }
   check(counters == 0, "no counter in any state (time, hits, balls, tempo, bar)");
-  check(stopped == "drag the line's points and handles; double-click to add a point, or to "
-                   "remove a point or handle; Alt-double-click to type its x and y",
+  check(stopped == "drag the line's points and handles, or a ball off its line; double-click "
+                   "to add or remove a point or handle; Alt-double-click to type x and y",
+        // B7.9: the balls too, in the same width
         "stopped: the hint to drag the line, alone");
   check(playing.isEmpty(), "playing with nothing to explain: nothing shows");
   check(waiting_balls.contains("balls from the next Play"),
@@ -3032,6 +3033,266 @@ void deletable_rings() {
   }
 }
 
+// B7.9: single balls and throws. Real presses through the window (TopWindow): a ball of the
+// ball line dragged off, its throw's head dragged, double-clicked (at rest), the ball dropped
+// back on the ball line; the keyboard ("The balls": +, the arrows, Enter, Delete); Alt and a
+// double-click on a head; the host's state; then Mirrored run rebuilt by hand with the values
+// (B7.7) and compared with its preset: the same setup and the same MIDI.
+void single_balls() {
+  std::printf("-- single balls and throws (B7.9)\n");
+  namespace curve = bounce::core::curve;
+  using bounce::plugin::HandleRef;
+  using bounce::plugin::is_single;
+  using bounce::plugin::single_count;
+  const auto bits = [](double a, double b) {
+    return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+  };
+  {
+    BounceAudioProcessor proc;
+    proc.setBallCount(5);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    view.refreshParts();
+    TopWindow win(*ed);
+    if (!win.shows(view.ballCentre(2))) {
+      std::printf("editor_check: skip the window never came on screen (screen locked?): B7.9's "
+                  "gestures were not sent\n");
+      return;
+    }
+    // 1. Ball 2 of the line dragged off to (-2.5, 5): single there, the line's four close up.
+    const auto s0 = proc.getSetup();
+    const curve::Vec2 target{-2.5, 5.0};
+    const auto place = s0.balls[2].init;
+    float px = 0.0f, py = 0.0f, tx = 0.0f, ty = 0.0f;
+    view.worldToScreen(place.x0, place.y0, px, py);
+    view.worldToScreen(target.x, target.y, tx, ty);
+    const auto from = view.ballCentre(2);
+    win.drag(from, from + juce::Point<float>(tx - px, ty - py));
+    const auto s1 = proc.getSetup();
+    const int b = static_cast<int>(s1.balls.size()) - 1;
+    const auto& got = s1.balls.back().init;
+    const bool placed = s1.line_count == 4 && single_count(s1) == 1 && s1.balls.size() == 5 &&
+                        std::abs(got.x0 - target.x) < 0.05 && std::abs(got.y0 - target.y) < 0.05;
+    std::printf("editor_check: line ball 3 of 5 dragged off to (%.4g, %.4g): on the line %d, "
+                "single %d, Balls %d, chosen %d, status \"%s\"\n", got.x0, got.y0, s1.line_count,
+                single_count(s1), proc.ballCount(), view.selectedBall(),
+                view.statusText().toRawUTF8());
+    check(placed && proc.ballCount() == 5 && view.selectedBall() == b,
+          "a ball dragged off the ball line is single where dropped; the line's others close up; "
+          "Balls the same");
+    // 2. Its throw's head (above it, at rest) dragged up and right: thrown; the head where let go.
+    const auto head0 = view.throwHead(b);
+    const auto aim = view.ballCentre(b) + juce::Point<float>(84.0f, -42.0f);
+    win.drag(head0, aim);
+    const auto s2 = proc.getSetup();
+    const auto& thrown = s2.balls[static_cast<std::size_t>(b)].init;
+    const float off = view.throwHead(b).getDistanceFrom(aim);
+    std::printf("editor_check: its head dragged from (%.1f, %.1f) to (%.1f, %.1f): vx %.4g, vy "
+                "%.4g a second, the head %.2f px from where let go; place kept: %s\n",
+                head0.x, head0.y, aim.x, aim.y, thrown.vx, thrown.vy, off,
+                bits(thrown.x0, got.x0) && bits(thrown.y0, got.y0) ? "yes" : "no");
+    check(thrown.vx > 0.0 && thrown.vy > 0.0 && off < 1.5f && bits(thrown.x0, got.x0),
+          "the head dragged aims the throw: its tip under the hand, the ball where it was");
+    // 3. The head double-clicked: at rest.
+    win.clicks(view.throwHead(b), 2);
+    const auto rest = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+    check(rest.vx == 0.0 && rest.vy == 0.0, "a double-click on the head stops the throw (at rest)");
+    // 4. Dragged onto the dashed ball line: back on it, five on the line again.
+    float lx = 0.0f, ly = 0.0f;
+    view.worldToScreen(0.6, s0.line_p0.y, lx, ly);
+    view.worldToScreen(got.x0, got.y0, px, py);
+    const auto c = view.ballCentre(b);
+    win.drag(c, c + juce::Point<float>(lx - px, ly - py));
+    const auto s4 = proc.getSetup();
+    bool same_line = s4.balls.size() == s0.balls.size();
+    for (std::size_t i = 0; same_line && i < s0.balls.size(); ++i) {
+      same_line = bits(s4.balls[i].init.x0, s0.balls[i].init.x0) &&
+                  bits(s4.balls[i].init.y0, s0.balls[i].init.y0) && !s4.balls[i].single;
+    }
+    std::printf("editor_check: dropped on the ball line: on the line %d, single %d, the five as "
+                "at first bit for bit: %s\n", s4.line_count, single_count(s4),
+                same_line ? "yes" : "no");
+    check(same_line, "a single ball dropped on the ball line goes back on it");
+    // 5. The keyboard: + takes the line's last ball off; Shift+Right its throw; Enter, vx 2.8,
+    //    vy 0; Delete stops the throw; Shift+Left the ball; Delete removes it.
+    auto* keys = view.ballKeys();
+    keys->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+    const auto s5 = proc.getSetup();
+    const int k = static_cast<int>(s5.balls.size()) - 1;
+    check(s5.line_count == 4 && single_count(s5) == 1 && view.selectedBall() == k &&
+              bits(s5.balls[static_cast<std::size_t>(k)].init.x0, s0.balls[4].init.x0),
+          "+ on \"The balls\" takes the line's last ball off, single where it lay");
+    keys->keyPressed(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0));
+    keys->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+    const bool box = view.valuesOpen() && view.selectedThrow();
+    view.valuesField(0)->setText("2.8", juce::sendNotification);
+    view.valuesField(1)->setText("0", juce::sendNotification);
+    view.closeValues(true);
+    const auto typed = proc.getSetup().balls[static_cast<std::size_t>(k)].init;
+    std::printf("editor_check: keyboard: Shift+Right -> its throw: %s; Enter -> the box: %s; "
+                "typed vx 2.8, vy 0 -> (%.17g, %.17g); screen reader \"%s\"\n",
+                view.selectedThrow() ? "yes" : "no", box ? "yes" : "no", typed.vx, typed.vy,
+                keys->getHelpText().toRawUTF8());
+    check(box && bits(typed.vx, 2.8) && bits(typed.vy, 0.0),
+          "Enter on a throw types its vx and vy exactly");
+    keys->keyPressed(juce::KeyPress(juce::KeyPress::deleteKey));
+    check(proc.getSetup().balls[static_cast<std::size_t>(k)].init.vx == 0.0,
+          "Delete on a throw: at rest");
+    keys->keyPressed(juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0));
+    keys->keyPressed(juce::KeyPress(juce::KeyPress::deleteKey));
+    const auto s6 = proc.getSetup();
+    check(s6.balls.size() == 4 && s6.line_count == 4 && proc.ballCount() == 4,
+          "Delete on a single ball removes it: Balls one fewer");
+    // 6. Alt + double-click on a head: its vx and vy in the box.
+    keys->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+    const int m = static_cast<int>(proc.getSetup().balls.size()) - 1;
+    win.clicks(view.throwHead(m), 2, juce::ModifierKeys::altModifier);
+    const bool alt_box = view.valuesOpen() && view.selectedBall() == m && view.selectedThrow();
+    view.closeValues(false);
+    check(alt_box, "Alt + double-click on a throw's head opens its vx and vy");
+    // 7. The host's state: placed and thrown balls, and single balls out of play, saved and
+    //    restored.
+    view.throwBall(m, -1.25, 3.5);
+    proc.setBallCount(5);
+    view.refreshParts();
+    keys->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+    proc.setBallCount(1); // the line empty, one single ball in play, one out
+    view.refreshParts();
+    const auto before = proc.getSetup();
+    BounceAudioProcessor back;
+    const auto state = saved(proc);
+    back.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    const auto after = back.getSetup();
+    bool same = after.balls.size() == before.balls.size() &&
+                after.spare_singles.size() == before.spare_singles.size() &&
+                after.line_count == before.line_count && back.ballCount() == proc.ballCount();
+    for (std::size_t i = 0; same && i < before.balls.size(); ++i) {
+      const auto& x = before.balls[i];
+      const auto& y = after.balls[i];
+      same = x.single == y.single && bits(x.init.x0, y.init.x0) && bits(x.init.y0, y.init.y0) &&
+             bits(x.init.vx, y.init.vx) && bits(x.init.vy, y.init.vy);
+    }
+    proc.setBallCount(5);
+    back.setBallCount(5);
+    const auto again = proc.getSetup();
+    const auto again_back = back.getSetup();
+    same = same && again.balls.size() == again_back.balls.size() &&
+           single_count(again) == 2 && single_count(again_back) == 2 &&
+           bits(again.balls.back().init.vx, again_back.balls.back().init.vx);
+    std::printf("editor_check: host state: %zu in play (%d single), %zu out of play: restored the "
+                "same: %s; Balls back to 5: %d single again\n", before.balls.size(),
+                single_count(before), before.spare_singles.size(), same ? "yes" : "no",
+                single_count(again_back));
+    check(same, "placed and thrown balls (and those out of play) survive the host's state");
+  }
+
+  // 8. Mirrored run rebuilt by hand: the rack as the preset has it, the line's points, the
+  //    ball line's ends and the two balls' places and throws typed (B7.7's values), each piece
+  //    straightened, the zones' grip dragged onto the line's reach. Then the same setup and the
+  //    same MIDI as the preset loaded.
+  bounce::plugin::LiveSetup preset;
+  for (const auto& e : bounce::plugin::factory_presets()) {
+    if (e.name == "Mirrored run") {
+      bounce::plugin::SetupLoadReport report;
+      bounce::plugin::load_preset(e, preset, report);
+    }
+  }
+  BounceAudioProcessor from_preset;
+  from_preset.loadPreset(preset);
+  BounceAudioProcessor by_hand;
+  for (auto* p : from_preset.getParameters()) { // the rack's settings, as its parts set them
+    if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p)) {
+      auto* mine = by_hand.parameters().getParameter(ranged->getParameterID());
+      if (mine != nullptr && ranged->getParameterID() != bounce::plugin::param_id::kRun) {
+        mine->setValueNotifyingHost(ranged->getValue());
+      }
+    }
+  }
+  auto ed = open_editor(by_hand);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto type = [&](HandleRef h, double x, double y) {
+    view.openValues(h);
+    view.valuesField(0)->setText(juce::String(x, 17).trimCharactersAtEnd("0"),
+                                 juce::sendNotification);
+    view.valuesField(1)->setText(juce::String(y, 17).trimCharactersAtEnd("0"),
+                                 juce::sendNotification);
+    view.closeValues(true);
+  };
+  const auto ref = [&](int segment, int control) {
+    HandleRef h;
+    h.segment = segment;
+    h.control = control;
+    return h;
+  };
+  // The default line has two pieces: a point added in the middle of the second (+), then the
+  // four points typed, each piece straightened (Delete on its handle).
+  view.selectPoint(1);
+  view.linePoints()->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+  type(ref(0, 0), -5.6, 9.5);
+  type(ref(0, 2), -5.6, 0.5);
+  type(ref(1, 2), 5.6, 0.5);
+  type(ref(2, 2), 5.6, 9.5);
+  for (int i = 0; i < 3; ++i) {
+    view.straightenPiece(i);
+  }
+  HandleRef end0;
+  end0.ball_line = true;
+  end0.index = 0;
+  HandleRef end1 = end0;
+  end1.index = 1;
+  type(end0, -5.145, 7.5);
+  type(end1, 5.145, 7.5);
+  // Both balls (Balls 2, from the rack) taken off the line, then typed: places and throws.
+  auto* keys = view.ballKeys();
+  keys->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+  keys->keyPressed(juce::KeyPress('+', juce::ModifierKeys(), '+'));
+  for (int i = 0; i < 2; ++i) {
+    HandleRef h;
+    h.ball = i;
+    type(h, i == 0 ? -5.145 : 5.145, 7.5);
+    h.throw_v = true;
+    type(h, i == 0 ? 2.8 : -5.6, 0.0);
+  }
+  // The zones' width: the right grip dragged near the line's reach, where it snaps.
+  float gx = 0.0f, gy = 0.0f;
+  view.worldToScreen(5.6, 0.0, gx, gy);
+  view.dragZoneEdge(gx + 2.0f);
+  const auto hand = by_hand.getSetup();
+  const auto want = from_preset.getSetup();
+  bool same_line = hand.curve.segments.size() == want.curve.segments.size();
+  for (std::size_t i = 0; same_line && i < want.curve.segments.size(); ++i) {
+    for (std::size_t c = 0; c < 3; ++c) {
+      same_line = same_line &&
+                  bits(hand.curve.segments[i].control[c].x, want.curve.segments[i].control[c].x) &&
+                  bits(hand.curve.segments[i].control[c].y, want.curve.segments[i].control[c].y);
+    }
+  }
+  bool same_balls = hand.balls.size() == want.balls.size() && hand.line_count == want.line_count;
+  for (std::size_t i = 0; same_balls && i < want.balls.size(); ++i) {
+    const auto& x = hand.balls[i];
+    const auto& y = want.balls[i];
+    same_balls = x.single == y.single && x.ball_id == y.ball_id && bits(x.init.x0, y.init.x0) &&
+                 bits(x.init.y0, y.init.y0) && bits(x.init.vx, y.init.vx) &&
+                 bits(x.init.vy, y.init.vy);
+  }
+  const bool same_ends = bits(hand.line_p0.x, want.line_p0.x) && bits(hand.line_p1.x, want.line_p1.x) &&
+                         bits(hand.line_p0.y, want.line_p0.y) && bits(hand.line_p1.y, want.line_p1.y);
+  const bool same_w = bits(hand.pitch.field_half_width, want.pitch.field_half_width);
+  ed.reset();
+  const auto a = play_hash(by_hand, 30.0);
+  const auto b = play_hash(from_preset, 30.0);
+  std::printf("editor_check: Mirrored run by hand: the line bit for bit %s, ball line %s, balls "
+              "(places, throws) %s, zones' width %.17g %s; 30 s: %ld note-ons, hash %016llx; the "
+              "preset: %ld note-ons, hash %016llx\n",
+              same_line ? "yes" : "no", same_ends ? "yes" : "no", same_balls ? "yes" : "no",
+              hand.pitch.field_half_width, same_w ? "yes" : "no", a.note_on,
+              static_cast<unsigned long long>(a.hash), b.note_on,
+              static_cast<unsigned long long>(b.hash));
+  check(same_line && same_ends && same_balls && same_w && a.note_on > 100 && a.hash == b.hash,
+        "Mirrored run rebuilt by hand with the values gives its preset's setup and MIDI");
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   sizes();
@@ -3053,6 +3314,7 @@ int main() {
   proportions();
   real_double_clicks();
   deletable_rings();
+  single_balls();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

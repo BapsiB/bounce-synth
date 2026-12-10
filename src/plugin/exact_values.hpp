@@ -26,11 +26,15 @@ namespace bounce::plugin {
 
 // Which handle: the line's piece `segment` and its control (0 start, 1 middle, 2 end; a
 // joint is the end of one piece and the start of the next), or the ball line's end 0 / 1.
+// B7.9: or a single ball (`ball`, its index in the setup's balls): its place, or with
+// `throw_v` its throw, the start velocity (vx, vy) in world units a second.
 struct HandleRef {
   bool ball_line = false;
   int index = -1;   // the ball line's end (0 = P0, 1 = P1)
   int segment = -1; // the line's piece
   int control = -1; // 0 … 2
+  int ball = -1;
+  bool throw_v = false;
   bool valid_for(const LiveSetup& s) const;
 };
 bounce::core::curve::Vec2 handle_position(const LiveSetup& s, HandleRef h);
@@ -51,7 +55,8 @@ enum class ValuesResult {
   NoSuchHandle,
 };
 // Puts the handle at (x, y) exactly (each value clamped to `room` first), keeping a joint's
-// two copies equal bit for bit; a ball line end regenerates the line's balls. The caller
+// two copies equal bit for bit; a ball line end regenerates the line's balls. B7.9: a single
+// ball's place likewise; its throw clamped to ±kMaxThrowSpeed instead (single_balls.hpp). The caller
 // then normalises the setup as after a drag (sync_shared_controls, recompute_domain,
 // fit_zones).
 ValuesResult set_handle(LiveSetup& s, HandleRef h, double x, double y, double room_x_min,

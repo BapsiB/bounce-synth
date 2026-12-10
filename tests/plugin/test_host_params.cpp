@@ -79,7 +79,7 @@ std::vector<bounce::core::events::CollisionEvent> events_until(LivePlayback& pb,
 std::vector<MidiEmit> automated_run(const bounce::plugin::LiveSetup& setup, bool automate) {
   TestParams params;
   params.gravity = setup.gravity;
-  params.balls = setup.line_count;
+  params.balls = static_cast<int>(setup.balls.size()); // B7.9: every ball (D60)
   RtEngine engine(setup);
   engine.bind_params(&params);
   static MidiEmitBuffer out;

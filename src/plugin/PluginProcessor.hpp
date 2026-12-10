@@ -189,7 +189,7 @@ private:
   void syncSetupFromParamsLocked();
   // The parameters take the setup's gravity (clamped to the range) and line count. Not
   // under setup_mutex_: the host may be called back. Returns false if gravity was clamped.
-  bool pushSetupToParams(double gravity, int line_count);
+  bool pushSetupToParams(double gravity, int ball_total);
   void pushTransportToParams(bool follow_host, int restart_bars);
   // B2.3: note length and velocity, from and to their parameters. noteShapeFromParams()
   // only loads atomics: the audio thread calls it.
