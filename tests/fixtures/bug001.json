@@ -1,0 +1,29 @@
+{
+  "schema": "bounce-plugin-setup-v1",
+  "gravity": 11,
+  "domain_min": 0,
+  "domain_max": 12,
+  "line": {
+    "count": 9,
+    "p0": [1, 7],
+    "p1": [11, 7]
+  },
+  "curve": {
+    "family": "piecewise-bezier",
+    "segments": [
+      {"kind": "quadratic", "controls": [[0, 6], [3, 0.5], [6, 0.5]]},
+      {"kind": "quadratic", "controls": [[6, 0.5], [9, 0.5], [12, 6]]}
+    ]
+  },
+  "balls": [
+    {"ball_id": 0, "x": 1, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 1, "x": 2.25, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 2, "x": 3.5, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 3, "x": 4.75, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 4, "x": 6, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 5, "x": 7.25, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 6, "x": 8.5, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 7, "x": 9.75, "y": 7, "vx": 0, "vy": 0, "restitution": 1},
+    {"ball_id": 8, "x": 11, "y": 7, "vx": 0, "vy": 0, "restitution": 1}
+  ]
+}

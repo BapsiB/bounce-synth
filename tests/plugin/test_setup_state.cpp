@@ -188,7 +188,7 @@ TEST_CASE("B1.2 restored setup plays the same MIDI over 60 s") {
 
 TEST_CASE("B1.2 version 1 states (C-003/C-004) load as before") {
   const std::string path =
-      std::string(BOUNCE_SOURCE_DIR) + "/docs/03_TRACKS/C-004_plugin_shell/reports/bug001.json";
+      std::string(BOUNCE_SOURCE_DIR) + "/tests/fixtures/bug001.json";
   LiveSetup setup;
   std::string err;
   REQUIRE_MESSAGE(bounce::plugin::load_setup_json(path, setup, err), err);

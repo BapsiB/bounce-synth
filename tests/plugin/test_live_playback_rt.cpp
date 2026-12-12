@@ -99,7 +99,7 @@ TEST_CASE("B1.1 cached rt playback equals the pre-B1.1 live path: bug001 fixture
   LiveSetup setup;
   std::string err;
   const std::string path =
-      std::string(BOUNCE_SOURCE_DIR) + "/docs/03_TRACKS/C-004_plugin_shell/reports/bug001.json";
+      std::string(BOUNCE_SOURCE_DIR) + "/tests/fixtures/bug001.json";
   REQUIRE_MESSAGE(bounce::plugin::load_setup_json(path, setup, err), err);
   check_same("bug001", setup, 30.0, 1.0 / 120.0);
 }

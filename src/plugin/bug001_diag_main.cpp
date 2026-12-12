@@ -21,8 +21,8 @@ struct BallStats {
 } // namespace
 
 int main(int argc, char** argv) {
-  std::string fixture = "docs/03_TRACKS/C-004_plugin_shell/reports/bug001.json";
-  std::string out_path = "docs/03_TRACKS/C-004_plugin_shell/reports/bug001_diag.txt";
+  std::string fixture = "tests/fixtures/bug001.json";
+  std::string out_path = "build/bug001_diag.txt";
   double t_end = 5.0;
   std::string tag = "run";
   for (int i = 1; i < argc; ++i) {
