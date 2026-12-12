@@ -8,6 +8,16 @@
 #include <cstdlib>
 #include <ctime>
 
+#if JUCE_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace bounce::plugin {
 
 namespace {
@@ -20,6 +30,17 @@ double nowSeconds() {
 std::uint64_t PerfLog::threadCpuNs() noexcept {
 #if JUCE_MAC
   return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+#elif JUCE_WINDOWS
+  // Kernel + user time, in 100 ns units; Windows advances it by scheduler ticks (about
+  // 15.6 ms), so single paints and blocks read 0 or a whole tick: only sums mean much there.
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) {
+    return 0;
+  }
+  const auto ticks = [](const FILETIME& t) {
+    return (static_cast<std::uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
+  };
+  return (ticks(kernel) + ticks(user)) * 100ull;
 #else
   timespec ts{};
   clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);

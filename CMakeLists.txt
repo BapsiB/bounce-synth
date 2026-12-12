@@ -6,8 +6,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(MSVC)
-  message(FATAL_ERROR "MSVC is not a supported toolchain (targets: macOS arm64, Linux x86-64).")
+# CMake sets MSVC for clang-cl too (it takes MSVC's command line). Windows is built with
+# clang-cl only (D65); cl.exe has no equivalent of the engine's floating-point flags.
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  message(FATAL_ERROR "MSVC's cl.exe is not a supported toolchain; on Windows use clang-cl "
+    "(-T ClangCL). Targets: macOS arm64 and x86-64, Linux x86-64, Windows x64 (B6.6).")
 endif()
 
 include(config/fp-determinism.cmake)

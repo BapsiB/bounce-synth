@@ -184,8 +184,13 @@ target_link_libraries(bounce-plugin-ink PUBLIC bounce-core)
 bounce_apply_fp_determinism(bounce-plugin-ink)
 
 # Real-time trap (B1.1): a dylib that interposes malloc/free/locks/I-O and counts the
-# calls made by one armed thread. macOS only (dyld __interpose); a stub elsewhere.
-add_library(bounce-rt-trap SHARED rt_trap/rt_trap.c)
+# calls made by one armed thread. macOS only (dyld __interpose); a stub elsewhere, static
+# because a Windows DLL that exports nothing has no import library to link.
+if(APPLE)
+  add_library(bounce-rt-trap SHARED rt_trap/rt_trap.c)
+else()
+  add_library(bounce-rt-trap STATIC rt_trap/rt_trap.c)
+endif()
 target_include_directories(bounce-rt-trap PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/rt_trap)
 
 # Headless smoke (L-21 without display): live playback + JSON write + RT trap run.
