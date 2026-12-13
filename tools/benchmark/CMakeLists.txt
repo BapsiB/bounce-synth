@@ -5,15 +5,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 get_filename_component(root ../.. ABSOLUTE)
 include(${root}/config/fp-determinism.cmake)
+include(${root}/config/bounce-engine.cmake)
 set(core ${root}/src/core/bounce)
 set(plugin ${root}/src/plugin)
 add_library(measured STATIC
-  ${core}/curve/polynomial.cpp ${core}/curve/bezier.cpp
-  ${core}/numerics/double_double.cpp ${core}/engine/ballistic.cpp
-  ${core}/engine/vca.cpp ${core}/engine/collision_sim.cpp
-  ${plugin}/rt_collision.cpp ${plugin}/live_playback.cpp
-  ${plugin}/host_transport.cpp ${plugin}/rt_engine.cpp)
-target_include_directories(measured PUBLIC ${root}/src/core ${plugin})
+  ${plugin}/live_playback.cpp ${plugin}/host_transport.cpp ${plugin}/rt_engine.cpp)
+target_include_directories(measured PUBLIC ${plugin})
+target_link_libraries(measured PUBLIC bounce::engine)
 bounce_apply_fp_determinism(measured)
 add_executable(probe probe.cpp)
 target_link_libraries(probe PRIVATE measured)
@@ -30,7 +28,7 @@ if(DOCTEST_DIR)
     ${t}/test_main.cpp ${t}/test_rt_collision.cpp ${t}/test_live_playback_rt.cpp
     ${t}/test_presolve.cpp ${t}/test_rt_engine.cpp ${t}/test_tempo.cpp
     ${core}/scenario/calibration_loader.cpp ${core}/scenario/rational.cpp)
-  target_include_directories(live-tests PRIVATE ${DOCTEST_DIR})
+  target_include_directories(live-tests PRIVATE ${DOCTEST_DIR} ${root}/src/core)
   target_compile_definitions(live-tests PRIVATE BOUNCE_SOURCE_DIR="${root}")
   target_link_libraries(live-tests PRIVATE measured Threads::Threads)
   bounce_apply_fp_determinism(live-tests)

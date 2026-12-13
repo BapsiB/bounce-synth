@@ -71,14 +71,10 @@ public:
   // gets it (a whole program staged: ≈ 6 ms with 100 balls) at most once a frame, here,
   // called at each vertical blank before inkFrame(), and at release. True when it staged.
   bool handOverSetup();
-  // B6.1 (tools): the preset menu, and what the status line says now.
+  // B6.1 (tools): preset menu and editor diagnostics.
   PresetBar& presetBar() { return *preset_bar_; }
   juce::String statusText() const;
-  // B7.1: where the status line lies, and the band along the paper's foot where the note
-  // names are drawn (view coordinates, base size); the two never meet.
-  juce::Rectangle<int> statusBounds() const;
   juce::Rectangle<int> noteNamesBand() const;
-  int statusIdealWidth() const;
   bool setupPending() const noexcept { return setup_pending_; }
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.
@@ -141,12 +137,12 @@ public:
   // click on a point chooses it. On the keyboard: "The line's points" on the Tab path (after
   // the trace switch): Left / Right choose a point, Delete (Backspace) removes it, + (Insert)
   // splits the piece after it at its middle. Only while stopped (the handles are hidden while
-  // playing); what cannot be done says why in the status line. Each edit is handed to the
+  // playing); what cannot be done says why in the diagnostic text. Each edit is handed to the
   // processor at once. Tools call these as the mouse and the keys do; true when the line changed.
   // B7.5: the starting shapes (line_shapes.hpp), from the header's Shapes menu (left of
   // play; Enter or space opens it). Only while stopped. The shape replaces the line, fitted
   // around the balls; Steps in time also sets the ball line and the ball count. Handed to the
-  // processor at once; the status line says what was made. Tools call applyShape as the menu
+  // processor at once; the diagnostic text says what was made. Tools call applyShape as the menu
   // does; true when the line changed.
   void showShapesMenu();
   bool applyShape(LineShape shape, int steps);
@@ -172,7 +168,7 @@ public:
   // the paper with its x and y as text (exact_values.hpp: shown exactly when 4 decimals do
   // it). Tab moves between the two; Enter puts the handle there exactly (only the fields
   // edited are read: an untouched rounded value is kept as it was), Escape leaves it; a click
-  // elsewhere applies too. Not a number: the box stays and the status line says so. Past the
+  // elsewhere applies too. Not a number: the box stays and the diagnostic text says so. Past the
   // drag's room: on its edge, and said. Only while stopped; handed over at once. A plain
   // double-click keeps B7.4's meaning (the user: "Alt+double-click").
   // On "The line's points", Shift + Left / Right walk every handle of the line, the pieces'
@@ -302,7 +298,7 @@ private:
   // B7.4: after a point was added or removed: the line normalised, handed over, redrawn.
   void lineEdited();
   void lineNotice(LineEditResult why);
-  // What the status line says for `ms` (an edit's reason or result).
+  // What the diagnostic text says for `ms` (an edit's reason or result).
   void say(const juce::String& text, double ms = 4000.0);
   HandleRef refOf(HandleId h) const;
   // B7.7: the line's point p (line_edit.hpp's numbering) as a handle.
@@ -458,7 +454,7 @@ private:
   GlyphButton trace_btn_;
   GlyphButton shapes_btn_; // B7.5: left of play
   // B6.1: the preset menu, between reset and the trace switch; what it says on loading or
-  // saving shows in the status line for a few seconds.
+  // saving shows in the diagnostic text for a few seconds.
   std::unique_ptr<PresetBar> preset_bar_;
   juce::String notice_;
   double notice_until_ms_ = 0.0;
@@ -507,8 +503,6 @@ private:
   Caption* restart_caption_ = nullptr;
   WordChoice* restart_words_ = nullptr;
   Caption* bars_caption_ = nullptr;
-  // The status line beneath the header controls.
-  Caption* status_ = nullptr;
   // B5.2: last, so it stops calling inkFrame() before anything else goes.
   juce::VBlankAttachment vblank_;
   PerfLog* perf_ = nullptr; // B1.7: the editor's, when BOUNCE_PERF_LOG is set

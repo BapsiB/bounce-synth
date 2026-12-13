@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "rt_engine.hpp"
 
-#include "fp_env.hpp"
+#include "bounce/live/fp_env.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +50,7 @@ void RtEngine::destroy(Command* cmd) {
 }
 
 std::uint64_t RtEngine::load(const LiveSetup& setup, bool run) {
-  const ScopedIeeeSubnormals ieee; // prime() solves contacts here: same FP mode as process()
+  const bounce::live::ScopedIeeeSubnormals ieee; // prime() solves contacts here: same FP mode as process()
   auto* program = new RtProgram();
   program->playback.reset(setup);
   if (run) {
@@ -66,7 +66,7 @@ std::uint64_t RtEngine::load(const LiveSetup& setup, bool run) {
 std::uint64_t RtEngine::pause() { return publish(new Command{nullptr, false, 0}); }
 
 std::uint64_t RtEngine::stage(const LiveSetup& setup) {
-  const ScopedIeeeSubnormals ieee;
+  const bounce::live::ScopedIeeeSubnormals ieee;
   auto* program = new RtProgram();
   program->playback.reset(setup);
   program->playback.prime(); // a start that keeps this setup's values uses these contacts
@@ -386,7 +386,7 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
 
 void RtEngine::process(int n_samples, double sample_rate, MidiEmitBuffer& out,
                        const HostPosition* host) noexcept {
-  const ScopedIeeeSubnormals ieee; // the physics keeps subnormals whatever the host set
+  const bounce::live::ScopedIeeeSubnormals ieee; // the physics keeps subnormals whatever the host set
   out.clear();
   cues_.clear();
   pick_up(out);

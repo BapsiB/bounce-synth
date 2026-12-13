@@ -59,7 +59,7 @@ add_executable(bounce-view
   "${BOUNCE_VIEW_STAMP_HEADER}"
 )
 add_dependencies(bounce-view bounce-view-stamp)
-target_link_libraries(bounce-view PRIVATE bounce-core ${SDL2_LIBS_LIST})
+target_link_libraries(bounce-view PRIVATE bounce-scenario ${SDL2_LIBS_LIST})
 target_include_directories(bounce-view PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_CURRENT_BINARY_DIR}

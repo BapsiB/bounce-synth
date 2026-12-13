@@ -9,7 +9,7 @@
 //   are serialised by a mutex the audio thread never touches). It builds programs
 //   (allocates), publishes commands, reads the display, frees retired programs.
 // - audio side: process(). Never allocates, frees, locks, blocks or throws. It runs the
-//   physics with IEEE subnormals kept (fp_env.hpp), as the engine's gates do. It picks up
+//   physics with IEEE subnormals kept (bounce/live/fp_env.hpp), as the engine's gates do. It picks up
 //   the newest command with one atomic exchange, and hands the program it replaces back
 //   through a lock-free ring for the control side to free.
 

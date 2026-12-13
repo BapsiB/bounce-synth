@@ -30,7 +30,7 @@ Squaring $t$ can produce a term in $u^4$, so there can be up to four isolated in
 
 ![The ball leaves the bowl at u = 0.25 and returns at u = 0.75. Only the second intersection produces a new note.](assets/research/bezier-flight.svg)
 
-The [live solver](src/plugin/rt_collision.cpp) first searches in time. When the gap between ball and floor changes sign, it halves the interval repeatedly, then uses up to three Newton steps to refine the impact time. If that search finds no hit, it searches along each Bézier segment using the equation above. It keeps the earliest valid future contact.
+The external engine’s live Bézier solver (`src/live/rt_collision.cpp` in the engine checkout) first searches in time. When the gap between ball and floor changes sign, it halves the interval repeatedly, then uses up to three Newton steps to refine the impact time. If that search finds no hit, it searches along each Bézier segment using the equation above. It keeps the earliest valid future contact.
 
 At impact, the component of velocity parallel to the floor stays unchanged. The perpendicular component reverses and is multiplied by the restitution coefficient $e$. For a unit surface normal $\mathbf n$ and incoming velocity $\mathbf v$, the outgoing velocity is
 

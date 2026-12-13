@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // D37: the real-time collision search must equal the frozen engine's, bit for bit.
 #include "plugin_test_util.hpp"
-#include "rt_collision.hpp"
+#include "bounce/live/rt_collision.hpp"
 
 #include <doctest/doctest.h>
 
@@ -28,7 +28,7 @@ void compare_one(const bounce::core::curve::CompiledPiecewiseBezier& curve,
   const BallCollisionStep want = bounce::core::engine::step_ball_next_collision_bezier(
       curve, init, x_min, x_max, depart_segment, depart_s);
   const BallCollisionStep got =
-      bounce::plugin::rt::step_ball_next_collision_bezier(curve, init, x_min, x_max, depart_segment,
+      bounce::live::rt::step_ball_next_collision_bezier(curve, init, x_min, x_max, depart_segment,
                                                           depart_s);
   ++tally.cases;
   if (want.found) {

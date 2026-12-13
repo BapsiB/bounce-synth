@@ -29,11 +29,7 @@
 //      keeps the preset and whether it was edited; damaged or old files say so on the paper
 //      and change nothing, or load as far as they can. Uses a temporary preset folder
 //      (BOUNCE_PRESET_DIR), never the user's.
-//   9. B7.1: the status line says only why: no counter (time, hits, balls, tempo, bar) in any
-//      state; each reason shows in its state, driven through the real processor (stopped:
-//      the hint to drag the line; playing: nothing; a ball count waiting for the next Play;
-//      Tempo lock waiting; host stopped; host playing: nothing); at 0.75, 1, 1.5 and 2× it
-//      lies clear of the note names' band, and its longest text fits its width.
+//   9. Editor diagnostics across playback and host states.
 //  10. B7.3: Custom notes on the keyboard strip, through the real processor and editor: the
 //      strip takes the focus (right after Scale on the Tab path) in Position mode; a
 //      click on a key turns its note off and on in the processor, a drag still moves the Root,
@@ -43,8 +39,8 @@
 //      while playing is heard from the next hits.
 //  11. B7.2: where each note is, in the real editor: the guide drawn follows the Pitch settings
 //      (its zones the processor's, one key per zone and side); every line drawn starts on the
-//      keyboard and ends on the curve at a zone edge; Classic shows nothing; the keyboard's
-//      band stays clear of the status line; the cached overlay is blitted wherever it has ink
+//      keyboard and ends on the curve at a zone edge; Classic shows nothing;
+//      the cached overlay is blitted wherever it has ink
 //      (the area known from what is drawn holds every inked pixel).
 //  12. B7.11: the note zones' width: the grips stand on the keyboard's ends (the right one on
 //      the Tab path after keyboard); a grip dragged sets W where it is let go (both ends
@@ -55,7 +51,7 @@
 //  13. B7.4: points added and removed in the real editor: a double-click on the line splits the
 //      piece there (the processor holds the new line at once, the new joint chosen); a
 //      double-click on that joint removes it (the line as it was, to the last bits); on an end:
-//      refused, the status line says why; off the line or while playing: nothing. A click on a
+//      refused, the diagnostic text says why; off the line or while playing: nothing. A click on a
 //      joint then Delete removes it. "The line's points" is on the Tab path after the trace
 //      switch: Left / Right choose, + adds, Delete removes; a joint dragged within 4 px of a note
 //      zone's edge lands on it exactly (8 px off: not); up to 64 pieces (the 65th refused,
@@ -150,8 +146,8 @@ void sizes() {
                 "scale %.3f, ink density %.2f (headless display 1x), paper %d x %d device px\n",
                 s, ed->getWidth(), ed->getHeight(), ed->viewScale(), k, density,
                 ed->inkCanvas().buffer().device_width(), ed->inkCanvas().buffer().device_height());
-    check(ed->view().statusBounds().getBottom() <= ed->inkCanvas().getY() &&
-              ed->inkCanvas().getHeight() == 430, "status stays above the taller paper");
+    check(ed->inkCanvas().getY() == 50 && ed->inkCanvas().getHeight() == 444,
+          "the paper starts directly below the header controls");
     check(ed->getWidth() == w && ed->getHeight() == h, "opens at the saved size");
     check(std::abs(ed->viewScale() - s) < 1e-9 && std::abs(k - s) < 1e-6,
           "the view and its canvas are scaled as a whole");
@@ -401,8 +397,8 @@ void part_hits() {
 
   // What the parts cost this thread, painted at 2x: the header and the whole rack (an
   // opening or a resize), and a tick's share: the parts that move or light up at the view's
-  // timer (the fall, the playhead; the rings, keys, curve and grid while hits are fresh) and
-  // the status line. Measured, not checked. B1.7: twice, in JUCE's software renderer and
+  // timer (the fall, the playhead; the rings, keys, curve and grid while hits are fresh).
+  // Measured, not checked. B1.7: twice, in JUCE's software renderer and
   // through CoreGraphics (the path a window on macOS paints with).
   auto timed_in = [&](const juce::RectangleList<int>& clip, const char* what,
                       const juce::ImageType& type, const char* renderer) {
@@ -437,7 +433,7 @@ void part_hits() {
   std::printf("editor_check: the newest hit is %.0f ms old when the parts are painted\n",
               fresh * 1000.0);
   {
-    juce::RectangleList<int> all(juce::Rectangle<int>(0, 0, BounceView::kBaseWidth, 56));
+    juce::RectangleList<int> all(juce::Rectangle<int>(0, 0, BounceView::kBaseWidth, view.inkCanvas().getY()));
     all.add({0, 438, BounceView::kBaseWidth, 266}); // not the paper between them
     timed(all, "the header and the rack");
   }
@@ -451,7 +447,6 @@ void part_hits() {
         tick.add(c->getBounds());
       }
     }
-    tick.add(view.statusBounds()); // the status line
     timed(tick, "a tick's parts (lit by hits)");
   }
   proc.releaseResources();
@@ -751,7 +746,7 @@ void paint_caches() {
   const bool plain_off = !InkLookAndFeel::forText(f, "Fixed 100 ms").getFallbackEnabled();
   const bool status_off = !InkLookAndFeel::forText(f, status).getFallbackEnabled();
   const bool cjk_on = InkLookAndFeel::forText(f, juce::String::fromUTF8("\xe9\x9f\xb3")).getFallbackEnabled();
-  std::printf("editor_check: fallback off for plain text: %s, for the status line: %s; kept on "
+  std::printf("editor_check: fallback off for plain text: %s, for the diagnostic text: %s; kept on "
               "for a character the font lacks: %s\n",
               plain_off ? "yes" : "no", status_off ? "yes" : "no", cjk_on ? "yes" : "no");
   check(plain_off && cjk_on, "the font helper keeps fallback only where the font lacks a character");
@@ -940,8 +935,8 @@ public:
   juce::Optional<PositionInfo> getPosition() const override { return info; }
 };
 
-void status_line() {
-  std::printf("-- the status line\n");
+void editor_diagnostics() {
+  std::printf("-- the diagnostic text\n");
   using namespace bounce::plugin;
   constexpr int kBlock = 512;
   constexpr double kRate = 48000.0;
@@ -990,7 +985,6 @@ void status_line() {
   // with a host
   // stopped (every reason at once: the longest the line gets), then playing.
   juce::String everything;
-  int everything_w = 0;
   {
     BounceAudioProcessor proc;
     FakePlayHead head;
@@ -1012,7 +1006,6 @@ void status_line() {
     auto ed = open_editor(proc);
     run(proc, 4);
     everything = said(ed->view(), "host stopped, tempo lock waiting:");
-    everything_w = ed->view().statusIdealWidth();
     head.info.setIsPlaying(true);
     run(proc, 8);
     lock_waiting = said(ed->view(), "tempo lock waiting, playing:");
@@ -1055,39 +1048,6 @@ void status_line() {
   check(host_stopped.startsWith("host stopped: start the host to play"),
         "host stopped says so");
   check(host_playing.isEmpty(), "host playing with nothing to explain: nothing shows");
-
-  // Where it lies: at every size, clear of the note names; the longest text fits.
-  {
-    BounceAudioProcessor proc;
-    auto ed = open_editor(proc);
-    const auto sb = ed->view().statusBounds();
-    const auto nb = ed->view().noteNamesBand();
-    std::printf("editor_check: status line at (%d, %d) %d x %d px; note names' band at (%d, %d) "
-                "%d x %d px; every reason at once is %d px wide\n",
-                sb.getX(), sb.getY(), sb.getWidth(), sb.getHeight(), nb.getX(), nb.getY(),
-                nb.getWidth(), nb.getHeight(), everything_w);
-    check(everything.contains("host stopped") && everything.contains("tempo lock waiting") &&
-              everything.contains("drag the line"),
-          "the reasons add up: host stopped, Tempo lock waiting and the hint together");
-    check(everything_w > 0 && everything_w <= sb.getWidth(),
-          "every reason at once fits the status line's width");
-  }
-  bool apart = true;
-  for (const double s : {0.75, 1.0, 1.5, 2.0}) {
-    BounceAudioProcessor proc;
-    ViewPrefs v = proc.viewPrefs();
-    v.scale = s;
-    proc.setViewPrefs(v);
-    auto ed = open_editor(proc);
-    auto& view = ed->view();
-    const auto t = view.getTransform();
-    const auto st = view.statusBounds().toFloat().transformedBy(t);
-    const auto names = view.noteNamesBand().toFloat().transformedBy(t);
-    std::printf("editor_check: at %.2fx: status line y %.1f-%.1f px, note names y %.1f-%.1f px\n",
-                s, st.getY(), st.getBottom(), names.getY(), names.getBottom());
-    apart = apart && !st.intersects(names);
-  }
-  check(apart, "the status line never meets the note names (0.75 to 2x)");
 }
 
 // B7.3: the Custom notes, by mouse and keyboard, saved and played.
@@ -1381,11 +1341,6 @@ void note_guide() {
               ink_outside, stale);
   check(ink_outside == 0 && stale == 0,
         "the overlay is blitted wherever it has ink, and never stale (A, drag, minor, Classic, off)");
-
-  // The keyboard's band, at every size, stays clear of the status line (B7.1's check 9 runs
-  // with the guide on too).
-  check(!view.statusBounds().intersects(view.noteNamesBand()),
-        "the keyboard's band and the status line never meet");
 }
 
 } // namespace
@@ -2334,7 +2289,7 @@ void exact_values() {
 // between its neighbours lands there exactly and the paper says so; with ⌘ held (or pressed
 // once it landed) it goes where the hand puts it; an exact snap nearer than the proportion
 // wins, and where the two fall on one place both are said; a middle handle is centred on its
-// piece; while dragging, the status line says how to place a point freely.
+// piece; while dragging, the diagnostic text says how to place a point freely.
 void proportions() {
   std::printf("-- proportions (B7.8)\n");
   namespace curve = bounce::core::curve;
@@ -2451,7 +2406,7 @@ void proportions() {
             snapped.pr.x.kind == bounce::plugin::ProportionKind::Pieces,
         "a joint held near 1/3 lands there exactly and the paper says \"its pieces 1 : 2 wide\"");
   check(snapped.status.contains(juce::String::fromUTF8("hold \xe2\x8c\x98")),
-        "while dragging, the status line says how to place it freely");
+        "while dragging, the diagnostic text says how to place it freely");
 
   // B: the same with ⌘ held: no snap; then ⌘ pressed after it landed, and let go.
   default_line(1);
@@ -2908,9 +2863,9 @@ void deletable_rings() {
         "each of a split line's 3 handles, double-clicked through the window: its piece straight, "
         "the handle on the chord's middle bit for bit, no handle shown there");
   check(all_kept, "every other control of the line kept bit for bit");
-  check(said, "the status line says the piece was straightened");
+  check(said, "the diagnostic text says the piece was straightened");
 
-  // 3. A click on a handle, then Delete: the status line and the screen reader say a handle.
+  // 3. A click on a handle, then Delete: the diagnostic text and the screen reader say a handle.
   {
     BounceAudioProcessor proc;
     auto ed = split_default(proc);
@@ -2934,10 +2889,10 @@ void deletable_rings() {
     check(chosen && piece_straight(line1.segments[1]) && kept(line0, line1, 1),
           "a click on a handle, then Delete: its piece straight, the rest bit for bit");
     check(status_handle.startsWith("a handle") && reader_handle.contains("handle bending piece 2"),
-          "a handle chosen: the status line and the screen reader say it is a handle");
+          "a handle chosen: the diagnostic text and the screen reader say it is a handle");
     check(status_point.startsWith("a point on the line") &&
               reader_point.contains("on the line: a joint"),
-          "a point chosen: the status line and the screen reader say it is a point");
+          "a point chosen: the diagnostic text and the screen reader say it is a point");
   }
 
   // 4. The keyboard on "The line's points": Shift + Right to a handle, Delete, Delete again.
@@ -3443,7 +3398,7 @@ int main() {
   drag_handover();
   paint_caches();
   presets();
-  status_line();
+  editor_diagnostics();
   custom_notes();
   note_guide();
   zone_width();

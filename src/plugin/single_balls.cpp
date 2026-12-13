@@ -175,30 +175,12 @@ Vec2 throw_from_tip(const LiveBallSpec& b, Vec2 tip) {
 }
 
 FirstFlight first_flight(const LiveSetup& s, int ball, double g) {
-  FirstFlight out;
   if (ball < 0 || ball >= static_cast<int>(s.balls.size()) || !(g > 0.0)) {
-    return out;
+    return {};
   }
-  LiveSetup one = s;
-  one.gravity = g;
-  one.balls = {s.balls[static_cast<std::size_t>(ball)]};
-  one.balls.front().ball_id = 0;
-  one.balls.front().init.g = g;
-  one.spare_singles.clear();
-  one.extra_lines.clear();
-  one.line_count = one.balls.front().single ? 0 : 1;
-  LivePlayback pb;
-  pb.reset(one);
-  pb.advance_to(0.0); // solves the first contact and keeps it as the next one ahead
-  double t = 0.0;
-  if (!pb.peek_next_event_time(t) || !std::isfinite(t)) {
-    return out;
-  }
-  out.hit = true;
-  out.t = t;
-  const auto at = bounce::core::engine::position_at_time(one.balls.front().init, t);
-  out.at = {at.x, at.y};
-  return out;
+  const auto& launch = s.balls[static_cast<std::size_t>(ball)];
+  return bounce::live::first_flight(
+      {s.curve, g, {{launch.ball_id, launch.init, launch.restitution}}}, 0, g);
 }
 
 } // namespace bounce::plugin

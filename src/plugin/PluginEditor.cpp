@@ -24,8 +24,8 @@ juce::Colour paper_colour(ink::Paper p) {
   return juce::Colour(c.r, c.g, c.b);
 }
 
-// Logical pixels at 1×. Keep the status line above the drawing, clear of the balls.
-constexpr int kHeaderHeight = 64;
+// Logical pixels at 1×.
+constexpr int kHeaderHeight = 50;
 constexpr int kPaperX = 12;
 constexpr int kPaperW = BounceView::kBaseWidth - 2 * kPaperX;
 constexpr int kRackH = 196;
@@ -43,7 +43,7 @@ constexpr float kOctaveRuleAlpha = 0.26f;
 constexpr float kLitLineAlpha = 0.55f;
 constexpr int kLitLevels = 16; // B7.2: the steps a lit key's fade is drawn in
 // B7.6: a point closer to the paper's edge than this (px) is pinned; pinned, it is drawn this
-// far in from the sides, under the status line at the top and over the keyboard at the foot,
+// far in from the sides, from the top and over the keyboard at the foot,
 // its mark between it and the edge; and it moves once dragged this far, by the mouse's motion.
 constexpr float kPinVisiblePx = 6.0f;
 constexpr float kPinSidePx = 16.0f;
@@ -561,7 +561,7 @@ void BounceView::ballsEdited() {
   if (ball_keys_ != nullptr) {
     ball_keys_->describe();
   }
-  updateParts(); // the Balls number and the status line now
+  updateParts(); // the Balls number now
   repaint(canvasBounds());
 }
 
@@ -1163,7 +1163,7 @@ HandleRef BounceView::pointRef(int p) const {
 void BounceView::say(const juce::String& text, double ms) {
   notice_ = text;
   notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + ms;
-  updateParts(); // the status line now, not at the next tick
+  updateParts();
 }
 
 bool BounceView::openValues(HandleRef h) {
@@ -1447,7 +1447,7 @@ bool BounceView::applyShape(LineShape shape, int steps) {
   auto say = [this](const juce::String& text) {
     notice_ = text;
     notice_until_ms_ = juce::Time::getMillisecondCounterHiRes() + 6000.0;
-    updateParts(); // the status line now, not at the next tick
+    updateParts();
   };
   if (proc_.isPlaying()) {
     say("pause to change the line");
@@ -1820,7 +1820,6 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     bars_caption_->setVisible(false);
   }
 
-  status_ = &caption({}, part_type::kSmall, 0.45f);
   key_struck_.fill(-1.0e9); // B7.2: no key struck yet
 
   // Keyboard: Tab runs through the header, then the panels from left to right, top down.
@@ -1846,7 +1845,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   overlay_playing_ = proc_.isPlaying();
   overlay_pitch_ = edit_setup_.pitch;
   updateParts();
-  // B5.2: the timer keeps the status line and the parts; the canvas moves at the display's
+  // B5.2: the timer keeps the parts; the canvas moves at the display's
   // vertical blank, and only when something on it moved.
   startTimerHz(30);
   // Our own clock, not the vblank's: its time base is per display (B5.3 rakes in time).
@@ -3099,8 +3098,6 @@ void BounceView::resized() {
   preset_bar_->setBounds(kBaseWidth / 2 + 70, 8, 400, 34); // B6.1: right of reset
 
   ink_canvas_.setBounds(canvasBounds());
-  // Keep the drawing and keyboard clear of the status text.
-  status_->setBounds(statusBounds());
   layoutZoneGrips(); // B7.11
   line_points_->setBounds(canvasBounds()); // B7.4: takes no click
   ball_keys_->setBounds(canvasBounds());   // B7.9: nor this
@@ -3565,8 +3562,8 @@ void BounceView::timerCallback() {
   updateParts();
 }
 
-// B5.9: the parts' context (the tempo, the mapping, the fall), which parts apply now, and
-// the status line; then every part reads its parameters again.
+// B5.9: the parts' context (the tempo, the mapping, the fall), which parts apply now,
+// then every part reads its parameters again.
 void BounceView::updateParts() {
   const auto& shown = proc_.pullDisplay();
   auto& params = proc_.parameters();
@@ -3650,82 +3647,6 @@ void BounceView::updateParts() {
   play_btn_.setEnabled(!shown.host_in_charge);
   play_btn_.setPlaying(proc_.isPlaying());
 
-  // The status line (B7.1): only why the paper does what it does, or nothing. No counters
-  // (time, hits, balls, tempo: the paper and the rack show those).
-  {
-    juce::StringArray why;
-    if (shown.host_in_charge && !shown.host_playing) {
-      why.add("host stopped: start the host to play");
-    }
-    if (shown.lock_on && !shown.lock_active) {
-      why.add("tempo lock waiting: no line under the ball line at the centre");
-    }
-    // Nothing changes without a visible reason: a ball count set while running waits for
-    // the next Play (or the host's next start or restart), and says so.
-    if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
-        shown.ball_count != static_cast<int>(edit_setup_.balls.size())) {
-      why.add(juce::String(static_cast<int>(edit_setup_.balls.size())) + " balls from the next " +
-              (shown.host_in_charge ? "restart" : "Play"));
-    }
-    if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drag_.throw_head &&
-        is_single(edit_setup_, drag_.ball)) {
-      // B7.9: the throw as it is aimed.
-      const auto& init = edit_setup_.balls[static_cast<std::size_t>(drag_.ball)].init;
-      why.add(init.vx == 0.0 && init.vy == 0.0
-                  ? juce::String("at rest: it drops straight down")
-                  : "thrown at vx " + speed_text(init.vx) + ", vy " + speed_text(init.vy) +
-                        " a second" +
-                        (flight_.hit ? "; first hit after " + juce::String(flight_.t, 2) + " s"
-                                     : juce::String("; it meets no line")));
-    } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_line_ >= 0) {
-#if JUCE_MAC
-      why.add(juce::String::fromUTF8(
-          "let go to put it back on the ball line; hold \xe2\x8c\x98 to keep it single"));
-#else
-      why.add("let go to put it back on the ball line; hold Ctrl to keep it single");
-#endif
-    } else if (!proc_.isPlaying() && drag_.valid() && drag_moved_) {
-      // B7.8 (D58): while a point is dragged, how to put it down without the snaps.
-#if JUCE_MAC
-      why.add(juce::String::fromUTF8("hold \xe2\x8c\x98 to place it freely, without snapping"));
-#else
-      why.add("hold Ctrl to place it freely, without snapping");
-#endif
-    } else if (!proc_.isPlaying()) {
-      // B7.12 (D59): which kind is chosen, and what Delete does to it.
-      const int n = line_point_count(edit_setup_.curve);
-      const int p = selected_point_;
-      const int m = selected_middle_;
-      if (is_single(edit_setup_, selected_ball_)) {
-        // B7.9: a single ball, or its throw.
-        why.add(selected_throw_
-                    ? "its throw: drag the head to aim it; Delete stops it; Alt-double-click "
-                      "to type vx and vy"
-                    : "a single ball: drag it; drag its head to throw it; Delete removes it; "
-                      "drop it on the ball line to give it back");
-      } else if (p >= 0 && p < n) {
-        why.add(is_line_joint(edit_setup_.curve, p)
-                    ? "a point on the line: drag it; Delete removes it, its two pieces become one"
-                    : "an end of the line: drag it; the line keeps its two ends");
-      } else if (m >= 0 && m < n - 1 && middleShown(m)) {
-        why.add("a handle, bending its piece: drag it; Delete puts the piece straight");
-      } else if (m >= 0 && m < n - 1) {
-        why.add("piece " + juce::String(m + 1) +
-                " is straight: drag its middle to bend it, or Enter to type its handle");
-      } else {
-        // B7.9: and the balls (a ball of the ball line dragged off it is single).
-        why.add("Drag empty space to draw a ball line, drag the line's handles or pull a ball free. "
-                "Double-click to edit points, Alt-double-click for values.");
-      }
-    }
-    juce::String s = why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
-    // B6.1: what a preset's load or save said, for a few seconds.
-    if (juce::Time::getMillisecondCounterHiRes() < notice_until_ms_) {
-      s = notice_;
-    }
-    status_->setText(s);
-  }
-
   for (auto* p : parts_) {
     if (p->isVisible()) {
       p->refresh();
@@ -3733,10 +3654,78 @@ void BounceView::updateParts() {
   }
 }
 
-juce::String BounceView::statusText() const { return status_->text(); }
-
-juce::Rectangle<int> BounceView::statusBounds() const {
-  return {kPaperX + 10, kHeaderHeight - 18, kPaperW - 20, 16};
+// Diagnostics for the editor checks and benchmark only.
+juce::String BounceView::statusText() const {
+  if (juce::Time::getMillisecondCounterHiRes() < notice_until_ms_) {
+    return notice_;
+  }
+  const auto& shown = proc_.display();
+  juce::StringArray why;
+  if (shown.host_in_charge && !shown.host_playing) {
+    why.add("host stopped: start the host to play");
+  }
+  if (shown.lock_on && !shown.lock_active) {
+    why.add("tempo lock waiting: no line under the ball line at the centre");
+  }
+  // Nothing changes without a visible reason: a ball count set while running waits for
+  // the next Play (or the host's next start or restart), and says so.
+  if (proc_.isPlaying() && proc_.displayIsCurrent() && shown.running &&
+      shown.ball_count != static_cast<int>(edit_setup_.balls.size())) {
+    why.add(juce::String(static_cast<int>(edit_setup_.balls.size())) + " balls from the next " +
+            (shown.host_in_charge ? "restart" : "Play"));
+  }
+  if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drag_.throw_head &&
+      is_single(edit_setup_, drag_.ball)) {
+    // B7.9: the throw as it is aimed.
+    const auto& init = edit_setup_.balls[static_cast<std::size_t>(drag_.ball)].init;
+    why.add(init.vx == 0.0 && init.vy == 0.0
+                ? juce::String("at rest: it drops straight down")
+                : "thrown at vx " + speed_text(init.vx) + ", vy " + speed_text(init.vy) +
+                      " a second" +
+                      (flight_.hit ? "; first hit after " + juce::String(flight_.t, 2) + " s"
+                                   : juce::String("; it meets no line")));
+  } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_line_ >= 0) {
+#if JUCE_MAC
+    why.add(juce::String::fromUTF8(
+        "let go to put it back on the ball line; hold \xe2\x8c\x98 to keep it single"));
+#else
+    why.add("let go to put it back on the ball line; hold Ctrl to keep it single");
+#endif
+  } else if (!proc_.isPlaying() && drag_.valid() && drag_moved_) {
+    // B7.8 (D58): while a point is dragged, how to put it down without the snaps.
+#if JUCE_MAC
+    why.add(juce::String::fromUTF8("hold \xe2\x8c\x98 to place it freely, without snapping"));
+#else
+    why.add("hold Ctrl to place it freely, without snapping");
+#endif
+  } else if (!proc_.isPlaying()) {
+    // B7.12 (D59): which kind is chosen, and what Delete does to it.
+    const int n = line_point_count(edit_setup_.curve);
+    const int p = selected_point_;
+    const int m = selected_middle_;
+    if (is_single(edit_setup_, selected_ball_)) {
+      // B7.9: a single ball, or its throw.
+      why.add(selected_throw_
+                  ? "its throw: drag the head to aim it; Delete stops it; Alt-double-click "
+                    "to type vx and vy"
+                  : "a single ball: drag it; drag its head to throw it; Delete removes it; "
+                    "drop it on the ball line to give it back");
+    } else if (p >= 0 && p < n) {
+      why.add(is_line_joint(edit_setup_.curve, p)
+                  ? "a point on the line: drag it; Delete removes it, its two pieces become one"
+                  : "an end of the line: drag it; the line keeps its two ends");
+    } else if (m >= 0 && m < n - 1 && middleShown(m)) {
+      why.add("a handle, bending its piece: drag it; Delete puts the piece straight");
+    } else if (m >= 0 && m < n - 1) {
+      why.add("piece " + juce::String(m + 1) +
+              " is straight: drag its middle to bend it, or Enter to type its handle");
+    } else {
+      // B7.9: and the balls (a ball of the ball line dragged off it is single).
+      why.add("Drag empty space to draw a ball line, drag the line's handles or pull a ball free. "
+              "Double-click to edit points, Alt-double-click for values.");
+    }
+  }
+  return why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));
 }
 
 juce::Rectangle<int> BounceView::noteNamesBand() const {
@@ -3746,8 +3735,6 @@ juce::Rectangle<int> BounceView::noteNamesBand() const {
   const int h = guide_look_ == guide::Look::Keys ? static_cast<int>(guide::kKeysBand) : kNoteNameH;
   return canvas.withTop(canvas.getBottom() - 1 - h);
 }
-
-int BounceView::statusIdealWidth() const { return status_->idealWidth(); }
 
 bool BounceView::keyPressed(const juce::KeyPress& k) {
   // Space plays and pauses, unless the host runs the balls (then the key is the host's).

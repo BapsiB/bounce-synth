@@ -23,7 +23,7 @@ add_executable(bounce-studio
   main.cpp
   studio.cpp
 )
-target_link_libraries(bounce-studio PRIVATE bounce-core ${SDL2_LIBS_LIST})
+target_link_libraries(bounce-studio PRIVATE bounce-scenario ${SDL2_LIBS_LIST})
 target_include_directories(bounce-studio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(bounce-studio PRIVATE ${SDL2_CFLAGS_LIST})
 bounce_apply_fp_determinism(bounce-studio)

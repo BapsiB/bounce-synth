@@ -110,12 +110,9 @@ target_sources(BouncePlugin
     presets.hpp
     ${_presets_cpp}
     collision_midi.hpp
-    fp_env.hpp
     host_transport.cpp
     host_transport.hpp
     rt_buffers.hpp
-    rt_collision.cpp
-    rt_collision.hpp
     rt_engine.cpp
     rt_engine.hpp
 )
@@ -136,7 +133,7 @@ target_compile_definitions(BouncePlugin
 
 target_link_libraries(BouncePlugin
   PRIVATE
-    bounce-core
+    bounce::engine
     bounce-plugin-ink
     BounceFonts
     juce::juce_audio_utils
@@ -164,11 +161,10 @@ add_library(bounce-plugin-live STATIC
   presets.cpp
   ${_presets_cpp}
   single_balls.cpp
-  rt_collision.cpp
   rt_engine.cpp
 )
 target_include_directories(bounce-plugin-live PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(bounce-plugin-live PUBLIC bounce-core)
+target_link_libraries(bounce-plugin-live PUBLIC bounce::engine)
 bounce_apply_fp_determinism(bounce-plugin-live)
 
 # B5.2: the ink buffer and the scene drawn in it (JUCE-free; the editor's InkCanvas holds
@@ -181,7 +177,7 @@ add_library(bounce-plugin-ink STATIC
   note_guide.cpp
 )
 target_include_directories(bounce-plugin-ink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(bounce-plugin-ink PUBLIC bounce-core)
+target_link_libraries(bounce-plugin-ink PUBLIC bounce::engine)
 bounce_apply_fp_determinism(bounce-plugin-ink)
 
 # Real-time trap (B1.1): a dylib that interposes malloc/free/locks/I-O and counts the
@@ -251,7 +247,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_proportion_snap.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_single_balls.cpp
 )
-target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink doctest::doctest)
+target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink bounce-scenario doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)
 target_compile_definitions(bounce-plugin-tests PRIVATE BOUNCE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 bounce_apply_fp_determinism(bounce-plugin-tests)

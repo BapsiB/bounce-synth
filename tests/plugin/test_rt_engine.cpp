@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // B1.1: the audio/message hand-over (RtEngine) and its buffers.
-#include "fp_env.hpp"
+#include "bounce/live/fp_env.hpp"
 #include "plugin_test_util.hpp"
 #include "rt_buffers.hpp"
 #include "rt_engine.hpp"
@@ -23,6 +23,23 @@ using bounce::plugin::RtProgram;
 using bounce::plugin::test::same_bits;
 
 namespace {
+
+// Test helper: turn flush-to-zero on or off for the calling thread (as a host might).
+void set_flush_to_zero_for_tests(bool on) noexcept {
+#if defined(__aarch64__)
+  std::uint64_t fpcr = 0;
+  asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+  constexpr std::uint64_t kFZ = 1ull << 24;
+  fpcr = on ? (fpcr | kFZ) : (fpcr & ~kFZ);
+  asm volatile("msr fpcr, %0" : : "r"(fpcr));
+#elif defined(__x86_64__) || defined(__i386__)
+  constexpr unsigned kFtzDaz = 0x8000u | 0x0040u;
+  const unsigned csr = _mm_getcsr();
+  _mm_setcsr(on ? (csr | kFtzDaz) : (csr & ~kFtzDaz));
+#else
+  (void)on;
+#endif
+}
 
 std::vector<MidiEmit> run_engine(RtEngine& engine, int blocks, int n, double sr) {
   static MidiEmitBuffer out;
@@ -318,15 +335,15 @@ TEST_CASE("B1.1 SPSC ring keeps order and reports full") {
 TEST_CASE("B1.1 the physics keeps subnormals even when the host flushes them") {
   volatile double tiny = std::numeric_limits<double>::denorm_min();
   volatile double one = 1.0;
-  bounce::plugin::set_flush_to_zero_for_tests(true);
+  set_flush_to_zero_for_tests(true);
   const double flushed = tiny * one;
   double kept = 0.0;
   {
-    const bounce::plugin::ScopedIeeeSubnormals ieee;
+    const bounce::live::ScopedIeeeSubnormals ieee;
     kept = tiny * one;
   }
   const double flushed_again = tiny * one; // the host's mode is back
-  bounce::plugin::set_flush_to_zero_for_tests(false);
+  set_flush_to_zero_for_tests(false);
   CHECK(flushed == 0.0);
   CHECK(kept == std::numeric_limits<double>::denorm_min());
   CHECK(flushed_again == 0.0);
@@ -338,9 +355,9 @@ TEST_CASE("B1.1 the physics keeps subnormals even when the host flushes them") {
   a.load(setup, true);
   b.load(setup, true);
   const auto ea = run_engine(a, 20000, 64, 48000.0);
-  bounce::plugin::set_flush_to_zero_for_tests(true);
+  set_flush_to_zero_for_tests(true);
   const auto eb = run_engine(b, 20000, 64, 48000.0);
-  bounce::plugin::set_flush_to_zero_for_tests(false);
+  set_flush_to_zero_for_tests(false);
   CHECK(ea.size() > 100);
   CHECK(same_emits(ea, eb));
 }

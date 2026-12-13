@@ -68,11 +68,7 @@ bounce::core::curve::Vec2 throw_from_tip(const LiveBallSpec& b, bounce::core::cu
 // The ball's first flight under gravity `g`, as the plugin plays it (the live path's contact
 // search): up to its first contact with the line (`hit`, at `t` seconds), or, when it meets
 // none, `hit` false. Off the audio thread (it copies the setup).
-struct FirstFlight {
-  bool hit = false;
-  double t = 0.0;
-  bounce::core::curve::Vec2 at{};
-};
+using bounce::live::FirstFlight;
 FirstFlight first_flight(const LiveSetup& s, int ball, double g);
 
 } // namespace bounce::plugin

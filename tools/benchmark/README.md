@@ -6,7 +6,7 @@ From the repository root, run
 python3 tools/benchmark/run.py --check
 ```
 
-Requires Git, Python 3.9+, CMake 3.20+ and a C++20 compiler on little-endian macOS or Linux. No downloads or JUCE. Omit `--check` to measure without comparing. Both commands replay every case and write `build/session1/results.json`. A match includes the known missed impact below. The [recorded run](baseline.json) contains inputs, environment and hashes. See the [extraction handover](HANDOVER.md).
+Requires Git, Python 3.9+, CMake 3.20+ and a C++20 compiler on little-endian macOS or Linux. The probe uses the local engine checkout described in the [synth build instructions](../../README.md). No downloads or JUCE. Omit `--check` to measure without comparing. Both commands replay every case and write `build/session1/results.json`. A match includes the known missed impact below. The [recorded run](baseline.json) contains inputs, environment and hashes. See the [extraction handover](HANDOVER.md).
 
 ## Long runs
 
