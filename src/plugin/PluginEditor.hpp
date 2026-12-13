@@ -51,6 +51,8 @@ public:
   // B5.2: the guides, zones and handles, over the ink canvas.
   void paintOverChildren(juce::Graphics&) override;
   void resized() override;
+  void mouseMove(const juce::MouseEvent&) override;
+  void mouseExit(const juce::MouseEvent&) override;
   void mouseDown(const juce::MouseEvent&) override;
   void mouseDrag(const juce::MouseEvent&) override;
   void mouseUp(const juce::MouseEvent&) override;
@@ -311,7 +313,7 @@ private:
   void ballNotice(BallEditResult why);
   void paintBalls(juce::Graphics& g) const;
   juce::Line<float> screenLine(const BallLine& line) const;
-  std::vector<juce::Rectangle<float>> lineControls() const;
+  juce::Rectangle<int> lineCountBounds(int line) const;
   std::vector<bounce::core::curve::Vec2> linePeers(int skip = -1) const;
   BallLine draggedLine() const;
   void resetBalls();
@@ -384,7 +386,6 @@ private:
   FirstFlight flight_{};  // B7.9: drawn while a throw is dragged
   int flight_ball_ = -1;
   int drop_line_ = -1;
-  bool line_control_pressed_ = false; // keep repeated +/- clicks out of curve editing
   bool drawing_line_ = false; // preview only, committed on release
   BallLine draft_line_{};
   class PointValues;
@@ -462,6 +463,10 @@ private:
   juce::String notice_;
   double notice_until_ms_ = 0.0;
   // Motion.
+  class LineCount;
+  juce::AudioParameterInt local_count_{{"lineCount", 1}, "Line balls", 0, kMaxLiveBalls, 1};
+  ParamLink count_link_;
+  std::unique_ptr<LineCount> line_count_;
   juce::TextButton reset_balls_btn_{"Reset balls"};
   DragNumber* balls_num_ = nullptr;
   Caption* balls_caption_ = nullptr;

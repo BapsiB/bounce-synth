@@ -158,6 +158,11 @@ struct PartContext {
 class ParamLink {
 public:
   explicit ParamLink(juce::RangedAudioParameter& p) : p_(&p) {}
+  // For an editor-only value, use the parameter's range and text conversion
+  // but send changes and the gesture end to the editor instead of the host.
+  using LocalEdit = std::function<void(float value, bool finished)>;
+  ParamLink(juce::RangedAudioParameter& p, LocalEdit edit) : p_(&p), local_(std::move(edit)) {}
+  bool active() const { return active_; }
   juce::RangedAudioParameter& param() const noexcept { return *p_; }
   float get() const; // in the parameter's own units (an index for a choice)
   void begin();      // a gesture starts (mouse down)
@@ -169,6 +174,8 @@ public:
 
 private:
   juce::RangedAudioParameter* p_;
+  LocalEdit local_;
+  bool edited_ = false;
   bool active_ = false;
 };
 

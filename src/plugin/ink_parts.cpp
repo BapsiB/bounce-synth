@@ -72,7 +72,10 @@ float ParamLink::get() const { return p_->convertFrom0to1(p_->getValue()); }
 
 void ParamLink::begin() {
   if (!active_) {
-    p_->beginChangeGesture();
+    edited_ = false;
+    if (!local_) {
+      p_->beginChangeGesture();
+    }
     active_ = true;
   }
 }
@@ -84,14 +87,21 @@ void ParamLink::set(float v) {
   }
   v = r.snapToLegalValue(std::clamp(v, r.start, r.end));
   const float n = p_->convertTo0to1(v);
-  if (!same(n, p_->getValue())) {
+  if (local_) {
+    edited_ = true;
+    local_(v, false);
+  } else if (!same(n, p_->getValue())) {
     p_->setValueNotifyingHost(n);
   }
 }
 
 void ParamLink::end() {
   if (active_) {
-    p_->endChangeGesture();
+    if (!local_) {
+      p_->endChangeGesture();
+    } else if (edited_) {
+      local_(get(), true);
+    }
     active_ = false;
   }
 }

@@ -50,10 +50,10 @@ BallEditResult take_off_line(LiveSetup& s, int ball, bounce::core::curve::Vec2 a
 // place and throw are forgotten. Balls stays the same. SparesWait while single balls are out
 // of play (the line then holds none; raising Balls brings them back first).
 BallEditResult return_to_line(LiveSetup& s, int ball, int line = 0);
-// A new line starts with one ball. The minus control removes an extra line
-// when its last ball is removed, or when it was already empty.
+// A new line starts with one ball. A count edit removes an extra line
+// at zero on release. During a drag, keep it available for further changes.
 BallEditResult add_ball_line(LiveSetup& s, bounce::core::curve::Vec2 a, bounce::core::curve::Vec2 b);
-BallEditResult change_line_balls(LiveSetup& s, int line, int delta);
+BallEditResult change_line_balls(LiveSetup& s, int line, int delta, bool remove_empty = true);
 void reset_balls(LiveSetup& s);
 // Single ball `ball` removed: Balls one fewer. LastBall when it is the only ball.
 BallEditResult remove_single(LiveSetup& s, int ball);

@@ -3360,22 +3360,44 @@ void ball_lines() {
             s.ballLine(1).p0.y == s.ballLine(1).p1.y && proc.ballCount() == 2,
         "both new ends align with the existing line and the new ball rests in the middle");
   const auto right = screen(5, 5);
-  const auto plus = right.translated(78, 0);
-  const auto minus = right.translated(28, 0);
-  drag(plus, plus);
-  check(proc.ballCount() == 3 && proc.getSetup().ballLine(1).count == 2,
-        "plus adds a ball to the chosen line");
-  view.refreshParts();
-  view.mouseDoubleClick(ev(plus, plus));
-  check(proc.getSetup().curve.segments.size() == s.curve.segments.size(),
-        "repeated plus presses do not edit the bounce curve");
-  drag(minus, minus);
+  auto* count = find_titled<bounce::plugin::DragNumber>(view, "Line balls");
+  check(count != nullptr && !count->isVisible(), "line count hidden away from a line");
+  if (count == nullptr) {
+    return;
+  }
+  view.mouseMove(ev(right, right));
+  check(count->isVisible() && count->text() == "1 ball", "hover shows just the nearby line count");
+  const auto pos = count->getBounds().getCentre().toFloat();
+  const auto change = [&](float y) {
+    count->mouseDown(ev(pos, pos));
+    count->mouseDrag(ev(pos.translated(0, y), pos));
+    count->mouseUp(ev(pos.translated(0, y), pos));
+  };
+  count->mouseDown(ev(pos, pos));
+  count->mouseDrag(ev(pos.translated(0, 8), pos));
+  check(proc.ballCount() == 1 && proc.getSetup().lineCount() == 2,
+        "zero keeps the line until release");
+  count->mouseDrag(ev(pos.translated(0, -12), pos));
+  count->mouseUp(ev(pos.translated(0, -12), pos));
+  check(proc.ballCount() == 5 && count->text() == "4 balls" && proc.getSetup().ballLine(1).count == 4,
+        "vertical dragging changes only this line at the Motion rate");
+  count->mouseDoubleClick(ev(pos, pos));
+  auto* input = dynamic_cast<juce::TextEditor*>(count->getChildComponent(0));
+  check(input != nullptr, "double-click opens a numeric field");
+  if (input != nullptr) {
+    input->setText("1");
+    input->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+    run_messages(40);
+  }
   check(proc.ballCount() == 2 && proc.getSetup().ballLine(0).count == 1,
-        "minus leaves the first line alone");
+        "typing a count leaves the first line alone");
+  view.mouseMove(ev(screen(1, 3), right));
+  check(!count->isVisible(), "the count disappears away from the line");
   drag(view.ballCentre(0), view.ballCentre(1));
   check(proc.getSetup().ballLine(0).count == 0 && proc.getSetup().ballLine(1).count == 2,
         "a ball can be dragged from the original line to the new one");
-  drag(minus, minus);
+  view.mouseMove(ev(right, right));
+  change(4);
   drag(right, screen(3, 4));
   const auto moved = proc.getSetup();
   check(moved.line_p1.x == 5 && std::abs(moved.ballLine(1).p1.x - 3) < 0.001 &&
@@ -3397,6 +3419,16 @@ void ball_lines() {
     check(after.lineCount() == 1 && after.line_count == 1 && proc.ballCount() == 1 &&
               after.balls[0].init.x0 == 0 && after.balls[0].init.vx == 0 &&
               after.balls[0].init.vy == 0, "Motion resets even a lone thrown ball");
+  }
+  TopWindow window(*ed);
+  if (window.onScreen()) {
+    const auto end = screen(5, 7);
+    window.clicks(end, 1);
+    view.mouseMove(ev(end, end));
+    const auto label = count->getBounds().getCentre().toFloat();
+    window.drag(label, label.translated(0, -12));
+    check(proc.ballCount() == 4 && proc.getSetup().lineCount() == 1,
+          "the hover number receives a real drag without drawing another line");
   }
 }
 

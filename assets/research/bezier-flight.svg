@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" width="720" height="380" role="img" aria-labelledby="title desc">
+  <title id="title">Two intersections, one new note</title>
+  <desc id="desc">The orange flight begins at the left contact and reaches the right after one second. The dark bowl is a quadratic Bézier with its handle below the centre.</desc>
+  <rect width="720" height="380" fill="#faf8f2" rx="14"/>
+  <!-- x = 4u - 2, y = 0.3x². Flight x = 2t - 1, y = 0.3 + 4t(1-t).
+       Screen coordinates (360 + 150x, 240 - 75y). -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M60 150 L360 330 L660 150" stroke="#96968a" stroke-dasharray="5 6" stroke-width="1.6"/>
+    <path d="M60 150 Q360 330 660 150" stroke="#203c44" stroke-width="4"/>
+    <path d="M210 217.5 Q360 67.5 510 217.5" stroke="#bc4925" stroke-width="3.5"/>
+    <path d="M416 145 L425 156.58 L410 159" stroke="#bc4925" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M184 128 L210 177 V204 M536 128 L510 177 V204" stroke="#ae8f7e" stroke-width="1.5"/>
+  </g>
+  <g fill="#203c44">
+    <circle cx="60" cy="150" r="5"/><circle cx="660" cy="150" r="5"/>
+    <rect x="354" y="324" width="12" height="12" rx="2"/>
+  </g>
+  <g stroke="#bc4925" stroke-width="3">
+    <circle cx="210" cy="217.5" r="7" fill="#faf8f2"/>
+    <circle cx="510" cy="217.5" r="7" fill="#bc4925"/>
+  </g>
+  <g font-family="Helvetica, Arial, sans-serif" text-anchor="middle" fill="#203c44" font-size="17">
+    <g font-weight="bold" font-size="20" fill="#a73b19">
+      <text x="159" y="58">Departure</text><text x="561" y="58">Next note</text>
+    </g>
+    <text x="159" y="86">u = 0.25</text><text x="561" y="86">u = 0.75</text>
+    <text x="159" y="111">t = 0 s</text><text x="561" y="111">t = 1 s</text>
+    <text x="360" y="119" fill="#a73b19">Flight</text>
+    <text x="42" y="144">A</text><text x="678" y="144">C</text>
+    <text x="360" y="269">Floor</text><text x="360" y="361">B · Handle</text>
+  </g>
+</svg>

@@ -54,8 +54,8 @@ BallEditResult add_ball_line(LiveSetup& s, Vec2 a, Vec2 b) {
   return BallEditResult::Done;
 }
 
-BallEditResult change_line_balls(LiveSetup& s, int line, int delta) {
-  if (line < 0 || line >= s.lineCount() || (delta != -1 && delta != 1)) {
+BallEditResult change_line_balls(LiveSetup& s, int line, int delta, bool remove_empty) {
+  if (line < 0 || line >= s.lineCount()) {
     return BallEditResult::Unchanged;
   }
   const int count = s.ballLine(line).count;
@@ -63,16 +63,15 @@ BallEditResult change_line_balls(LiveSetup& s, int line, int delta) {
     if (const auto why = can_add(s); why != BallEditResult::Done) {
       return why;
     }
-  } else if (count == 0) {
-    if (line == 0) {
-      return BallEditResult::Unchanged;
-    }
-    delta = 0;
-  } else if (s.balls.size() <= 1) {
-    return BallEditResult::LastBall;
+  }
+  const int total = static_cast<int>(s.balls.size());
+  delta = std::clamp(delta, std::max(-count, kMinLiveBalls - total), kMaxLiveBalls - total);
+  const bool erase = remove_empty && line > 0 && count + delta == 0;
+  if (delta == 0 && !erase) {
+    return count > 0 && total == 1 ? BallEditResult::LastBall : BallEditResult::Unchanged;
   }
   adjust_line(s, line, delta);
-  if (line > 0 && count + delta == 0) {
+  if (erase) {
     s.extra_lines.erase(s.extra_lines.begin() + (line - 1));
   }
   regenerate_line_balls(s);
