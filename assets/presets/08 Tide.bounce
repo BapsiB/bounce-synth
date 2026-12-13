@@ -42,7 +42,8 @@
   ],
   "range_octaves": 1,
   "transpose": 0,
-  "field_half_width": 6.0
+  "field_half_width": 6.0,
+  "field_fit": true
  },
  "notes": {
   "length": "air_time",

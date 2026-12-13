@@ -108,6 +108,7 @@ LiveSetup random_setup(std::mt19937_64& rng) {
   }
   bounce::plugin::sync_shared_controls(setup);
   bounce::plugin::recompute_domain(setup);
+  bounce::plugin::fit_zones(setup);
   for (auto& b : setup.balls) b.init.g = setup.gravity;
   return setup;
 }
@@ -148,6 +149,7 @@ TEST_CASE("B1.2 setup round trip is bit for bit (random setups)") {
     const auto text = setup_to_json(setup);
     const auto back = restore(text);
     const auto diff = first_difference(setup, back);
+    CHECK(back.pitch.field_fit == setup.pitch.field_fit);
     CHECK_MESSAGE(diff.empty(), "setup " << i << " differs at " << diff);
     CHECK(setup_to_json(back) == text); // stable: saving again writes the same bytes
     ++checked;

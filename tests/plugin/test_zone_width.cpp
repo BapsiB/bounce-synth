@@ -5,6 +5,7 @@
 // while running is heard from the next hits and replays the same.
 #include "live_playback.hpp"
 #include "note_guide.hpp"
+#include "paper_room.hpp"
 #include "pitch_map.hpp"
 #include "plugin_test_util.hpp"
 #include "rt_engine.hpp"
@@ -41,15 +42,8 @@ double brute_reach(const curve::CompiledPiecewiseBezier& c) {
 }
 
 ink::View paper_view() {
-  ink::View v;
-  v.width = 1196.0;
-  v.height = 370.0;
-  v.y_min = -0.8;
-  v.y_max = 8.0;
-  const double k = v.height / (v.y_max - v.y_min);
-  v.x_min = -0.5 * v.width / k;
-  v.x_max = 0.5 * v.width / k;
-  return v;
+  constexpr auto w = kDefaultPaperWorld;
+  return {w.x_min, w.x_max, w.y_min, w.y_max, 1196.0, 430.0};
 }
 
 } // namespace
@@ -134,6 +128,7 @@ TEST_CASE("B7.11 Fit: the outermost point plays the top note, the guide's outer 
   MESSAGE("fitted setups checked: " << checked);
   // Without Fit, nothing moves; a line with no reach keeps the narrowest W.
   LiveSetup s = make_default_live_setup();
+  s.pitch.field_fit = false;
   s.pitch.field_half_width = 4.0;
   fit_zones(s);
   CHECK(s.pitch.field_half_width == 4.0);
@@ -146,6 +141,7 @@ TEST_CASE("B7.11 Fit: the outermost point plays the top note, the guide's outer 
 TEST_CASE("B7.11 W and Fit saved with the setup; setups saved before keep W") {
   // Fit off (every setup saved before B7.11): no "field_fit" in the text, W as saved.
   LiveSetup s = make_default_live_setup();
+  s.pitch.field_fit = false;
   s.pitch.field_half_width = 8.25;
   const auto fixed_text = setup_to_json(s);
   CHECK(fixed_text.find("field_fit") == std::string::npos);

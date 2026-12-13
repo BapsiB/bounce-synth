@@ -31,7 +31,7 @@ namespace bounce::plugin {
 //
 // B5.9 (D45, mock B): the header (the name, play / pause and reset, the trace switch), the
 // paper full width under it, and a rack of four panels under the paper: Motion, Pitch,
-// Notes, Rhythm (with Host in a plugin host). Every control is a part of ink_parts.hpp on
+// Notes, Rhythm. Every control is a part of ink_parts.hpp on
 // its host parameter; no slider is left.
 class BounceView : public juce::Component,
                    private juce::Timer,
@@ -101,7 +101,7 @@ public:
   // follows the hand. A drag goes no further than half the paper's height past its world
   // (drag_room()). The paper keeps its scale.
   // The world the paper shows (world units).
-  PaperWorld paperWorld() const noexcept { return {vp_.x_min, vp_.x_max, vp_.y_min, vp_.y_max}; }
+  PaperWorld paperWorld() const noexcept { return vp_; }
   // Where the point at world (wx, wy) is drawn and grabbed, in view coordinates.
   PinnedPoint onPaper(double wx, double wy) const;
   // B5.9 (tools): the parts' timer step, run at once (the parameters read again, every part
@@ -124,13 +124,13 @@ public:
   // B7.11: the note zones' width. A grip on each end of the keyboard along the paper's foot
   // (side −1 left, +1 right; mirrored, so either sets W): dragged sideways, or with the
   // keyboard (the right one is on the Tab path: Left / Right, Shift for ten steps). Either
-  // turns Fit off. Fit (the Pitch panel's Fixed / Fit the line) makes W the line's reach.
+  // overrides the default fit. Snap back to the line or press Home to follow it again.
   juce::Component* zoneGrip(int side) const;
   // Sets W from the view's x of the dragged grip (snapped to the line's reach and the paper's
   // edge within 6 px) or by `steps` of 0.1 world units (keys). Tools call them as the grips do.
   void dragZoneEdge(float view_x);
   void nudgeZoneWidth(int steps);
-  void setZoneFit(bool fit);
+  void setZoneWidth(double width, bool fit);
   // The grips' place: on the keyboard's ends, ±W (clamped to the paper).
   void layoutZoneGrips();
   // B7.4: adding and removing the line's points (line_edit.hpp numbers them: 0 the left end,
@@ -256,13 +256,6 @@ private:
   // B5.9: what the parts show besides their parameters, and which apply now.
   void updateParts();
 
-  struct Viewport {
-    double x_min = -6.5;
-    double x_max = 6.5;
-    double y_min = -1.0;
-    double y_max = 8.0;
-  };
-
   // The ball line's ends, the line's controls, and (B7.9) a ball or a single ball's throw.
   struct HandleId {
     bool is_line_end = false;
@@ -357,7 +350,7 @@ private:
   juce::Image static_overlay_;
   // B1.9: the header's words and the rack's titles, drawn once (ink_parts.hpp, ImageCache).
   mutable ImageCache header_cache_;
-  mutable std::array<ImageCache, 5> title_cache_;
+  mutable std::array<ImageCache, 4> title_cache_;
   // B1.7: where static_overlay_ has ink, in this view's coordinates (B7.2: known from what
   // is drawn, staticOverlayInk(); B1.7 scanned its 64 px tiles). Only there is it blitted:
   // the rest is transparent, and blending it over the whole dirty box cost more than the
@@ -366,7 +359,7 @@ private:
   LiveSetup edit_setup_;
   std::uint64_t seen_setup_serial_ = 0; // processor's setupSerial() edit_setup_ came from
   bool fall_dirty_ = true;              // B5.9: the reference fall is measured again
-  Viewport vp_{};
+  static constexpr PaperWorld vp_ = kDefaultPaperWorld;
   HandleId drag_{};
   bool drag_pinned_ = false; // B7.6: the handle grabbed was pinned on the edge
   bool drag_moved_ = false;  // B7.6: it has left its place (past 4 px, if pinned)
@@ -441,8 +434,6 @@ private:
   std::array<double, ink::kGlowMaxZones> key_struck_{};
   double guide_now_ = 0.0;
   bool overlay_clip_ = true; // B1.7
-  bool show_transport_ = true; // B1.4: Follow host and Restart every (not in the Standalone)
-
   // B5.9: what the parts show (hits, tempo, the mapping) and their parameters.
   PartContext ctx_;
   NoteShape notes_{};
@@ -476,15 +467,6 @@ private:
   Caption* range_text_ = nullptr;
   WordChoice* scale_words_ = nullptr;
   KeysDrawing* keys_ = nullptr;
-  std::array<Caption*, 3> pitch_captions_{};
-  DragNumber* root_num_ = nullptr;
-  DragNumber* range_num_ = nullptr;
-  DragNumber* transpose_num_ = nullptr;
-  // B7.11: the zones' width: Fixed / Fit the line, how much of the paper they cover, and the
-  // grips on the keyboard's ends.
-  Caption* width_caption_ = nullptr;
-  WordChoice* width_words_ = nullptr;
-  Caption* width_text_ = nullptr;
   class ZoneGrip;
   std::array<ZoneGrip*, 2> grips_{};
   // Notes.
@@ -505,15 +487,12 @@ private:
   GridDrawing* grid_draw_ = nullptr;
   Caption* swing_caption_ = nullptr;
   DragNumber* swing_num_ = nullptr;
-  Caption* swing_hint_ = nullptr;
-  // Host (B1.4; hidden in the Standalone app: no host transport).
-  InkToggle follow_btn_{"Follow host"};
+  // Bar restarts are available only in a host.
   Caption* restart_caption_ = nullptr;
   WordChoice* restart_words_ = nullptr;
   Caption* bars_caption_ = nullptr;
-  // The status line, at the paper's foot.
+  // The status line beneath the header controls.
   Caption* status_ = nullptr;
-  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> follow_attachment_;
   // B5.2: last, so it stops calling inkFrame() before anything else goes.
   juce::VBlankAttachment vblank_;
   PerfLog* perf_ = nullptr; // B1.7: the editor's, when BOUNCE_PERF_LOG is set

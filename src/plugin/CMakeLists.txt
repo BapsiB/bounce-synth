@@ -56,6 +56,7 @@ juce_add_binary_data(BounceFonts
 # B6.1: the factory presets (assets/presets/*.bounce, written by tools/presets/
 # make_presets.py) built in as text. Re-generated when a file there changes (CMake runs again).
 file(GLOB BOUNCE_FACTORY_PRESETS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/assets/presets/*.bounce)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BOUNCE_FACTORY_PRESETS})
 list(SORT BOUNCE_FACTORY_PRESETS)
 set(_presets_cpp ${CMAKE_CURRENT_BINARY_DIR}/factory_presets_data.cpp)
 set(_presets_tmp ${CMAKE_CURRENT_BINARY_DIR}/factory_presets_data.cpp.tmp)

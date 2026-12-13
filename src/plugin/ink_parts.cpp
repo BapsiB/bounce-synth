@@ -873,16 +873,8 @@ void FallDrawing::paintStill(juce::Graphics& g) {
   if (locked) {
     const int i = std::clamp(static_cast<int>(std::lround(fall_.get())), 0, 4);
     const double beats = fall_beats_from_index(i);
-    line_at(y0 + 20.0f, juce::String(kFallWords[i]) + (beats > 1.0 ? " beats" : " beat"),
+    line_at(0.5f * h + 6.0f, juce::String(kFallWords[i]) + (beats > 1.0 ? " beats" : " beat"),
             part_type::kBig, 1.0f);
-    line_at(y0 + 38.0f,
-            "= " + juce::String(t_fall, 2) + " s at " + juce::String(ctx_.bpm, 0) + " BPM" +
-                (ctx_.bpm_from_host ? " (host)" : ""),
-            part_type::kSmall, 0.6f);
-    line_at(y0 + 53.0f,
-            "gravity " + juce::String(lock_gravity(ctx_.fall.height, beats), 1) +
-                ", set by the tempo",
-            part_type::kSmall, 0.45f);
   } else {
     line_at(y0 + 20.0f, "g " + juce::String(gravity_.get(), 1), part_type::kBig, 1.0f);
     line_at(y0 + 38.0f, "the drop takes " + juce::String(t_fall, 2) + " s", part_type::kSmall,
@@ -927,12 +919,14 @@ constexpr double kKeyLit = 0.6;     // s
 } // namespace
 
 KeysDrawing::KeysDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& root,
-                         ParamLink& range, std::function<void(std::uint16_t)> set_custom)
-    : InkPart(look, ctx), root_(root), range_(range), set_custom_(std::move(set_custom)) {
+                         ParamLink& range, ParamLink& transpose,
+                         std::function<void(std::uint16_t)> set_custom)
+    : InkPart(look, ctx), root_(root), range_(range), transpose_(transpose),
+      set_custom_(std::move(set_custom)) {
   setDrawing(); // its still image on paper (B5.9 made it opaque; B1.9: no longer, see InkPart)
   setTitle("Pitch: the played range on a keyboard");
   setMouseCursor(juce::MouseCursor::PointingHandCursor);
-  setWantsKeyboardFocus(false); // B7.3: only while Custom notes can be chosen (refresh)
+  setDescription("Up and down change the root. Hold Shift to change octaves or Alt to transpose.");
 }
 
 bool KeysDrawing::customEditable() const {
@@ -975,13 +969,22 @@ void KeysDrawing::toggleSemitone(int s) {
 }
 
 bool KeysDrawing::keyPressed(const juce::KeyPress& k) {
-  if (!customEditable()) {
+  if (!isEnabled() || ctx_.pitch.source != PitchSource::Position) {
     return false;
   }
   const int code = k.getKeyCode();
-  if (code == juce::KeyPress::leftKey || code == juce::KeyPress::downKey) {
+  if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey) {
+    auto& param = k.getModifiers().isShiftDown() ? range_
+                  : k.getModifiers().isAltDown() ? transpose_ : root_;
+    param.setOnce(param.get() + (code == juce::KeyPress::upKey ? 1.0f : -1.0f));
+    return true;
+  }
+  if (!customEditable()) {
+    return false;
+  }
+  if (code == juce::KeyPress::leftKey) {
     cursor_ = (cursor_ + 11) % 12;
-  } else if (code == juce::KeyPress::rightKey || code == juce::KeyPress::upKey) {
+  } else if (code == juce::KeyPress::rightKey) {
     cursor_ = (cursor_ + 1) % 12;
   } else if (code == juce::KeyPress::homeKey) {
     cursor_ = 0;
@@ -1006,7 +1009,10 @@ std::unique_ptr<juce::AccessibilityHandler> KeysDrawing::createAccessibilityHand
       juce::AccessibilityHandler::Interfaces(std::make_unique<TextValue>(
           [this] {
             if (!customEditable()) {
-              return juce::String();
+              const auto geo = geometry();
+              return geo.classic ? juce::String("Classic")
+                                 : juce::String(note_name(geo.lo).c_str()) + " to " +
+                                       note_name(geo.hi).c_str();
             }
             juce::String on;
             for (int s = 0; s < 12; ++s) {
@@ -1082,14 +1088,6 @@ int KeysDrawing::keyAt(float x, float y, const Geometry& geo) const {
 void KeysDrawing::refresh() {
   const PitchMap& m = ctx_.pitch;
   mask_ = m.custom_mask; // B7.3: the processor's, once it has taken a toggle
-  const bool custom = customEditable();
-  if (custom != getWantsKeyboardFocus()) {
-    setWantsKeyboardFocus(custom);
-    setTitle(custom ? "Custom notes" : "Pitch: the played range on a keyboard");
-    setTooltip(custom ? "Custom: click a key to add or remove its note (in every octave; the "
-                        "root stays). Drag to move the root"
-                      : juce::String());
-  }
   const juce::String key = juce::String(static_cast<int>(m.source)) + "|" + juce::String(m.root) +
                            "|" + juce::String(static_cast<int>(m.scale)) + "|" +
                            juce::String(m.range_octaves) + "|" + juce::String(m.transpose) + "|" +
@@ -1098,6 +1096,11 @@ void KeysDrawing::refresh() {
   const bool lit = ctx_.hits.newestWall() > ctx_.now - kKeyLit;
   if (key != key_) {
     key_ = key;
+    setWantsKeyboardFocus(m.source == PitchSource::Position);
+    setTitle(customEditable() ? "Custom notes" : "Pitch: the played range on a keyboard");
+    setTooltip(m.source == PitchSource::Classic ? juce::String()
+        : (customEditable() ? juce::String("Click keys to toggle notes. ") : juce::String()) +
+          "Drag the root or range ring. Up/down moves the root, Shift changes octaves, Alt transposes.");
     stillChanged();
     repaint();
   } else if (lit || lit_) {
@@ -1109,7 +1112,9 @@ void KeysDrawing::refresh() {
 // The keys a hit lit, over the still keyboard: a white key inked, a black one paled.
 void KeysDrawing::paintMoving(juce::Graphics& g) {
   // B7.3: the keyboard's place among the Custom notes.
-  if (customEditable() && hasKeyboardFocus(false)) {
+  if (hasKeyboardFocus(false) && !customEditable()) {
+    focusRing(g, getLocalBounds().toFloat().reduced(1.0f));
+  } else if (hasKeyboardFocus(false)) {
     if (const auto r = keyBounds(noteOfSemitone(cursor_)); !r.isEmpty()) {
       focusRing(g, r.expanded(1.0f));
     }

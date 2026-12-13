@@ -42,7 +42,8 @@
   ],
   "range_octaves": 2,
   "transpose": 0,
-  "field_half_width": 6.0
+  "field_half_width": 6.0,
+  "field_fit": true
  },
  "notes": {
   "length": "next_hit",

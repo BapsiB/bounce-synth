@@ -23,15 +23,16 @@ juce::Colour paper_colour(ink::Paper p) {
   return juce::Colour(c.r, c.g, c.b);
 }
 
-// B5.9: mock B's places (tools/ui-mocks/mocks.js, mockB), in the view's 1220 × 704 px.
-constexpr int kHeaderHeight = 56;
+// Logical pixels at 1×. Keep the status line above the drawing, clear of the balls.
+constexpr int kHeaderHeight = 64;
 constexpr int kPaperX = 12;
-constexpr int kPaperW = 1196;
-constexpr int kPaperH = 370;
-constexpr int kRackTop = 440;
-constexpr int kRackH = 256;
+constexpr int kPaperW = BounceView::kBaseWidth - 2 * kPaperX;
+constexpr int kRackH = 196;
+constexpr int kRackTop = BounceView::kBaseHeight - 8 - kRackH;
+constexpr int kPaperH = kRackTop - 6 - kHeaderHeight;
+constexpr int kTitleInset = 8;
 constexpr int kPanelPad = 16;
-constexpr int kRowH = 26;
+constexpr int kRowH = 24;
 constexpr int kNoteNameH = 16; // the note names' band along the paper's foot
 // B7.2: how long a struck key stays lit (as the line's stretch, ink_glow.hpp: ≈ 0.48 s), and
 // the guide's ink: its plain lines, octave lines, and a lit line at full.
@@ -40,8 +41,6 @@ constexpr float kRuleAlpha = 0.12f;
 constexpr float kOctaveRuleAlpha = 0.26f;
 constexpr float kLitLineAlpha = 0.55f;
 constexpr int kLitLevels = 16; // B7.2: the steps a lit key's fade is drawn in
-// The paper's world: the same heights as before (the ball line at 7, the line from 0); the
-// width follows the paper so a unit is as long across as up (paper_room.hpp, B7.6).
 // B7.6: a point closer to the paper's edge than this (px) is pinned; pinned, it is drawn this
 // far in from the sides, under the status line at the top and over the keyboard at the foot,
 // its mark between it and the edge; and it moves once dragged this far, by the mouse's motion.
@@ -54,7 +53,7 @@ constexpr float kPinDragPx = 4.0f; // every handle: a press moved less is a clic
 // The panels' columns: four equal ones across the paper's width.
 juce::Rectangle<int> panel(int i) {
   const int w = kPaperW / 4;
-  return {kPaperX + i * w + kPanelPad, kRackTop + 12, w - 2 * kPanelPad, kRackH - 12};
+  return {kPaperX + i * w + kPanelPad, kRackTop + kTitleInset, w - 2 * kPanelPad, kRackH - kTitleInset};
 }
 
 // Places children left to right in a row, each at its width.
@@ -91,10 +90,6 @@ int choice_index(juce::RangedAudioParameter& p) {
   return static_cast<int>(std::lround(p.convertFrom0to1(p.getValue())));
 }
 
-juce::String signed_text(int v, const char* unit) {
-  return juce::String::fromUTF8(v > 0 ? "+" : v < 0 ? "\xe2\x88\x92" : "\xc2\xb1") +
-         juce::String(std::abs(v)) + unit;
-}
 } // namespace
 
 ParamLink& BounceView::link(const char* id) {
@@ -133,7 +128,7 @@ public:
     setTitle(side > 0 ? "Note zones' end" : "Note zones' end, left");
     setDescription("Drag sideways to set how far the note zones reach; Left and Right with "
                    "the focus, Shift for bigger steps");
-    setTooltip("The note zones' width: drag sideways (Shift + arrows with the focus for bigger steps)");
+    setTooltip("Drag to scale the notes. Snap to the line or press Home to follow its width.");
     setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
     setWantsKeyboardFocus(side > 0); // one grip on the Tab path; both take the mouse
     setRepaintsOnMouseActivity(true);
@@ -161,6 +156,10 @@ public:
   bool keyPressed(const juce::KeyPress& k) override {
     const int step = k.getModifiers().isShiftDown() ? 10 : 1;
     const int code = k.getKeyCode();
+    if (code == juce::KeyPress::homeKey) {
+      view_.setZoneWidth(view_.edit_setup_.pitch.field_half_width, true);
+      return true;
+    }
     int dir = 0;
     if (code == juce::KeyPress::rightKey || code == juce::KeyPress::upKey) {
       dir = side_ > 0 || code == juce::KeyPress::upKey ? 1 : -1;
@@ -183,7 +182,9 @@ public:
       double getCurrentValue() const override { return view.edit_setup_.pitch.field_half_width; }
       void setValue(double) override {}
       juce::String getCurrentValueAsString() const override {
-        return view.width_text_ != nullptr ? view.width_text_->text() : juce::String();
+        const auto& pitch = view.edit_setup_.pitch;
+        return pitch.field_fit ? juce::String("Line width")
+                               : juce::String(pitch.field_half_width, 2) + " units from centre";
       }
       void setValueAsString(const juce::String&) override {}
       AccessibleValueRange getRange() const override { return {}; }
@@ -635,7 +636,7 @@ bool BounceView::throwBall(int ball, double vx, double vy) {
 
 void BounceView::ballDragTo(const DragInput& in, bool free) {
   const auto r = canvasBounds();
-  const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
+  const auto room = drag_room(vp_);
   double wx = 0.0, wy = 0.0, down_x = 0.0, down_y = 0.0;
   screenToWorld(in.at.x, in.at.y, wx, wy);
   screenToWorld(in.down.x, in.down.y, down_x, down_y);
@@ -1062,8 +1063,7 @@ bool BounceView::closeValues(bool apply, bool left) {
       std::signbit(v[1]) == std::signbit(was.y)) {
     return true; // nothing changed
   }
-  const auto r = canvasBounds();
-  const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
+  const auto room = drag_room(vp_);
   const auto res = set_handle(edit_setup_, h, v[0], v[1], room.x_min, room.x_max, room.y_min,
                               room.y_max);
   if (res != ValuesResult::Done && res != ValuesResult::Clamped) {
@@ -1377,16 +1377,11 @@ void BounceView::dragZoneEdge(float view_x) {
   const double thr = snapThresholdWorldX();
   const double reach = line_reach(edit_setup_.curve);
   const double paper = std::min(-vp_.x_min, vp_.x_max);
-  if (reach > 0.0 && std::fabs(w - reach) <= thr) {
-    w = reach; // the line's end (as Fit would, but fixed)
-  } else if (std::fabs(w - paper) <= thr || w > paper) {
-    w = paper; // the paper's edge
+  const bool fit = reach > 0.0 && std::fabs(w - reach) <= thr;
+  if (w >= paper - thr) {
+    w = paper;
   }
-  proc_.setZoneWidth(std::max(w, kMinFieldHalfWidth), false);
-  syncFromParameters();
-  layoutZoneGrips();
-  updateParts();
-  repaint(canvasBounds());
+  setZoneWidth(std::max(w, kMinFieldHalfWidth), fit);
 }
 
 void BounceView::nudgeZoneWidth(int steps) {
@@ -1397,17 +1392,12 @@ void BounceView::nudgeZoneWidth(int steps) {
   double k = steps > 0 ? std::floor(w0 / kStep + 1e-9) : std::ceil(w0 / kStep - 1e-9);
   k += steps;
   const double w = std::clamp(k * kStep, kMinFieldHalfWidth, std::max(paper, w0));
-  proc_.setZoneWidth(w, false);
-  syncFromParameters();
-  layoutZoneGrips();
-  updateParts();
-  repaint(canvasBounds());
+  setZoneWidth(w, false);
 }
 
-void BounceView::setZoneFit(bool fit) {
-  proc_.setZoneWidth(edit_setup_.pitch.field_half_width, fit);
+void BounceView::setZoneWidth(double width, bool fit) {
+  proc_.setZoneWidth(width, fit);
   syncFromParameters();
-  layoutZoneGrips();
   updateParts();
   repaint(canvasBounds());
 }
@@ -1449,9 +1439,6 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     regenerate_line_balls(edit_setup_);
     proc_.setSetup(edit_setup_);
   }
-  // B1.4: the host's transport. The Standalone app has none.
-  show_transport_ = proc_.wrapperType != juce::AudioProcessor::wrapperType_Standalone;
-
   addAndMakeVisible(ink_canvas_); // first: behind every other child
 
   // ---- the header: play / pause and reset in the middle, the trace switch at the right.
@@ -1542,33 +1529,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   // B7.3: the strip turns the Custom notes on and off (the processor keeps them, saved with
   // the setup; the next hits follow).
   keys_ = &keep(std::make_unique<KeysDrawing>(
-      look_, ctx_, root, range, [this](std::uint16_t mask) { proc_.setCustomMask(mask); }));
-  pitch_captions_[0] = &caption("root");
-  root_num_ = &keep(std::make_unique<DragNumber>(look_, ctx_, "Root", root,
-                                                 Spec{1.0f, 6.0f, false, {}}));
-  root_num_->setTip("The note at the centre; double-click to type a number or a name (C3, F#4)");
-  pitch_captions_[1] = &caption(juce::String::fromUTF8("\xc2\xb7 over"));
-  range_num_ = &keep(std::make_unique<DragNumber>(
-      look_, ctx_, "Range", range,
-      Spec{1.0f, 12.0f, false, [](float v) { return juce::String(static_cast<int>(v)) + " oct"; }}));
-  range_num_->setTip("Octaves from the centre to the field's edge");
-  pitch_captions_[2] = &caption(juce::String::fromUTF8("\xc2\xb7 shift"));
-  transpose_num_ = &keep(std::make_unique<DragNumber>(
-      look_, ctx_, "Transpose", transpose,
-      Spec{1.0f, 6.0f, false, [](float v) { return signed_text(static_cast<int>(std::lround(v)), " st"); }}));
-  transpose_num_->setTip("Semitones added to every Position note");
-  // B7.11: how far the zones reach: as set (by the grips on the keyboard's ends), or to the
-  // line's ends, following it as it is reshaped.
-  width_caption_ = &caption("width");
-  width_words_ = &keep(std::make_unique<WordChoice>(
-      look_, ctx_, "Note zones' width", juce::StringArray{"Fixed", "Fit the line"},
-      [this] { return edit_setup_.pitch.field_fit ? 1 : 0; },
-      [this](int i) { setZoneFit(i == 1); }));
-  width_words_->setTips({"Fixed: as far as you drag the keyboard's ends on the paper",
-                         "Fit the line: the zones reach the line's ends and follow it as you "
-                         "reshape it"});
-  width_text_ = &caption({}, part_type::kBody, 0.6f);
-  width_text_->setJustification(juce::Justification::centredRight);
+      look_, ctx_, root, range, transpose, [this](std::uint16_t mask) { proc_.setCustomMask(mask); }));
   for (const int side : {-1, 1}) {
     grips_[side > 0 ? 1 : 0] = &keep(std::make_unique<ZoneGrip>(*this, side));
   }
@@ -1647,24 +1608,16 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
       look_, ctx_, "Swing", swing,
       Spec{1.0f, 4.0f, false, [](float v) { return juce::String(static_cast<int>(std::lround(v))) + " %"; }}));
   swing_num_->setTip("Where every second grid line falls in its pair (50 %: straight)");
-  swing_hint_ = &caption(juce::String::fromUTF8("\xc2\xb7 or drag the bar sideways"),
-                         part_type::kSmall, 0.5f);
-  follow_btn_.setTitle("Follow host");
-  follow_btn_.setTooltip("Start, stop and restart with the host's transport");
-  follow_btn_.getProperties().set("param", param_id::kFollowHost);
-  follow_btn_.setMouseClickGrabsKeyboardFocus(false);
-  follow_attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
-      proc_.parameters(), param_id::kFollowHost, follow_btn_);
   restart_caption_ = &caption("restart every");
   restart_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Restart every", restart,
                                               {"off", "1", "2", "4", "8"}));
   restart_words_->setTips({"Never restarted by the host's bars", "Every bar", "Every 2 bars",
                            "Every 4 bars", "Every 8 bars"});
   bars_caption_ = &caption("bars");
-  addAndMakeVisible(follow_btn_);
-  for (juce::Component* c : std::initializer_list<juce::Component*>{
-           &follow_btn_, restart_caption_, restart_words_, bars_caption_}) {
-    c->setVisible(show_transport_);
+  if (proc_.wrapperType == juce::AudioProcessor::wrapperType_Standalone) {
+    restart_caption_->setVisible(false);
+    restart_words_->setVisible(false);
+    bars_caption_->setVisible(false);
   }
 
   status_ = &caption({}, part_type::kSmall, 0.45f);
@@ -1677,10 +1630,9 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
              &shapes_btn_, &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, line_points_, ball_keys_, balls_num_, time_words_, gravity_num_,
-             fall_words_, tempo_num_, source_words_, scale_words_, keys_, root_num_, range_num_,
-             transpose_num_, width_words_, grips_[1], length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
-             vcurve_num_, grid_words_, &triplets_btn_, swing_num_, &follow_btn_,
-             restart_words_}) {
+             fall_words_, tempo_num_, source_words_, scale_words_, keys_, grips_[1],
+             length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
+             vcurve_num_, grid_words_, &triplets_btn_, swing_num_, restart_words_}) {
       c->setExplicitFocusOrder(order++);
     }
   }
@@ -1928,7 +1880,7 @@ void BounceView::paintHeader(juce::Graphics& g) const {
   }
   header_cache_.update(g, area, 1, juce::Colours::transparentBlack, [this](juce::Graphics& hg) {
     const auto ink = look_.inkColour();
-    const float base = 40.0f; // the baseline of the name
+    const float base = 37.0f; // the baseline of the name
     float x = 20.0f;
     const auto name = InkLookAndFeel::brand(38.0f); // the name keeps the site's IM Fell
     hg.setColour(ink);
@@ -1978,12 +1930,10 @@ void BounceView::paintRack(juce::Graphics& g) const {
     });
     cache.drawTo(g);
   };
-  title(0, panel(0), kRackTop + 12, "MOTION");
-  title(1, panel(1), kRackTop + 12, "PITCH");
-  title(2, panel(2), kRackTop + 12, "NOTES");
-  title(3, panel(3), kRackTop + 12, "RHYTHM");
-  if (show_transport_) {
-    title(4, panel(3), follow_btn_.getY() - 26, "HOST");
+  const char* const titles[] = {"MOTION", "PITCH", "NOTES", "RHYTHM"};
+  for (int i = 0; i < 4; ++i) {
+    const auto col = panel(i);
+    title(static_cast<std::size_t>(i), col, col.getY(), titles[i]);
   }
 }
 
@@ -2811,6 +2761,9 @@ void BounceView::paintGuideKeys(juce::Graphics& g) const {
     if (!g.clipRegionIntersects(r.expanded(1.0f).getSmallestIntegerContainer())) {
       continue; // B7.2: only the lines' strips are being drawn again
     }
+    // Keep falling grains behind the labels.
+    g.setColour(paper_colour(ink_canvas_.paper()));
+    g.fillRect(r);
     if (k.black) {
       g.setColour(overlayInk(0.55f));
       g.fillRect(r);
@@ -2924,27 +2877,20 @@ void BounceView::paintGuideLines(juce::Graphics& g, bool still, bool lit) const 
 
 void BounceView::resized() {
   // The header: play / pause and reset in the middle; the trace switch at the right.
-  play_btn_.setBounds(kBaseWidth / 2 - 39, 10, 38, 38);
-  reset_btn_.setBounds(kBaseWidth / 2 + 11, 13, 32, 32);
-  trace_btn_.setBounds(kBaseWidth - 22 - 84, 14, 84, 30);
-  shapes_btn_.setBounds(kBaseWidth / 2 - 39 - 30 - 96, 14, 96, 30); // B7.5: left of play
-  preset_bar_->setBounds(kBaseWidth / 2 + 70, 11, 400, 34); // B6.1: right of reset
+  play_btn_.setBounds(kBaseWidth / 2 - 39, 7, 38, 38);
+  reset_btn_.setBounds(kBaseWidth / 2 + 11, 10, 32, 32);
+  trace_btn_.setBounds(kBaseWidth - 22 - 84, 11, 84, 30);
+  shapes_btn_.setBounds(kBaseWidth / 2 - 39 - 30 - 96, 11, 96, 30); // B7.5: left of play
+  preset_bar_->setBounds(kBaseWidth / 2 + 70, 8, 400, 34); // B6.1: right of reset
 
-  // The paper, full width; its world as wide as the paper makes it, a unit as long across
-  // as up.
-  {
-    const auto r = canvasBounds();
-    ink_canvas_.setBounds(r);
-    const PaperWorld w = default_paper_world(r.getWidth(), r.getHeight()); // B7.6: paper_room.hpp
-    vp_ = {w.x_min, w.x_max, w.y_min, w.y_max};
-  }
-  // B7.1: along the paper's top, from its left edge, clear of the note names along its foot.
+  ink_canvas_.setBounds(canvasBounds());
+  // Keep the drawing and keyboard clear of the status text.
   status_->setBounds(statusBounds());
   layoutZoneGrips(); // B7.11
   line_points_->setBounds(canvasBounds()); // B7.4: takes no click
   ball_keys_->setBounds(canvasBounds());   // B7.9: nor this
 
-  const int top = kRackTop + 12 + 26; // under a panel's title and its rule
+  const int top = kRackTop + kTitleInset + 24; // under a panel's title and its rule
   // ---- Motion.
   {
     const auto col = panel(0);
@@ -2952,7 +2898,7 @@ void BounceView::resized() {
     row.add(*balls_num_, balls_num_->idealWidth(), 4);
     row.add(*balls_caption_, balls_caption_->idealWidth());
     rings_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 22);
-    Row r2{col.getX(), top + kRowH + 30};
+    Row r2{col.getX(), top + kRowH + 26};
     r2.right = col.getRight();
     r2.addRight(*bpm_caption_, bpm_caption_->idealWidth(), 3);
     r2.addRight(*tempo_num_, tempo_num_->idealWidth(), 6);
@@ -2962,7 +2908,7 @@ void BounceView::resized() {
     r2.add(*gravity_num_, gravity_num_->idealWidth());
     r2.x = after_time;
     r2.add(*fall_words_, fall_words_->idealWidth());
-    fall_draw_->setBounds(col.getX(), top + 2 * kRowH + 32, col.getWidth(), 92);
+    fall_draw_->setBounds(col.getX(), r2.y + kRowH, col.getWidth(), 80);
   }
   // ---- Pitch.
   {
@@ -2972,19 +2918,7 @@ void BounceView::resized() {
     range_text_->setBounds(row.x, top, col.getRight() - row.x, kRowH);
     Row r2{col.getX(), top + kRowH};
     r2.add(*scale_words_, std::min(col.getWidth(), scale_words_->idealWidth()));
-    keys_->setBounds(col.getX(), top + 2 * kRowH + 8, col.getWidth(), 16 + 60 + 13);
-    Row r3{col.getX(), keys_->getBottom() + 8};
-    r3.add(*pitch_captions_[0], pitch_captions_[0]->idealWidth(), 2);
-    r3.add(*root_num_, root_num_->idealWidth(), 6);
-    r3.add(*pitch_captions_[1], pitch_captions_[1]->idealWidth(), 2);
-    r3.add(*range_num_, range_num_->idealWidth(), 6);
-    r3.add(*pitch_captions_[2], pitch_captions_[2]->idealWidth(), 2);
-    r3.add(*transpose_num_, transpose_num_->idealWidth(), 0);
-    // B7.11: the zones' width.
-    Row r4{col.getX(), r3.y + kRowH + 4};
-    r4.add(*width_caption_, width_caption_->idealWidth(), 6);
-    r4.add(*width_words_, width_words_->idealWidth(), 6);
-    width_text_->setBounds(r4.x, r4.y, col.getRight() - r4.x, kRowH);
+    keys_->setBounds(col.getX(), top + 2 * kRowH + 8, col.getWidth(), 96);
   }
   // ---- Notes.
   {
@@ -2998,7 +2932,7 @@ void BounceView::resized() {
     legato_caption_->setBounds(col.getRight() - legato_caption_->idealWidth(), top,
                                legato_caption_->idealWidth(), kRowH);
     length_draw_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 40);
-    vel_draw_->setBounds(col.getX(), length_draw_->getBottom() + 6, col.getWidth(), 82);
+    vel_draw_->setBounds(col.getX(), length_draw_->getBottom() + 2, col.getWidth(), 60);
     Row r3{col.getX(), vel_draw_->getBottom() + 2};
     r3.add(*vel_captions_[0], vel_captions_[0]->idealWidth(), 2);
     r3.add(*vmin_num_, vmin_num_->idealWidth(), 2);
@@ -3007,24 +2941,21 @@ void BounceView::resized() {
     r3.add(*vel_captions_[2], vel_captions_[2]->idealWidth(), 2);
     r3.add(*vcurve_num_, vcurve_num_->idealWidth());
   }
-  // ---- Rhythm, then Host.
+  // ---- Rhythm.
   {
     const auto col = panel(3);
     Row row{col.getX(), top};
     row.add(*grid_caption_, grid_caption_->idealWidth(), 2);
     row.add(*grid_words_, grid_words_->idealWidth(), 6);
     row.add(triplets_btn_, col.getRight() - row.x);
-    grid_draw_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 70);
+    grid_draw_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 74);
     Row r2{col.getX(), grid_draw_->getBottom() + 2};
     r2.add(*swing_caption_, swing_caption_->idealWidth(), 2);
     r2.add(*swing_num_, swing_num_->idealWidth(), 4);
-    r2.add(*swing_hint_, col.getRight() - r2.x);
-    const int host = r2.y + kRowH + 14 + 26; // the Host title above it (paintRack)
-    follow_btn_.setBounds(col.getX() - 4, host, 140, kRowH);
-    Row r4{col.getX(), host + kRowH};
-    r4.add(*restart_caption_, restart_caption_->idealWidth(), 2);
-    r4.add(*restart_words_, restart_words_->idealWidth(), 2);
-    r4.add(*bars_caption_, bars_caption_->idealWidth());
+    Row r3{col.getX(), r2.y + kRowH + 2};
+    r3.add(*restart_caption_, restart_caption_->idealWidth(), 2);
+    r3.add(*restart_words_, restart_words_->idealWidth(), 2);
+    r3.add(*bars_caption_, bars_caption_->idealWidth());
   }
 }
 
@@ -3189,7 +3120,7 @@ void BounceView::dragTo(const DragInput& in, bool free) {
   }
   const auto r = canvasBounds();
   // B7.6: no further than half the paper's height past its default world.
-  const auto room = drag_room(default_paper_world(r.getWidth(), r.getHeight()));
+  const auto room = drag_room(vp_);
   wx = std::clamp(wx, room.x_min, room.x_max);
   wy = std::clamp(wy, room.y_min, room.y_max);
   const double wx_before = wx;
@@ -3393,7 +3324,6 @@ void BounceView::updateParts() {
   ctx_.now = juce::Time::getMillisecondCounterHiRes() * 1.0e-3;
   ctx_.calm = calm_;
   ctx_.playing = proc_.isPlaying();
-  ctx_.bpm_from_host = shown.bpm_from_host;
   ctx_.bpm = shown.bpm_from_host ? shown.bpm : static_cast<double>(value(param_id::kTempo));
   ctx_.lock_active = shown.lock_active;
   ctx_.gravity = shown.lock_active ? shown.gravity : proc_.gravity();
@@ -3402,8 +3332,10 @@ void BounceView::updateParts() {
   // B7.9 (D60): Balls counts every ball; how many of them are single.
   {
     const int singles = single_count(edit_setup_);
-    const juce::String text = singles == 0 ? juce::String("balls")
-                                           : "balls, " + juce::String(singles) + " single";
+    juce::String text = ctx_.ball_count == 1 ? "ball" : "balls";
+    if (singles > 0) {
+      text << ", " << singles << " single";
+    }
     if (balls_caption_ != nullptr && balls_caption_->text() != text) {
       balls_caption_->setText(text);
       balls_caption_->setSize(balls_caption_->idealWidth(), balls_caption_->getHeight());
@@ -3432,11 +3364,7 @@ void BounceView::updateParts() {
                          ? "The host's tempo is used: " + juce::String(shown.bpm, 1) + " BPM"
                          : "Tempo, used when the host gives none (the Standalone app)");
   const bool position = ctx_.pitch.source == PitchSource::Position;
-  for (juce::Component* c : std::initializer_list<juce::Component*>{
-           scale_words_, root_num_, range_num_, transpose_num_, pitch_captions_[0],
-           pitch_captions_[1], pitch_captions_[2]}) {
-    c->setEnabled(position);
-  }
+  scale_words_->setEnabled(position);
   {
     juce::String text = "by ball";
     if (position) {
@@ -3451,18 +3379,7 @@ void BounceView::updateParts() {
     }
     range_text_->setText(text);
   }
-  {
-    // B7.11: how much of the paper's width the zones cover (both sides); in Classic, nothing
-    // to set.
-    const double paper = std::min(-vp_.x_min, vp_.x_max);
-    const double w = sanitized(edit_setup_.pitch).field_half_width;
-    width_text_->setText(position ? juce::String(static_cast<int>(std::lround(100.0 * w / paper))) +
-                                        " % of the paper"
-                                  : juce::String());
-    width_words_->setEnabled(position);
-    width_caption_->setEnabled(position);
-    layoutZoneGrips();
-  }
+  layoutZoneGrips();
   const auto mode = notes_.length;
   length_num_->setVisible(mode == LengthMode::Fixed);
   air_num_->setVisible(mode == LengthMode::AirTime);
@@ -3472,7 +3389,6 @@ void BounceView::updateParts() {
     const bool grid = q > 0;
     swing_num_->setEnabled(grid);
     swing_caption_->setEnabled(grid);
-    swing_hint_->setEnabled(grid);
     triplets_btn_.setEnabled(grid_has_triplet(grid_word(q)));
     triplets_btn_.setToggleState(grid_triplet(q), juce::dontSendNotification);
   }
@@ -3565,7 +3481,7 @@ void BounceView::updateParts() {
 juce::String BounceView::statusText() const { return status_->text(); }
 
 juce::Rectangle<int> BounceView::statusBounds() const {
-  return {kPaperX + 10, kHeaderHeight + 6, kPaperW - 20, 16};
+  return {kPaperX + 10, kHeaderHeight - 18, kPaperW - 20, 16};
 }
 
 juce::Rectangle<int> BounceView::noteNamesBand() const {

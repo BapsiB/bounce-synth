@@ -135,6 +135,7 @@ std::vector<Case> ball_lines() {
   }
   {
     LiveSetup s = d;
+    s.pitch.field_fit = false;
     s.pitch.field_half_width = 2.0;
     s.line_count = 20;
     add("zones 2 wide, 20 balls", s);

@@ -28,9 +28,9 @@ namespace {
 
 // The editor at 1× (its canvas), as B7.6's and B7.7's tests take it.
 constexpr double kCanvasW = 1196.0;
-constexpr double kCanvasH = 370.0;
+constexpr double kCanvasH = 430.0;
 
-PaperWorld paper() { return default_paper_world(kCanvasW, kCanvasH); }
+PaperWorld paper() { return kDefaultPaperWorld; }
 PaperWorld room() { return drag_room(paper()); }
 
 ProportionView view() {
@@ -147,7 +147,7 @@ std::vector<LiveSetup> test_setups() {
       out.push_back(s);
     }
   }
-  // Wider zones (1 octave of Major: 8 zones, 31 px each at 1×), so their middles have room.
+  // Wider zones (1 octave of Major: 8 zones, 60 px each at 1×), so their middles have room.
   LiveSetup wide = make_default_live_setup();
   wide.pitch.range_octaves = 1;
   out.push_back(wide);
@@ -222,20 +222,20 @@ TEST_CASE("B7.8: each proportion lands exactly, on the lengths it names") {
 }
 
 TEST_CASE("B7.8: only what has room, within reach, and local") {
-  const auto v = view(); // 42 px a world unit
+  const auto v = view();
   const auto r = room();
-  // A joint between neighbours 0.4 apart across (17 px): nothing across; 1.0 apart (42 px):
-  // ½ only; 2.0 apart (84 px): thirds too.
-  for (const double span : {0.4, 1.0, 2.0}) {
+  // Test the display thresholds independently of the canvas magnification.
+  for (const double pixels : {17.0, 42.0, 84.0}) {
+    const double span = pixels / v.px_per_x;
     CAPTURE(span);
     const auto s = polyline({{-span / 2.0, 3.0}, {0.1, 1.0}, {span / 2.0, 5.0}});
     const double third = -span / 2.0 + span / 3.0;
     const auto half = find_proportions(s, {1, -1}, 0.001, 1.0, v, r).x;
     const auto at_third = find_proportions(s, {1, -1}, third + 0.01, 1.0, v, r).x;
-    if (span < 0.5) {
+    if (pixels < 24.0) {
       CHECK_FALSE(half.found());
       CHECK_FALSE(at_third.found());
-    } else if (span < 1.5) {
+    } else if (pixels < 72.0) {
       CHECK((half.found() && half.kind == ProportionKind::Pieces && half.a == 1 && half.b == 1));
       CHECK_FALSE(at_third.found());
     } else {
@@ -244,15 +244,15 @@ TEST_CASE("B7.8: only what has room, within reach, and local") {
       CHECK(proportion_label(at_third) == "its pieces 1 : 2 wide");
     }
   }
-  // Reach: 4 px. 0.05 units (2 px) from ½ catches it; 0.2 (8 px) does not.
+  // Reach: 4 px. 2 px from ½ catches it; 8 px does not.
   {
     const auto s = polyline({{-3.0, 6.0}, {0.5, 1.0}, {3.0, 6.0}});
-    CHECK(find_proportions(s, {1, -1}, 0.05, 1.0, v, r).x.found());
-    CHECK_FALSE(find_proportions(s, {1, -1}, 0.2, 1.0, v, r).x.found());
+    CHECK(find_proportions(s, {1, -1}, 2.0 / v.px_per_x, 1.0, v, r).x.found());
+    CHECK_FALSE(find_proportions(s, {1, -1}, 8.0 / v.px_per_x, 1.0, v, r).x.found());
     // Up: between its neighbours' heights (6 and 6): no span, nothing.
     CHECK_FALSE(find_proportions(s, {1, -1}, 0.5, 3.0, v, r).y.found());
   }
-  // Up: neighbours at 2 and 6 (4 units, 168 px): ½ at 4, thirds at 3.333 and 4.667.
+  // Up: neighbours at 2 and 6: ½ at 4, thirds at 3.333 and 4.667.
   {
     const auto s = polyline({{-3.0, 2.0}, {0.0, 3.0}, {3.0, 6.0}});
     const auto h = find_proportions(s, {1, -1}, 0.0, 4.02, v, r).y;
@@ -291,12 +291,11 @@ TEST_CASE("B7.8: only what has room, within reach, and local") {
   }
   // A target past the room is not offered.
   {
-    const auto s = polyline({{-18.0, 6.0}, {-12.0, 4.0}, {-6.0, 2.0}, {0.0, 1.0}});
-    // Point 0 "as wide as the piece after": at −18 (inside); with the room's edge at
-    // x_min ≈ −18.6, a piece 7 wide would put it at −19: not offered.
-    const auto far = polyline({{-17.0, 6.0}, {-12.0, 4.0}, {-5.0, 2.0}, {0.0, 1.0}});
-    CHECK(find_proportions(s, {0, -1}, -18.0, 6.0, v, r).x.found());
-    CHECK(r.x_min > -19.0);
+    // Repeating the next piece would land just inside or just outside the room.
+    const double x = r.x_min + 0.02;
+    const auto s = polyline({{x, 6}, {x + 4, 4}, {x + 8, 2}, {0, 1}});
+    const auto far = polyline({{x, 6}, {x + 4, 4}, {x + 8.04, 2}, {0, 1}});
+    CHECK(find_proportions(s, {0, -1}, x, 6.0, v, r).x.found());
     CHECK_FALSE(find_proportions(far, {0, -1}, r.x_min, 6.0, v, r).x.found());
   }
 }
@@ -305,9 +304,11 @@ TEST_CASE("B7.8: the middle of a note zone, said by its note") {
   const auto v = view();
   const auto r = room();
   LiveSetup s = make_default_live_setup(); // C3, Major
-  // 2 octaves: 15 zones of 0.4 units (17 px at 1×): too narrow, no middles.
-  CHECK_FALSE(find_proportions(s, {0, -1}, -5.0, 6.0, v, r).x.found());
-  s.pitch.range_octaves = 1; // 8 zones of 0.75 (31 px)
+  // The wider view now has room for a midpoint at two octaves but not four.
+  CHECK(find_proportions(s, {0, -1}, -5.0, 6.0, v, r).x.kind == ProportionKind::ZoneMiddle);
+  s.pitch.range_octaves = 4;
+  CHECK_FALSE(find_proportions(s, {0, -1}, -3.0, 6.0, v, r).x.found());
+  s.pitch.range_octaves = 1; // 8 zones of 0.75 (60 px)
   normalise(s);
   // x 2.6 lies in zone 3 (2.25 … 3): F3, middle 2.625.
   const auto m = find_proportions(s, {0, -1}, -2.6, 6.0, v, r).x;
@@ -320,7 +321,7 @@ TEST_CASE("B7.8: the middle of a note zone, said by its note") {
   LiveSetup fit = polyline({{-5.0, 6.0}, {-2.6, 3.0}, {0.0, 0.5}, {4.0, 6.0}});
   fit.pitch.range_octaves = 1;
   fit.pitch.field_fit = true;
-  normalise(fit); // W = 5: zones 0.625 wide (26 px)
+  normalise(fit); // W = 5: zones 0.625 wide (50 px)
   CHECK(fit.pitch.field_half_width == 5.0);
   const double outer_mid = -0.5 * (zone_lower_bound(5.0, 8, 7) + 5.0);
   CHECK_FALSE(find_proportions(fit, {0, -1}, outer_mid, 6.0, v, r).x.found());

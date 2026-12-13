@@ -5,6 +5,7 @@
 // that x lowest; each key is the note its zone plays. Classic shows nothing; odd input does
 // no harm.
 #include "note_guide.hpp"
+#include "paper_room.hpp"
 #include "pitch_map.hpp"
 
 #include <doctest/doctest.h>
@@ -20,18 +21,9 @@ namespace curve = bounce::core::curve;
 
 namespace {
 
-// The editor's paper at its base size (PluginEditor.cpp: 1196 × 370 px, y −0.8 … 8, a unit
-// as long across as up).
 ink::View paper_view() {
-  ink::View v;
-  v.width = 1196.0;
-  v.height = 370.0;
-  v.y_min = -0.8;
-  v.y_max = 8.0;
-  const double k = v.height / (v.y_max - v.y_min);
-  v.x_min = -0.5 * v.width / k;
-  v.x_max = 0.5 * v.width / k;
-  return v;
+  constexpr auto w = kDefaultPaperWorld;
+  return {w.x_min, w.x_max, w.y_min, w.y_max, 1196.0, 430.0};
 }
 
 curve::CompiledPiecewiseBezier quads(const std::vector<std::array<curve::Vec2, 3>>& pts) {

@@ -3,7 +3,7 @@
 
 // B7.6: room beyond the paper (JUCE-free, so the tests reach it).
 //
-// The paper shows the world from y = −0.8 to 8, a unit as long across as up, centred on
+// The paper shows the world from y = −0.8 to 8, centred on
 // x = 0. A line may reach past it (the factory presets put rims at 9.5 and handles down to
 // −3). The paper keeps its scale (D56: the user chose pinning over a view fitted round the
 // line): a point off the paper is drawn on its edge, with a mark pointing the way it lies, and
@@ -28,8 +28,9 @@ struct PaperWorld {
   bool operator==(const PaperWorld&) const = default;
 };
 
-// The paper's default world for a canvas `width` × `height` px.
-PaperWorld default_paper_world(double width, double height);
+// The editor scales as a whole. Project the default bowl (±6) onto 80% of the
+// canvas without changing the physical slopes, launch velocities or pitch mapping.
+inline constexpr PaperWorld kDefaultPaperWorld{-7.5, 7.5, kPaperWorldBottom, kPaperWorldTop};
 
 // Where a dragged point may go: the default world and half its height beyond each edge (a
 // point dragged past the window does not run off for good).

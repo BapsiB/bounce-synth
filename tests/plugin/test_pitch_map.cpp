@@ -258,7 +258,7 @@ TEST_CASE("B2.1 the mapping is saved with the setup (version 4)") {
     MESSAGE(text);
     CHECK(text.find(R"("pitch": {"source": "position", "root": 48, "scale": "major", )"
                     R"("custom": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "range_octaves": 2, )"
-                    R"("transpose": 0, "field_half_width": 6})") != std::string::npos);
+                    R"("transpose": 0, "field_half_width": 6, "field_fit": true})") != std::string::npos);
   }
   SUBCASE("versions 1-3 load as Classic; 4 without a block takes the default") {
     for (const char* text : {R"({"schema": "bounce-plugin-setup-v1"})",

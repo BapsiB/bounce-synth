@@ -10,15 +10,6 @@ using bounce::core::curve::BezierKind;
 using bounce::core::curve::CompiledPiecewiseBezier;
 using bounce::core::curve::Vec2;
 
-PaperWorld default_paper_world(double width, double height) {
-  if (!(width > 0.0) || !(height > 0.0)) {
-    return {-6.5, 6.5, kPaperWorldBottom, kPaperWorldTop};
-  }
-  const double k = height / (kPaperWorldTop - kPaperWorldBottom);
-  const double half = 0.5 * width / k;
-  return {-half, half, kPaperWorldBottom, kPaperWorldTop};
-}
-
 PaperWorld drag_room(const PaperWorld& p) {
   const double m = 0.5 * (p.y_max - p.y_min);
   return {p.x_min - m, p.x_max + m, p.y_min - m, p.y_max + m};

@@ -35,7 +35,8 @@
   ],
   "range_octaves": 4,
   "transpose": 12,
-  "field_half_width": 6.0
+  "field_half_width": 6.0,
+  "field_fit": true
  },
  "notes": {
   "length": "fixed",

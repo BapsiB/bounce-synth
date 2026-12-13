@@ -197,6 +197,7 @@ LiveSetup make_default_live_setup() {
   setup.domain_min = -6.0;
   setup.domain_max = 6.0;
   setup.gravity = 11.0;
+  setup.pitch.field_fit = true;
 
   // Symmetric about x=0 (decision 26 / C-004-T4).
   bounce::core::curve::CompiledBezierSegment a{};
@@ -942,6 +943,7 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
 
   // Every field is optional: a missing or unusable one keeps the default setup's value.
   LiveSetup out = make_default_live_setup();
+  out.pitch.field_fit = false; // Older saves and manually sized keyboards omit field_fit.
   const auto note = [&](std::string what) { report.notes.push_back(std::move(what)); };
 
   if (const JsonValue* g = root.get("gravity")) {

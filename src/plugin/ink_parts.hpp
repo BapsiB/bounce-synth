@@ -147,7 +147,6 @@ struct PartContext {
   bool calm = false; // reduced motion: nothing moves on its own
   bool playing = false;
   double bpm = kDefaultTempoBpm; // in use: the host's, else the Tempo parameter
-  bool bpm_from_host = false;
   bool lock_active = false;     // Tempo lock on and its reference fall measured
   double gravity = 11.0;        // in use (the locked one while active)
   LockReference fall{};         // the reference fall in the setup (ball line → line at x = 0)
@@ -414,12 +413,12 @@ private:
 // zones play; each hit lights its key.
 // B7.3: with the Custom scale (and Position), a click on a key turns its note on or off in
 // every octave (the Root stays on); a drag still moves the Root. The notes of the Root's own
-// octave that are off show a ring. The strip then takes the keyboard's focus: Left and Right
+// octave that are off show a ring. Left and Right
 // move along the 12 notes of that octave, Space or Return turns the one shown on or off.
 class KeysDrawing : public InkPart, public juce::SettableTooltipClient {
 public:
   KeysDrawing(const InkLookAndFeel& look, const PartContext& ctx, ParamLink& root,
-              ParamLink& range, std::function<void(std::uint16_t)> set_custom);
+              ParamLink& range, ParamLink& transpose, std::function<void(std::uint16_t)> set_custom);
   void refresh() override;
   void paintStill(juce::Graphics&) override;
   void paintMoving(juce::Graphics&) override;
@@ -456,6 +455,7 @@ private:
 
   ParamLink& root_;
   ParamLink& range_;
+  ParamLink& transpose_;
   std::function<void(std::uint16_t)> set_custom_;
   // B7.3: Pending — pressed on a key in Custom; a click toggles it, a drag becomes Root.
   enum class Grab { None, Root, Range, Pending } grab_ = Grab::None;

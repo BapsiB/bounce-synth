@@ -87,7 +87,7 @@ def preset(order, name, about, curve, *, gravity=11.0, p0, p1, count, balls=None
         "transport": {"follow_host": True, "restart_bars": restart_bars},
         "pitch": {"source": "position", "root": 48, "scale": "major",
                   "custom": list(range(12)), "range_octaves": 2, "transpose": 0,
-                  "field_half_width": 6.0},
+                  "field_half_width": 6.0, "field_fit": True},
         "notes": {"length": "fixed", "length_ms": 100, "air_percent": 50,
                   "velocity_min": 1, "velocity_max": 127, "velocity_curve": 0.0},
         "tempo": {"lock": False, "fall_beats": 2, "bpm": 120, "quantize": "off", "swing": 50},

@@ -6,9 +6,8 @@
 //      canvas draws at that scale (times the display's).
 //   2. Controls: every control is on the keyboard's Tab path, has a name for screen readers,
 //      lies inside the editor, and is drawn by the ink LookAndFeel (controls in a sans serif,
-//      the header's name in IM Fell). B5.9 (mock B): no slider or list left; every host
-//      parameter has a control on the Tab path (in one mode or the other), and the keys move
-//      them (arrows on numbers and words).
+//      the header's name in IM Fell). The keyboard adjusts the pitch parameters together.
+//      Follow host is retained for DAW automation and saved state.
 //   3. The view: white paper only; the trace switch and the size go into the host's state and
 //      come back from it, also into an editor that is open when the host restores.
 //   4. Reduced motion: an edit of the line is raked over many frames (eased), or with reduced
@@ -36,7 +35,7 @@
 //      Tempo lock waiting; host stopped; host playing: nothing); at 0.75, 1, 1.5 and 2× it
 //      lies clear of the note names' band, and its longest text fits its width.
 //  10. B7.3: Custom notes on the keyboard strip, through the real processor and editor: the
-//      strip takes the focus (right after Scale on the Tab path) only with Custom chosen; a
+//      strip takes the focus (right after Scale on the Tab path) in Position mode; a
 //      click on a key turns its note off and on in the processor, a drag still moves the Root,
 //      the Root's key stays on; Right then Space turns the next note off; the notes go into the
 //      host's state and come back from it (and into an editor that is open); a mask played
@@ -48,7 +47,7 @@
 //      band stays clear of the status line; the cached overlay is blitted wherever it has ink
 //      (the area known from what is drawn holds every inked pixel).
 //  12. B7.11: the note zones' width: the grips stand on the keyboard's ends (the right one on
-//      the Tab path after Fixed / Fit); a grip dragged sets W where it is let go (both ends
+//      the Tab path after keyboard); a grip dragged sets W where it is let go (both ends
 //      follow; past the paper, its edge); the arrows step W by 0.1 (Shift: 1), never under the
 //      narrowest; Fit makes W the line's reach and follows a dragged end (its note the top one,
 //      the guide's outer line meeting it); W and Fit in the host's state and back; a change
@@ -151,6 +150,8 @@ void sizes() {
                 "scale %.3f, ink density %.2f (headless display 1x), paper %d x %d device px\n",
                 s, ed->getWidth(), ed->getHeight(), ed->viewScale(), k, density,
                 ed->inkCanvas().buffer().device_width(), ed->inkCanvas().buffer().device_height());
+    check(ed->view().statusBounds().getBottom() <= ed->inkCanvas().getY() &&
+              ed->inkCanvas().getHeight() == 430, "status stays above the taller paper");
     check(ed->getWidth() == w && ed->getHeight() == h, "opens at the saved size");
     check(std::abs(ed->viewScale() - s) < 1e-9 && std::abs(k - s) < 1e-6,
           "the view and its canvas are scaled as a whole");
@@ -287,13 +288,19 @@ void controls() {
               unreached.isEmpty() ? "" : ", not reached: ",
               unreached.joinIntoString(", ").toRawUTF8());
   check(sliders == 0, "no slider or list left (mock B's parts instead)");
-  check(unreached.isEmpty(), "every host parameter has a control on the Tab path");
+  namespace pid = bounce::plugin::param_id;
+  // The keyboard controls these three together (tested below). Follow host remains
+  // available for saved projects and DAW automation.
+  for (const auto* id : {pid::kRoot, pid::kTranspose, pid::kRange, pid::kFollowHost}) {
+    unreached.removeString(id);
+  }
+  check(unreached.isEmpty(), "all remaining parameters have controls on the Tab path");
 
   // The keys move the parameters: arrows on a number (Shift: ten steps) and on words.
   auto* balls = find_titled<juce::Component>(view, "Balls");
   auto* vmin = find_titled<juce::Component>(view, "Velocity min");
   auto* scale = find_titled<juce::Component>(view, "Scale");
-  auto* root = find_titled<juce::Component>(view, "Root");
+  auto* root = find_titled<bounce::plugin::KeysDrawing>(view, "Pitch: the played range on a keyboard");
   if (balls == nullptr || vmin == nullptr || scale == nullptr || root == nullptr) {
     check(false, "the Balls, Velocity min, Scale and Root controls exist");
   } else {
@@ -315,6 +322,12 @@ void controls() {
     const float r0 = value_of(proc, kRoot);
     root->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
     const float r1 = value_of(proc, kRoot);
+    const float range = value_of(proc, pid::kRange);
+    const float shift = value_of(proc, pid::kTranspose);
+    root->keyPressed(juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier, 0));
+    root->keyPressed(juce::KeyPress(juce::KeyPress::downKey, juce::ModifierKeys::altModifier, 0));
+    check(value_of(proc, pid::kRange) == range + 1 && value_of(proc, pid::kTranspose) == shift - 1,
+          "the pitch keyboard adjusts range and transpose");
     std::printf("editor_check: keys: Balls %.0f -> %.0f (up), Velocity min %.0f -> %.0f "
                 "(shift up), Scale %.0f -> %.0f (right), Root %.0f -> %.0f (down)\n",
                 b0, b1, v0, v1, s0, s1, r0, r1);
@@ -1091,7 +1104,7 @@ void custom_notes() {
   auto& view = ed->view();
   view.refreshParts();
   auto* keys = find_titled<KeysDrawing>(view, "Pitch: the played range on a keyboard");
-  const bool off_before = keys != nullptr && !keys->getWantsKeyboardFocus();
+  const bool major_focus = keys != nullptr && keys->getWantsKeyboardFocus();
   set_value(proc, pid::kScale, 5.0f); // Custom
   view.refreshParts();
   keys = find_titled<KeysDrawing>(view, "Custom notes");
@@ -1105,10 +1118,10 @@ void custom_notes() {
   const bool after_scale = at != path.begin() && at != path.end() && (*(at - 1))->getTitle() == "Scale";
   std::printf("editor_check: strip takes the focus: major %s, custom %s; on the Tab path after "
               "Scale: %s\n",
-              off_before ? "no" : "yes", keys->getWantsKeyboardFocus() ? "yes" : "no",
+              major_focus ? "yes" : "no", keys->getWantsKeyboardFocus() ? "yes" : "no",
               after_scale ? "yes" : "no");
-  check(off_before && keys->getWantsKeyboardFocus() && after_scale,
-        "the strip is on the Tab path (after Scale) only with Custom chosen");
+  check(major_focus && keys->getWantsKeyboardFocus() && after_scale,
+        "the strip is on the Tab path (after Scale) in Position mode");
 
   // Mouse: a click on a key of the Root's octave (C#3 over the C3 Root) turns it off, again on.
   auto source = juce::Desktop::getInstance().getMainMouseSource();
@@ -1398,9 +1411,10 @@ void zone_width() {
   paint();
   auto* right = view.zoneGrip(1);
   auto* left = view.zoneGrip(-1);
-  auto* fit_words = find_titled<WordChoice>(view, "Note zones' width");
-  if (right == nullptr || left == nullptr || fit_words == nullptr) {
-    check(false, "the grips and the Fixed / Fit choice exist");
+  check(!find_titled<WordChoice>(view, "Note zones' width") &&
+            !find_titled<juce::Component>(view, "Follow host"), "no duplicate rack controls");
+  if (right == nullptr || left == nullptr) {
+    check(false, "both grips exist");
     return;
   }
   // Where the grips are: on the keyboard's ends, x = ±W.
@@ -1412,17 +1426,17 @@ void zone_width() {
   auto traverser = view.createKeyboardFocusTraverser();
   const auto path = traverser->getAllComponents(&view);
   const auto at = std::find(path.begin(), path.end(), right);
-  const bool on_path = at != path.begin() && at != path.end() && *(at - 1) == fit_words &&
+  const bool on_path = at != path.begin() && at != path.end() && dynamic_cast<bounce::plugin::KeysDrawing*>(*(at - 1)) != nullptr &&
                        std::find(path.begin(), path.end(), left) == path.end();
   std::printf("editor_check: W %.3f; grips at the keyboard's ends: %s; the right one on the Tab "
-              "path after Fixed / Fit: %s\n", proc.zoneWidth(),
+              "path after keyboard: %s\n", proc.zoneWidth(),
               grip_at(6.0, right, 1) && grip_at(6.0, left, -1) ? "yes" : "no",
               on_path ? "yes" : "no");
-  check(proc.zoneWidth() == 6.0 && grip_at(6.0, right, 1) && grip_at(6.0, left, -1) && on_path &&
+  check(proc.pitchMap().field_fit && proc.zoneWidth() == 6.0 && grip_at(6.0, right, 1) && grip_at(6.0, left, -1) && on_path &&
             right->isVisible() && left->isVisible(),
         "the grips stand on the keyboard's ends (W = 6), the right one on the Tab path");
 
-  // Mouse: the right grip dragged 120 px right; the left one dragged past the paper's edge.
+  // Mouse: the right grip dragged 60 px right; the left one dragged past the paper's edge.
   auto source = juce::Desktop::getInstance().getMainMouseSource();
   const auto drag = [&](juce::Component* g, float dx) {
     const auto c = g->getLocalBounds().toFloat().getCentre();
@@ -1440,18 +1454,21 @@ void zone_width() {
   view.worldToScreen(6.0, 0.0, s6, sy);
   view.worldToScreen(7.0, 0.0, s7, sy);
   const double px = 1.0 / (s7 - s6); // world units a px
-  drag(right, 120.0f);
+  drag(right, 60.0f);
   const double w1 = proc.zoneWidth();
-  const bool w1_ok = std::fabs(w1 - (6.0 + 120.0 * px)) <= px && !proc.pitchMap().field_fit &&
+  const bool w1_ok = std::fabs(w1 - (6.0 + 60.0 * px)) <= px && !proc.pitchMap().field_fit &&
                      grip_at(w1, right, 1) && grip_at(w1, left, -1);
   drag(left, -2000.0f);
   const double w2 = proc.zoneWidth();
   float edge_x = 0.0f;
   view.worldToScreen(w2, 0.0, edge_x, sy);
   const auto paper = view.inkCanvas().getBounds().toFloat();
-  std::printf("editor_check: right grip +120 px: W %.4f (expected %.4f, %.4f a px); left grip "
+  std::printf("editor_check: right grip +60 px: W %.4f (expected %.4f, %.4f a px); left grip "
               "past the paper: W %.4f, its end at %.1f px (paper's right %.1f)\n", w1,
-              6.0 + 120.0 * px, px, w2, edge_x, paper.getRight());
+              6.0 + 60.0 * px, px, w2, edge_x, paper.getRight());
+  drag(right, s6 - edge_x + 6.0f); // at the paper edge the grip is inset by half its width
+  check(proc.pitchMap().field_fit && proc.zoneWidth() == 6.0,
+        "snapping a grip back to the line restores automatic width");
   check(w1_ok, "a grip dragged sets W where it is let go, both ends follow, Fit off");
   check(std::fabs(edge_x - paper.getRight()) < 0.5f,
         "dragged past the paper, W stops at the paper's edge");
@@ -1478,7 +1495,7 @@ void zone_width() {
   // Fit: W is the line's reach (the default line: 6); a drag of the line's right end moves it.
   proc.setZoneWidth(3.0, false);
   view.refreshParts();
-  fit_words->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)); // Fixed -> Fit the line
+  right->keyPressed(juce::KeyPress(juce::KeyPress::homeKey));
   paint();
   const double f0 = proc.zoneWidth();
   const bool fit_on = proc.pitchMap().field_fit;
@@ -1598,11 +1615,7 @@ void zone_width() {
   // Classic: no keyboard, no grips; Fixed / Fit faint.
   set_value(proc, pid::kPitchSource, 1.0f);
   paint();
-  std::printf("editor_check: Classic: grips shown %s, the width choice enabled %s\n",
-              right->isVisible() || left->isVisible() ? "yes" : "no",
-              fit_words->isEnabled() ? "yes" : "no");
-  check(!right->isVisible() && !left->isVisible() && !fit_words->isEnabled(),
-        "Classic: no grips, the width choice faint");
+  check(!right->isVisible() && !left->isVisible(), "Classic: no grips");
 }
 
 // B7.4: adding and removing the line's points, through the real processor and editor.
@@ -2019,9 +2032,7 @@ void paper_room() {
     view.mouseUp(at(far, from));
     view.refreshParts();
     const auto off = bounce::plugin::line_point(proc.getSetup().curve, joint);
-    const auto room_world =
-        bounce::plugin::drag_room(bounce::plugin::default_paper_world(canvas.getWidth(),
-                                                                      canvas.getHeight()));
+    const auto room_world = bounce::plugin::drag_room(base);
     const auto world = view.paperWorld();
     const PinnedPoint shown = view.onPaper(off.x, off.y);
     const auto again = drawn(off);
@@ -2406,7 +2417,7 @@ void proportions() {
     return h;
   };
 
-  // A: the default line's lowest point (between its ends) held 1.3 px from ⅓ of the way.
+  // A: the default line's lowest point (between its ends) held 2.4 px from ⅓ of the way.
   default_line(1);
   const auto line0 = proc.getSetup().curve;
   const auto a = line_point(line0, 0);
@@ -2416,7 +2427,7 @@ void proportions() {
   const auto after = proc.getSetup().curve;
   const double left = std::abs(line_point(after, 1).x - line_point(after, 0).x);
   const double right = std::abs(line_point(after, 2).x - line_point(after, 1).x);
-  std::printf("editor_check: proportions: the lowest point held 1.3 px from 1/3 -> x %.17g "
+  std::printf("editor_check: proportions: the lowest point held 2.4 px from 1/3 -> x %.17g "
               "(1/3: %.17g), pieces %.6f : %.6f (ratio off %.3g), says \"%s\", status \"%s\"\n",
               snapped.at.x, third, left, right, std::abs(left / right - 0.5),
               snapped.says.joinIntoString(" | ").toRawUTF8(), snapped.status.toRawUTF8());
@@ -2491,13 +2502,13 @@ void proportions() {
           "an exact snap and a proportion on one place: the exact place, both said");
   }
 
-  // E: a middle handle held 1.7 px from its piece's middle.
+  // E: a middle handle held 3.2 px from its piece's middle.
   default_line(2);
   {
     const auto c = proc.getSetup().curve.segments[0].control;
     const double mid = 0.5 * (c[0].x + c[2].x);
     const auto centred = hold(true, 0, mid + 0.04, c[1].y + 1.1, {});
-    std::printf("editor_check: proportions: piece 1's middle handle held 1.7 px off its middle "
+    std::printf("editor_check: proportions: piece 1's middle handle held 3.2 px off its middle "
                 "%.6f -> x %.17g, says \"%s\"\n", mid, centred.at.x,
                 centred.says.joinIntoString(" | ").toRawUTF8());
     check(bits(centred.at.x, mid) && centred.says.contains("centred on its piece"),

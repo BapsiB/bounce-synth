@@ -13,20 +13,14 @@
 using namespace bounce::plugin;
 using bounce::core::curve::Vec2;
 
-namespace {
-// The editor's canvas at 1× (PluginEditor.cpp: kPaperW × kPaperH).
-constexpr double kW = 1196.0;
-constexpr double kH = 370.0;
-
-} // namespace
-
 TEST_CASE("B7.6: the paper's world, and the drag's room round it") {
-  const PaperWorld base = default_paper_world(kW, kH);
+  const PaperWorld base = kDefaultPaperWorld;
   CHECK(base.y_min == kPaperWorldBottom);
   CHECK(base.y_max == kPaperWorldTop);
   CHECK(base.x_min == -base.x_max);
-  // A unit as long across as up.
-  CHECK(std::abs(kW / (base.x_max - base.x_min) - kH / (base.y_max - base.y_min)) < 1e-9);
+  const auto setup = make_default_live_setup();
+  CHECK(setup.pitch.field_fit);
+  CHECK(line_reach(setup.curve) / base.x_max == doctest::Approx(0.8));
 
   // Every factory preset reaches past the paper (rims at 9 or 9.5, handles down to −3), and
   // every one of its points lies within the drag's room: dragged, none is snatched elsewhere.
@@ -38,6 +32,10 @@ TEST_CASE("B7.6: the paper's world, and the drag's room round it") {
     LiveSetup s;
     SetupLoadReport report;
     REQUIRE(load_preset(entry, s, report));
+    CHECK(s.pitch.field_fit);
+    CHECK(s.pitch.field_half_width == line_reach(s.curve));
+    CHECK(line_reach(s.curve) / base.x_max >= 0.74);
+    CHECK(line_reach(s.curve) < base.x_max);
     const auto pts = grab_points(s.curve, s.line_p0, s.line_p1);
     int off = 0;
     for (const auto& p : pts) {

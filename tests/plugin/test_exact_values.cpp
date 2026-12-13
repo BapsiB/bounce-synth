@@ -29,7 +29,7 @@ using bounce::core::curve::Vec2;
 
 namespace {
 
-PaperWorld room() { return drag_room(default_paper_world(1196.0, 370.0)); }
+PaperWorld room() { return drag_room(kDefaultPaperWorld); }
 
 ValuesResult set_in_room(LiveSetup& s, HandleRef h, double x, double y) {
   const auto r = room();
