@@ -218,7 +218,7 @@ public:
   // + takes the line's last ball off. Tools call these as the mouse and keys do; true when
   // the setup changed.
   bool takeBallOff(int ball, double wx, double wy);
-  bool returnBall(int ball);
+  bool returnBall(int ball, int line = 0);
   bool removeBall(int ball);
   bool throwBall(int ball, double vx, double vy);
   int selectedBall() const noexcept { return selected_ball_; }
@@ -258,6 +258,7 @@ private:
 
   // The ball line's ends, the line's controls, and (B7.9) a ball or a single ball's throw.
   struct HandleId {
+    int line = 0;
     bool is_line_end = false;
     int line_end = -1; // 0 = P0, 1 = P1
     int segment = -1;
@@ -309,6 +310,11 @@ private:
   void ballsEdited();
   void ballNotice(BallEditResult why);
   void paintBalls(juce::Graphics& g) const;
+  juce::Line<float> screenLine(const BallLine& line) const;
+  std::vector<juce::Rectangle<float>> lineControls() const;
+  std::vector<bounce::core::curve::Vec2> linePeers(int skip = -1) const;
+  BallLine draggedLine() const;
+  void resetBalls();
   // Where a point at world (wx, wy) is drawn as a ball's centre (the pebble rests on it).
   juce::Point<float> pebbleCentre(double wx, double wy) const;
   juce::Rectangle<int> canvasBounds() const;
@@ -377,7 +383,10 @@ private:
   BallKeys* ball_keys_ = nullptr;
   FirstFlight flight_{};  // B7.9: drawn while a throw is dragged
   int flight_ball_ = -1;
-  bool drop_on_line_ = false; // B7.9: the dragged single ball would go back on the ball line
+  int drop_line_ = -1;
+  bool line_control_pressed_ = false; // keep repeated +/- clicks out of curve editing
+  bool drawing_line_ = false; // preview only, committed on release
+  BallLine draft_line_{};
   class PointValues;
   PointValues* point_values_ = nullptr; // B7.7
   // B7.7: the setup as the drag started (its time grid), the grid at the point, what it gives.
@@ -453,6 +462,7 @@ private:
   juce::String notice_;
   double notice_until_ms_ = 0.0;
   // Motion.
+  juce::TextButton reset_balls_btn_{"Reset balls"};
   DragNumber* balls_num_ = nullptr;
   Caption* balls_caption_ = nullptr;
   BallRings* rings_ = nullptr;

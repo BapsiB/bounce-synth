@@ -10,6 +10,8 @@ namespace bounce::plugin {
 
 namespace {
 constexpr float kHitPx = 12.0f;
+constexpr float kLineButton = 24.0f;
+constexpr float kMinDrawPx = 12.0f;
 constexpr float kCenterSnapPx = 6.0f; // screen pixels → world X via viewport
 constexpr float kZoneSnapPx = 4.0f;   // B7.4: a line point onto a note zone's edge (tighter)
 
@@ -538,6 +540,9 @@ void BounceView::ballNotice(BallEditResult why) {
   case BallEditResult::NotOnLine:
     say("that ball is not on the ball line");
     return;
+  case BallEditResult::Full:
+    say("up to 100 balls and 100 lines");
+    return;
   case BallEditResult::LastBall:
     say("the last ball stays: Balls is at least 1");
     return;
@@ -579,20 +584,20 @@ bool BounceView::takeBallOff(int ball, double wx, double wy) {
   return true;
 }
 
-bool BounceView::returnBall(int ball) {
+bool BounceView::returnBall(int ball, int line) {
   if (proc_.isPlaying()) {
     say("pause to place the balls");
     return false;
   }
   handOverSetup();
-  const auto r = return_to_line(edit_setup_, ball);
+  const auto r = return_to_line(edit_setup_, ball, line);
   ballNotice(r);
   if (r != BallEditResult::Done) {
     return false;
   }
   selectBall(-1);
   ballsEdited();
-  say("back on the ball line: " + juce::String(edit_setup_.line_count) + " on it");
+  say("back on the ball line: " + juce::String(edit_setup_.ballLine(line).count) + " on it");
   return true;
 }
 
@@ -634,6 +639,93 @@ bool BounceView::throwBall(int ball, double vx, double vy) {
   return true;
 }
 
+void BounceView::resetBalls() {
+  if (proc_.isPlaying()) {
+    return;
+  }
+  syncFromParameters();
+  reset_balls(edit_setup_);
+  selectBall(-1);
+  fall_dirty_ = true;
+  ballsEdited();
+  say("balls reset to the default line");
+}
+
+juce::Line<float> BounceView::screenLine(const BallLine& line) const {
+  float ax, ay, bx, by;
+  worldToScreen(line.p0.x, line.p0.y, ax, ay);
+  worldToScreen(line.p1.x, line.p1.y, bx, by);
+  return {ax, ay, bx, by};
+}
+
+BallLine BounceView::draggedLine() const {
+  return drawing_line_ ? draft_line_ : edit_setup_.ballLine(drag_.line);
+}
+
+std::vector<bounce::core::curve::Vec2> BounceView::linePeers(int skip) const {
+  std::vector<bounce::core::curve::Vec2> peers;
+  for (int i = 0; i < edit_setup_.lineCount(); ++i) {
+    if (i != skip) {
+      const auto line = edit_setup_.ballLine(i);
+      peers.push_back(line.p0);
+      peers.push_back(line.p1);
+    }
+  }
+  return peers;
+}
+
+// A stepper just beyond an end. Try the other end and then above/below
+// if there is another stepper there, or the end is at the paper's edge.
+std::vector<juce::Rectangle<float>> BounceView::lineControls() const {
+  constexpr float w = kLineButton * 2 + 26.0f, h = kLineButton, gap = 16.0f;
+  const auto area = canvasBounds().withBottom(noteNamesBand().getY()).reduced(3).toFloat();
+  std::vector<juce::Rectangle<float>> boxes;
+  std::vector<juce::Point<float>> handles;
+  const auto remember = [&](bounce::core::curve::Vec2 p) {
+    const auto at = onPaper(p.x, p.y);
+    handles.emplace_back(static_cast<float>(at.x), static_cast<float>(at.y));
+  };
+  for (const auto& p : linePeers()) {
+    remember(p);
+  }
+  for (const auto& piece : edit_setup_.curve.segments) {
+    for (int c = 0; c < 3; ++c) {
+      remember(piece.control[static_cast<std::size_t>(c)]);
+    }
+  }
+  for (int i = 0; i < static_cast<int>(edit_setup_.balls.size()); ++i) {
+    handles.push_back(ballCentre(i));
+    if (is_single(edit_setup_, i)) {
+      handles.push_back(throwHead(i));
+    }
+  }
+  for (int i = 0; i < edit_setup_.lineCount(); ++i) {
+    const auto line = edit_setup_.ballLine(i);
+    auto a = onPaper(line.p0.x, line.p0.y);
+    auto b = onPaper(line.p1.x, line.p1.y);
+    if (a.x > b.x) {
+      std::swap(a, b);
+    }
+    const float x = static_cast<float>(b.x), y = static_cast<float>(b.y);
+    const juce::Rectangle<float> candidates[] = {
+        {x + gap, y - h / 2, w, h},
+        {static_cast<float>(a.x) - gap - w, static_cast<float>(a.y) - h / 2, w, h},
+        {x - w / 2, y + gap, w, h}, {x - w / 2, y - gap - h, w, h}};
+    auto box = candidates[2].constrainedWithin(area);
+    for (auto candidate : candidates) {
+      candidate = candidate.constrainedWithin(area);
+      const auto margin = candidate.expanded(kHitPx);
+      if (std::none_of(handles.begin(), handles.end(), [&](auto p) { return margin.contains(p); }) &&
+          std::none_of(boxes.begin(), boxes.end(), [&](auto r) { return r.intersects(candidate); })) {
+        box = candidate;
+        break;
+      }
+    }
+    boxes.push_back(box);
+  }
+  return boxes;
+}
+
 void BounceView::ballDragTo(const DragInput& in, bool free) {
   const auto r = canvasBounds();
   const auto room = drag_room(vp_);
@@ -643,7 +735,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
   peer_snap_active_ = false;
   peer_snap_show_x_ = false;
   peer_snap_show_y_ = false;
-  drop_on_line_ = false;
+  drop_line_ = -1;
   drag_moved_ = true;
   if (drag_.throw_head) {
     // The head goes where the hand is: the tip under it (drawn from the ball's centre).
@@ -702,7 +794,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
   if (!free) {
     // The line's points' snaps: the other balls' and the ball line ends' heights and places,
     // their mirror, the centre.
-    std::vector<bounce::core::curve::Vec2> peers{edit_setup_.line_p0, edit_setup_.line_p1};
+    auto peers = linePeers();
     for (int i = edit_setup_.line_count; i < static_cast<int>(edit_setup_.balls.size()); ++i) {
       if (i != drag_.ball) {
         const auto& o = edit_setup_.balls[static_cast<std::size_t>(i)].init;
@@ -719,14 +811,17 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
     peer_snap_guide_x_ = snap.guide_x;
     peer_snap_active_ = peer_snap_show_x_ || peer_snap_show_y_;
     // Dropped here, back on the ball line? (Its point within 8 px of the dashed segment.)
-    float ax = 0.0f, ay = 0.0f, bx = 0.0f, by = 0.0f, mx = 0.0f, my = 0.0f;
-    worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, ax, ay);
-    worldToScreen(edit_setup_.line_p1.x, edit_setup_.line_p1.y, bx, by);
+    float mx, my;
     worldToScreen(wx, wy, mx, my);
-    const juce::Line<float> seg(ax, ay, bx, by);
-    juce::Point<float> near;
-    drop_on_line_ = seg.getDistanceFromPoint({mx, my}, near) <= kDropOnLinePx &&
-                    edit_setup_.spare_singles.empty();
+    float best = kDropOnLinePx;
+    for (int i = 0; i < edit_setup_.lineCount() && edit_setup_.spare_singles.empty(); ++i) {
+      juce::Point<float> near;
+      const float d = screenLine(edit_setup_.ballLine(i)).getDistanceFromPoint({mx, my}, near);
+      if (d <= best) {
+        best = d;
+        drop_line_ = i;
+      }
+    }
   }
   move_single(edit_setup_, drag_.ball, {wx, wy});
   if (flight_ball_ == drag_.ball) {
@@ -759,12 +854,9 @@ void BounceView::paintBalls(juce::Graphics& g) const {
       g.fillPath(p);
     }
   };
-  if (drop_on_line_) {
-    float x0, y0, x1, y1;
-    worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
-    worldToScreen(edit_setup_.line_p1.x, edit_setup_.line_p1.y, x1, y1);
+  if (drop_line_ >= 0) {
     g.setColour(accent.withAlpha(0.85f));
-    g.drawLine(x0, y0, x1, y1, 3.0f);
+    g.drawLine(screenLine(edit_setup_.ballLine(drop_line_)), 3.0f);
   }
   // The first flight, dotted: from the ball to its first hit (or off the paper).
   if (flight_ball_ >= 0 && flight_ball_ < static_cast<int>(balls.size())) {
@@ -962,6 +1054,7 @@ private:
 HandleRef BounceView::refOf(HandleId h) const {
   HandleRef r;
   r.ball_line = h.is_line_end;
+  r.line = h.line;
   r.index = h.line_end;
   r.segment = h.segment;
   r.control = h.control;
@@ -1111,11 +1204,10 @@ void BounceView::selectMiddle(int piece) {
 }
 
 bounce::core::curve::Vec2 BounceView::handlePosition(HandleId h) const {
-  if (h.is_line_end) {
-    return h.line_end == 0 ? edit_setup_.line_p0 : edit_setup_.line_p1;
+  if (drawing_line_ && h.is_line_end) {
+    return h.line_end == 0 ? draft_line_.p0 : draft_line_.p1;
   }
-  return edit_setup_.curve.segments[static_cast<std::size_t>(h.segment)]
-      .control[static_cast<std::size_t>(h.control)];
+  return handle_position(edit_setup_, refOf(h));
 }
 
 int BounceView::pointOfHandle(HandleId h) const {
@@ -1458,7 +1550,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
                          "or steps (while stopped)");
   play_btn_.getProperties().set("param", param_id::kRun);
   play_btn_.setTooltip("Play / pause (space)");
-  reset_btn_.setTooltip("Reset: the balls back on the ball line");
+  reset_btn_.setTooltip("Stop and rewind to the current starting positions");
   trace_btn_.setTooltip("Orbit trace: each flight leaves a faint trace; a periodic orbit prints "
                         "one figure, a chaotic one a fog");
   trace_btn_.getProperties().set("view", "orbit_trace");
@@ -1500,6 +1592,12 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   balls_num_->setTip("Every ball (1 to 100): the single balls placed by hand, the rest on the "
                      "ball line; a change while running waits for the next start");
   balls_caption_ = &caption("balls");
+  addAndMakeVisible(reset_balls_btn_);
+  reset_balls_btn_.setTitle("Reset balls");
+  reset_balls_btn_.setPaintingIsUnclipped(true);
+  reset_balls_btn_.setTooltip("Gather all balls on the default line, clearing throws and extra lines. "
+                              "Keep the ball count and bounce curve.");
+  reset_balls_btn_.onClick = [this] { resetBalls(); };
   rings_ = &keep(std::make_unique<BallRings>(look_, ctx_, balls));
   time_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Time", lock, {"Free", "Tempo"}));
   time_words_->setTips({"Free: gravity as you set it", "Tempo: gravity from the tempo, so a ball "
@@ -1637,7 +1735,7 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &shapes_btn_, &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, line_points_, ball_keys_, balls_num_, time_words_, gravity_num_,
+             &shapes_btn_, &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_, line_points_, ball_keys_, balls_num_, &reset_balls_btn_, time_words_, gravity_num_,
              fall_words_, tempo_num_, source_words_, scale_words_, keys_, grips_[1],
              length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, restart_words_}) {
@@ -1746,6 +1844,7 @@ void BounceView::syncFromParameters() {
     // The audio thread places the same balls (restart_with) at the next start, or at once
     // while stopped at t = 0. B7.9 (D60): Balls is every ball; the single balls stay.
     place_balls(edit_setup_, n);
+    repaint(canvasBounds());
   }
 }
 
@@ -1756,17 +1855,21 @@ BounceView::HandleId BounceView::hitTestHandle(
 
   if (!proc_.isPlaying()) {
     // Line endpoints (priority over Bézier when overlapping).
-    const bounce::core::curve::Vec2 ends[2] = {edit_setup_.line_p0, edit_setup_.line_p1};
-    for (int e = 0; e < 2; ++e) {
-      const auto at = onPaper(ends[e].x, ends[e].y); // B7.6: pinned on the edge, grabbed there
-      const float dx = static_cast<float>(at.x) - mx;
-      const float dy = static_cast<float>(at.y) - my;
-      const float d2 = dx * dx + dy * dy;
-      if (d2 <= best_d2) {
-        best_d2 = d2;
-        best = {};
-        best.is_line_end = true;
-        best.line_end = e;
+    for (int i = 0; i < edit_setup_.lineCount(); ++i) {
+      const auto line = edit_setup_.ballLine(i);
+      for (int e = 0; e < 2; ++e) {
+        const auto p = e == 0 ? line.p0 : line.p1;
+        const auto at = onPaper(p.x, p.y);
+        const float dx = static_cast<float>(at.x) - mx;
+        const float dy = static_cast<float>(at.y) - my;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= best_d2) {
+          best_d2 = d2;
+          best = {};
+          best.is_line_end = true;
+          best.line = i;
+          best.line_end = e;
+        }
       }
     }
 
@@ -1833,14 +1936,11 @@ void BounceView::applyDrag(HandleId id, double wx, double wy) {
     return;
   }
   if (id.is_line_end) {
-    if (id.line_end == 0) {
-      edit_setup_.line_p0.x = wx;
-      edit_setup_.line_p0.y = wy;
-    } else {
-      edit_setup_.line_p1.x = wx;
-      edit_setup_.line_p1.y = wy;
+    if (drawing_line_) {
+      draft_line_.p1 = {wx, wy};
+      return;
     }
-    regenerate_line_balls(edit_setup_);
+    edit_setup_.setLineEnd(id.line, id.line_end, {wx, wy});
   } else if (const int p = pointOfHandle(id); p >= 0) {
     // A point of the line: both pieces' copies (C0 junctions shared). B7.12: a straight piece
     // beside it stays straight (it shows no handle to hold a bend).
@@ -2102,21 +2202,53 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
     const auto pinned_ring = [&](double wx, double wy, float r, juce::Colour c, float w) {
       pinned_mark(Mark::Ring, wx, wy, r, c, w);
     };
-    {
-      float x0, y0, x1, y1;
-      worldToScreen(edit_setup_.line_p0.x, edit_setup_.line_p0.y, x0, y0);
-      worldToScreen(edit_setup_.line_p1.x, edit_setup_.line_p1.y, x1, y1);
+    const auto draw_line = [&](const BallLine& line) {
+      const auto segment = screenLine(line);
       g.setColour(accent.withAlpha(0.7f));
-      // One dashed path filled once (B5.3: drawDashedLine fills each dash on its own, about
-      // 140 fills across the canvas, in every frame of a drag).
       const float dashes[] = {4.0f, 3.0f};
-      juce::Path ball_line;
-      ball_line.startNewSubPath(x0, y0);
-      ball_line.lineTo(x1, y1);
-      juce::PathStrokeType(1.2f).createDashedStroke(ball_line, ball_line, dashes, 2);
-      g.fillPath(ball_line);
-      pinned_ring(edit_setup_.line_p0.x, edit_setup_.line_p0.y, 6.0f, accent, 1.8f);
-      pinned_ring(edit_setup_.line_p1.x, edit_setup_.line_p1.y, 6.0f, accent, 1.8f);
+      juce::Path ball_line, dashed;
+      ball_line.startNewSubPath(segment.getStart());
+      ball_line.lineTo(segment.getEnd());
+      juce::PathStrokeType(1.2f).createDashedStroke(dashed, ball_line, dashes, 2);
+      g.fillPath(dashed);
+      pinned_ring(line.p0.x, line.p0.y, 6.0f, accent, 1.8f);
+      pinned_ring(line.p1.x, line.p1.y, 6.0f, accent, 1.8f);
+    };
+    for (int i = 0; i < edit_setup_.lineCount(); ++i) {
+      draw_line(edit_setup_.ballLine(i));
+    }
+    if (drawing_line_ && drag_moved_ && screenLine(draft_line_).getLength() >= kMinDrawPx) {
+      draw_line(draft_line_);
+      const auto c = pebbleCentre((draft_line_.p0.x + draft_line_.p1.x) * 0.5,
+                                  (draft_line_.p0.y + draft_line_.p1.y) * 0.5);
+      g.setColour(accent.withAlpha(0.55f));
+      g.fillEllipse(c.x - 5, c.y - 5, 10.0f, 10.0f);
+    }
+    const auto boxes = lineControls();
+    for (int i = 0; i < edit_setup_.lineCount(); ++i) {
+      auto box = boxes[static_cast<std::size_t>(i)];
+      if (!g.clipRegionIntersects(box.getSmallestIntegerContainer())) {
+        continue;
+      }
+      const int count = edit_setup_.ballLine(i).count;
+      g.setColour(paper_colour(paper).withAlpha(0.94f));
+      g.fillRoundedRectangle(box, 12.0f);
+      const auto minus = box.removeFromLeft(kLineButton).getCentre();
+      const auto plus = box.removeFromRight(kLineButton).getCentre();
+      const auto button = [&](juce::Point<float> c, bool add, bool enabled) {
+        g.setColour(accent.withAlpha(enabled ? 0.65f : 0.2f));
+        g.drawEllipse(c.x - 9, c.y - 9, 18, 18, 1.0f);
+        g.setColour(accent.withAlpha(enabled ? 1.0f : 0.35f));
+        g.drawLine(c.x - 4, c.y, c.x + 4, c.y, 1.5f);
+        if (add) {
+          g.drawLine(c.x, c.y - 4, c.x, c.y + 4, 1.5f);
+        }
+      };
+      button(minus, false, count == 0 ? i > 0 : edit_setup_.balls.size() > 1);
+      button(plus, true, edit_setup_.balls.size() < kMaxLiveBalls && edit_setup_.spare_singles.empty());
+      g.setColour(accent);
+      g.setFont(InkLookAndFeel::type(14.0f));
+      g.drawText(juce::String(count), box, juce::Justification::centred, false);
     }
     const auto& segs = edit_setup_.curve.segments;
     const int pieces = static_cast<int>(segs.size());
@@ -2202,9 +2334,11 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
 
 juce::StringArray BounceView::snapLabels() const {
   juce::StringArray out;
-  if (drag_.is_line_end && peer_snap_show_x_ && edit_setup_.line_p0.x != 0.0 &&
-      edit_setup_.line_p0.x == -edit_setup_.line_p1.x) {
-    out.add("1:1");
+  if (drag_.is_line_end && peer_snap_show_x_) {
+    const auto line = draggedLine();
+    if (line.p0.x != 0.0 && line.p0.x == -line.p1.x) {
+      out.add("1:1");
+    }
   }
   for (const auto* s : {&proportions_.x, &proportions_.y}) {
     if (s->found()) {
@@ -2907,6 +3041,7 @@ void BounceView::resized() {
     Row row{col.getX(), top};
     row.add(*balls_num_, balls_num_->idealWidth(), 4);
     row.add(*balls_caption_, balls_caption_->idealWidth());
+    reset_balls_btn_.setBounds(col.getRight() - 80, top, 80, kRowH);
     rings_->setBounds(col.getX(), top + kRowH + 2, col.getWidth(), 22);
     Row r2{col.getX(), top + kRowH + 26};
     r2.right = col.getRight();
@@ -2973,13 +3108,38 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   if (proc_.isPlaying()) {
     return;
   }
+  drawing_line_ = false;
+  line_control_pressed_ = false;
+  syncFromParameters();
   drag_ = hitTestHandle(static_cast<float>(e.x), static_cast<float>(e.y));
   drag_moved_ = false;
   drag_pinned_ = false;
   last_drag_ = {}; // B7.8
   proportions_ = {};
   flight_ball_ = -1; // B7.9
-  drop_on_line_ = false;
+  drop_line_ = -1;
+  if (!drag_.valid()) {
+    const auto boxes = lineControls();
+    for (int i = 0; i < edit_setup_.lineCount(); ++i) {
+      auto box = boxes[static_cast<std::size_t>(i)];
+      if (box.contains(e.position)) {
+        line_control_pressed_ = true;
+        const auto minus = box.removeFromLeft(kLineButton);
+        const auto plus = box.removeFromRight(kLineButton);
+        const int delta = minus.contains(e.position) ? -1 : plus.contains(e.position) ? 1 : 0;
+        const auto result = change_line_balls(edit_setup_, i, delta);
+        if (result == BallEditResult::Done) {
+          selectBall(-1);
+          ballsEdited();
+        } else {
+          ballNotice(result);
+        }
+        return;
+      }
+    }
+    drawing_line_ = canvasBounds().withBottom(noteNamesBand().getY()).contains(e.getPosition()) &&
+                    !e.mods.isPopupMenu() && e.getNumberOfClicks() == 1;
+  }
   if (drag_.ball >= 0) {
     // B7.9: a ball, or a single ball's throw. A single ball is chosen; one of the line's comes
     // off once dragged 4 px.
@@ -3031,7 +3191,7 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
 }
 
 void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
-  if (proc_.isPlaying()) {
+  if (proc_.isPlaying() || line_control_pressed_) {
     return;
   }
   const auto x = static_cast<float>(e.x);
@@ -3075,7 +3235,7 @@ void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
 }
 
 void BounceView::mouseDrag(const juce::MouseEvent& e) {
-  if (!drag_.valid() || proc_.isPlaying()) {
+  if ((!drag_.valid() && !drawing_line_) || proc_.isPlaying()) {
     return;
   }
   DragInput in;
@@ -3101,6 +3261,18 @@ void BounceView::dragTo(const DragInput& in, bool free) {
   // double-click that removes a joint). Measured unrounded, as JUCE does.
   if (!drag_moved_ && in.at.getDistanceFrom(in.down) < kPinDragPx) {
     return;
+  }
+  if (drawing_line_) {
+    drag_.is_line_end = true;
+    drag_.line = edit_setup_.lineCount();
+    drag_.line_end = 1;
+    auto& a = draft_line_.p0;
+    screenToWorld(in.down.x, in.down.y, a.x, a.y);
+    if (!free) {
+      const auto snap = apply_curve_peer_snaps(a.x, a.y, linePeers(),
+                                               snapThresholdWorldX(), snapThresholdWorldY());
+      a = {snap.x, snap.y};
+    }
   }
   if (drag_.ball >= 0) {
     ballDragTo(in, free); // B7.9
@@ -3149,7 +3321,9 @@ void BounceView::dragTo(const DragInput& in, bool free) {
   // Peer snaps (C-004-T4 Bézier; C-004-T5 line ends): same Y / same X / mirror −X / center.
   std::vector<bounce::core::curve::Vec2> peers;
   if (drag_.is_line_end) {
-    peers.push_back(drag_.line_end == 0 ? edit_setup_.line_p1 : edit_setup_.line_p0);
+    peers = linePeers(drag_.line);
+    const auto line = draggedLine();
+    peers.push_back(drag_.line_end == 0 ? line.p1 : line.p0);
   } else {
     peers = collect_bezier_peers(edit_setup_, drag_.segment, drag_.control);
   }
@@ -3256,15 +3430,23 @@ void BounceView::dragTo(const DragInput& in, bool free) {
 }
 
 void BounceView::mouseUp(const juce::MouseEvent&) {
-  // B7.9 (D61): a single ball let go on the ball line goes back on it.
-  const bool back_on_line = drag_.ball >= 0 && !drag_.throw_head && drag_moved_ && drop_on_line_;
-  const int dropped = drag_.ball;
+  const int target = drop_line_;
   flight_ball_ = -1;
   flight_ = {};
-  drop_on_line_ = false;
+  drop_line_ = -1;
+  if (drawing_line_ && drag_moved_ && !proc_.isPlaying() &&
+      screenLine(draft_line_).getLength() >= kMinDrawPx) {
+    const auto result = add_ball_line(edit_setup_, draft_line_.p0, draft_line_.p1);
+    if (result == BallEditResult::Done) {
+      ballsEdited();
+    } else {
+      ballNotice(result);
+    }
+  }
+  drawing_line_ = false;
   handOverSetup(); // B1.8: the last edit, at release
-  if (back_on_line) {
-    returnBall(dropped);
+  if (target >= 0 && drag_.ball >= 0 && !drag_.throw_head && drag_moved_) {
+    returnBall(drag_.ball, target);
   }
   drag_ = {};
   drag_moved_ = false;
@@ -3284,6 +3466,10 @@ void BounceView::timerCallback() {
     seen_setup_serial_ = serial;
     edit_setup_ = proc_.getSetup();
     drag_ = {};
+    drawing_line_ = false;
+    drop_line_ = -1;
+    flight_ball_ = -1;
+    selected_ball_ = -1;
     selected_point_ = -1; // B7.4
     selected_middle_ = -1;
     point_values_->hide(); // B7.7: the box's handle may be gone
@@ -3331,6 +3517,7 @@ void BounceView::updateParts() {
   ctx_.now = juce::Time::getMillisecondCounterHiRes() * 1.0e-3;
   ctx_.calm = calm_;
   ctx_.playing = proc_.isPlaying();
+  reset_balls_btn_.setEnabled(!ctx_.playing);
   ctx_.bpm = shown.bpm_from_host ? shown.bpm : static_cast<double>(value(param_id::kTempo));
   ctx_.lock_active = shown.lock_active;
   ctx_.gravity = shown.lock_active ? shown.gravity : proc_.gravity();
@@ -3429,7 +3616,7 @@ void BounceView::updateParts() {
                         " a second" +
                         (flight_.hit ? "; first hit after " + juce::String(flight_.t, 2) + " s"
                                      : juce::String("; it meets no line")));
-    } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_on_line_) {
+    } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_line_ >= 0) {
 #if JUCE_MAC
       why.add(juce::String::fromUTF8(
           "let go to put it back on the ball line; hold \xe2\x8c\x98 to keep it single"));
@@ -3466,8 +3653,8 @@ void BounceView::updateParts() {
                 " is straight: drag its middle to bend it, or Enter to type its handle");
       } else {
         // B7.9: and the balls (a ball of the ball line dragged off it is single).
-        why.add("drag the line's points and handles, or a ball off its line; double-click to "
-                "add or remove a point or handle; Alt-double-click to type x and y");
+        why.add("Drag empty space to draw a ball line, drag the line's handles or pull a ball free. "
+                "Double-click to edit points, Alt-double-click for values.");
       }
     }
     juce::String s = why.joinIntoString(juce::String::fromUTF8(" \xc2\xb7 "));

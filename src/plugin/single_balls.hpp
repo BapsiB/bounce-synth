@@ -27,6 +27,7 @@ enum class BallEditResult {
   Done,
   NotSingle,   // the ball is not a single ball (or no such ball)
   NotOnLine,   // the ball is not one of the line's (or no such ball)
+  Full,        // no room for another ball or line
   LastBall,    // removing it would leave no ball: Balls is at least 1
   SparesWait,  // single balls are out of play (Balls lowered): the line holds none until they are back
   Unchanged,   // already so
@@ -48,7 +49,12 @@ BallEditResult take_off_line(LiveSetup& s, int ball, bounce::core::curve::Vec2 a
 // Single ball `ball` back on the ball line: the line holds one more, placed afresh; the ball's
 // place and throw are forgotten. Balls stays the same. SparesWait while single balls are out
 // of play (the line then holds none; raising Balls brings them back first).
-BallEditResult return_to_line(LiveSetup& s, int ball);
+BallEditResult return_to_line(LiveSetup& s, int ball, int line = 0);
+// A new line starts with one ball. The minus control removes an extra line
+// when its last ball is removed, or when it was already empty.
+BallEditResult add_ball_line(LiveSetup& s, bounce::core::curve::Vec2 a, bounce::core::curve::Vec2 b);
+BallEditResult change_line_balls(LiveSetup& s, int line, int delta);
+void reset_balls(LiveSetup& s);
 // Single ball `ball` removed: Balls one fewer. LastBall when it is the only ball.
 BallEditResult remove_single(LiveSetup& s, int ball);
 // Single ball `ball` moved to `at` (its throw kept), or thrown at `v` (its place kept).

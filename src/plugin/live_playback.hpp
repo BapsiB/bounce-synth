@@ -65,6 +65,11 @@ struct PresetTag {
   bool operator==(const PresetTag&) const = default;
 };
 
+struct BallLine {
+  bounce::core::curve::Vec2 p0, p1;
+  int count = 0;
+};
+
 struct LiveSetup {
   bounce::core::curve::CompiledPiecewiseBezier curve{};
   double domain_min = -6.0;
@@ -77,8 +82,14 @@ struct LiveSetup {
   // Ball line editor (C-004-T3): balls regenerate evenly on segment P0→P1.
   bounce::core::curve::Vec2 line_p0{-5.0, 7.0};
   bounce::core::curve::Vec2 line_p1{5.0, 7.0};
-  // The ball line's balls in play (B7.9: 0 when every ball is single).
+  // Total on all lines. In balls: primary first, then extra lines in drawing order.
   int line_count = 1;
+  // The original line remains the tempo reference. Extra lines reserve their counts
+  // when Balls is automated down, so raising it restores the same layout.
+  std::vector<BallLine> extra_lines{};
+  int lineCount() const { return 1 + static_cast<int>(extra_lines.size()); }
+  BallLine ballLine(int index) const;
+  void setLineEnd(int index, int end, bounce::core::curve::Vec2 p);
   // B7.9: single balls out of play. Balls lowered below the number of single balls leaves
   // the line empty and takes the newest single balls out of play, kept here (oldest first)
   // so that raising it brings them back as they were placed (place_balls()). Not empty only
@@ -365,6 +376,8 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      1–8 has no flag: its balls are the line's when each lies where the line puts it, at
 //      rest (within 1e-9 world units), else they are all single and the line holds none
 //      (factory presets Mirrored run and Figures before B7.9).
+//      Optional "extra_lines": [{p0, p1, count}, ...] splits the existing line total.
+//      The explicit balls still give older readers the same starting positions.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all

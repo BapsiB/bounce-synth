@@ -1046,10 +1046,8 @@ void status_line() {
     proc.releaseResources();
   }
   check(counters == 0, "no counter in any state (time, hits, balls, tempo, bar)");
-  check(stopped == "drag the line's points and handles, or a ball off its line; double-click "
-                   "to add or remove a point or handle; Alt-double-click to type x and y",
-        // B7.9: the balls too, in the same width
-        "stopped: the hint to drag the line, alone");
+  check(stopped.contains("draw a ball line") && stopped.contains("drag the line") &&
+            stopped.contains("Alt-double-click"), "stopped: the paper's editing hints");
   check(playing.isEmpty(), "playing with nothing to explain: nothing shows");
   check(waiting_balls.contains("balls from the next Play"),
         "a ball count set while playing waits for the next Play, and says so");
@@ -3321,8 +3319,90 @@ void single_balls() {
         "Mirrored run rebuilt by hand with the values gives its preset's setup and MIDI");
 }
 
+void ball_lines() {
+  std::printf("-- multiple ball lines and Motion reset\n");
+  BounceAudioProcessor proc;
+  proc.setBallCount(1);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  using Point = juce::Point<float>;
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const auto ev = [&](Point p, Point down) {
+    return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  };
+  const auto screen = [&](double x, double y) {
+    Point p;
+    view.worldToScreen(x, y, p.x, p.y);
+    return p;
+  };
+  const auto drag = [&](Point from, Point to) {
+    view.mouseDown(ev(from, from));
+    view.mouseDrag(ev(to, from));
+    view.mouseUp(ev(to, from));
+  };
+  const auto a = screen(-5, 5).translated(2, 0);
+  const auto b = screen(5, 5).translated(-2, 2);
+  drag(a, a.translated(3, 0));
+  check(proc.getSetup().lineCount() == 1, "a click wobble leaves the canvas alone");
+  view.mouseDown(ev(a, a));
+  view.mouseDrag(ev(b, a));
+  check(view.snapLabels().contains("1:1") && proc.ballCount() == 1,
+        "drawing previews a mirrored line without changing the total");
+  view.modifierKeysChanged(juce::ModifierKeys(juce::ModifierKeys::commandModifier));
+  check(view.snapLabels().isEmpty(), "free drawing releases the mirror snap");
+  view.modifierKeysChanged({});
+  view.mouseUp(ev(b, a));
+  const auto s = proc.getSetup();
+  check(s.lineCount() == 2 && s.ballLine(1).p0.x == -5 && s.ballLine(1).p1.x == 5 &&
+            s.ballLine(1).p0.y == s.ballLine(1).p1.y && proc.ballCount() == 2,
+        "both new ends align with the existing line and the new ball rests in the middle");
+  const auto right = screen(5, 5);
+  const auto plus = right.translated(78, 0);
+  const auto minus = right.translated(28, 0);
+  drag(plus, plus);
+  check(proc.ballCount() == 3 && proc.getSetup().ballLine(1).count == 2,
+        "plus adds a ball to the chosen line");
+  view.refreshParts();
+  view.mouseDoubleClick(ev(plus, plus));
+  check(proc.getSetup().curve.segments.size() == s.curve.segments.size(),
+        "repeated plus presses do not edit the bounce curve");
+  drag(minus, minus);
+  check(proc.ballCount() == 2 && proc.getSetup().ballLine(0).count == 1,
+        "minus leaves the first line alone");
+  drag(view.ballCentre(0), view.ballCentre(1));
+  check(proc.getSetup().ballLine(0).count == 0 && proc.getSetup().ballLine(1).count == 2,
+        "a ball can be dragged from the original line to the new one");
+  drag(minus, minus);
+  drag(right, screen(3, 4));
+  const auto moved = proc.getSetup();
+  check(moved.line_p1.x == 5 && std::abs(moved.ballLine(1).p1.x - 3) < 0.001 &&
+            std::abs(moved.balls[0].init.x0 + 1) < 0.001, "editing a new line moves only its balls");
+  bounce::plugin::HandleRef end{true, 1};
+  end.line = 1;
+  if (view.openValues(end)) {
+    view.valuesField(0)->setText("2.5");
+    view.closeValues(true);
+  }
+  check(proc.getSetup().ballLine(1).p1.x == 2.5, "extra line ends accept exact values");
+  auto* reset = find_titled<juce::TextButton>(view, "Reset balls");
+  check(reset != nullptr && reset->isVisible(), "Motion shows Reset balls");
+  if (reset != nullptr) {
+    view.takeBallOff(0, 3, 4);
+    view.throwBall(0, 5, 6);
+    reset->onClick();
+    const auto after = proc.getSetup();
+    check(after.lineCount() == 1 && after.line_count == 1 && proc.ballCount() == 1 &&
+              after.balls[0].init.x0 == 0 && after.balls[0].init.vx == 0 &&
+              after.balls[0].init.vy == 0, "Motion resets even a lone thrown ball");
+  }
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
+  ball_lines();
   sizes();
   controls();
   view_state();

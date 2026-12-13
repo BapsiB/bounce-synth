@@ -35,6 +35,7 @@ struct HandleRef {
   int control = -1; // 0 … 2
   int ball = -1;
   bool throw_v = false;
+  int line = 0;
   bool valid_for(const LiveSetup& s) const;
 };
 bounce::core::curve::Vec2 handle_position(const LiveSetup& s, HandleRef h);

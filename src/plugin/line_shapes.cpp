@@ -319,6 +319,8 @@ ShapeResult apply_line_shape(LiveSetup& setup, LineShape shape, int steps) {
     top = std::clamp(top, 1.5, 7.75);
     s.line_p0 = {0.0, top};
     s.line_p1 = {0.0, top};
+    s.extra_lines.clear();
+    s.spare_singles.clear();
     s.balls.clear(); // placed by build()
   }
   Room r = room_of(s);

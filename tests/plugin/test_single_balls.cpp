@@ -431,3 +431,65 @@ TEST_CASE("B7.9 the first flight drawn while throwing ends where the ball first 
   }
   MESSAGE(checked << " throws: the drawn flight ends at the first hit's time and place, bit for bit");
 }
+
+TEST_CASE("Independent ball lines keep their placement through edits, saves and live restarts") {
+  auto s = make_default_live_setup();
+  CHECK(change_line_balls(s, 0, -1) == BallEditResult::LastBall);
+  REQUIRE(add_ball_line(s, {-3, 5}, {1, 4}) == BallEditResult::Done);
+  REQUIRE(change_line_balls(s, 1, 1) == BallEditResult::Done);
+  REQUIRE(add_ball_line(s, {2, 6}, {4, 6}) == BallEditResult::Done);
+  REQUIRE(s.balls.size() == 4);
+  CHECK(s.balls[0].init.x0 == 0.0);
+  CHECK(s.balls[1].init.x0 == -3.0);
+  CHECK(s.balls[2].init.y0 == 4.0);
+  CHECK(s.balls[3].init.x0 == 3.0);
+  int b = -1;
+  REQUIRE(take_off_line(s, 2, {0, 3}, b) == BallEditResult::Done);
+  CHECK(s.ballLine(1).count == 1);
+  CHECK(s.balls[1].init.x0 == -1.0);
+  REQUIRE(return_to_line(s, b, 2) == BallEditResult::Done);
+  CHECK(s.ballLine(2).count == 2);
+  CHECK(s.balls[2].init.x0 == 2.0);
+  CHECK(s.balls[3].init.x0 == 4.0);
+  s.setLineEnd(1, 0, {-1, 6});
+  CHECK(s.balls[1].init.y0 == 5.0);
+  CHECK(s.balls[2].init.y0 == 6.0);
+
+  LivePlayback pb;
+  pb.reset(s);
+  for (int n : {1, 2, 3, 4, 100, 4}) {
+    place_balls(s, n);
+    pb.restart_with(s.gravity, n);
+    REQUIRE(pb.ball_count() == n);
+    for (int i = 0; i < n; ++i) {
+      const auto init = pb.debug_ball(i).init;
+      CHECK(same_bits(init.x0, s.balls[static_cast<std::size_t>(i)].init.x0));
+      CHECK(same_bits(init.y0, s.balls[static_cast<std::size_t>(i)].init.y0));
+    }
+    const auto text = setup_to_json(s);
+    SetupLoadReport report;
+    LiveSetup back;
+    REQUIRE(parse_setup_json(text, back, report));
+    CHECK(report.notes.empty());
+    CHECK(setup_to_json(back) == text);
+    if (n == 100) {
+      CHECK(change_line_balls(s, 0, 1) == BallEditResult::Full);
+      CHECK(add_ball_line(s, {0, 0}, {1, 1}) == BallEditResult::Full);
+    }
+  }
+  CHECK(s.ballLine(0).count == 1);
+  CHECK(s.ballLine(2).count == 2);
+  REQUIRE(change_line_balls(s, 1, -1) == BallEditResult::Done);
+  REQUIRE(s.lineCount() == 2);
+  CHECK(s.ballLine(1).count == 2);
+  CHECK(s.balls[1].init.x0 == 2.0);
+  REQUIRE(take_off_line(s, 0, {3, 4}, b) == BallEditResult::Done);
+  REQUIRE(throw_single(s, b, {1, 2}) == BallEditResult::Done);
+  reset_balls(s);
+  REQUIRE(s.lineCount() == 1);
+  CHECK(s.line_count == 3);
+  CHECK(single_count(s) == 0);
+  auto want = make_default_live_setup();
+  place_balls(want, 3);
+  CHECK(same_balls(s.balls, want.balls));
+}

@@ -18,7 +18,77 @@ void renumber(LiveSetup& s) {
     s.balls[i].ball_id = static_cast<int>(i);
   }
 }
+
+// Explicit edits start with the counts currently visible, even after automation.
+void adjust_line(LiveSetup& s, int index, int delta) {
+  int left = s.line_count;
+  int i = 1;
+  for (auto& line : s.extra_lines) {
+    line.count = std::min(line.count, left);
+    left -= line.count;
+    if (i++ == index) {
+      line.count += delta;
+    }
+  }
+  s.line_count += delta;
+}
+
+BallEditResult can_add(const LiveSetup& s) {
+  if (!s.spare_singles.empty()) {
+    return BallEditResult::SparesWait;
+  }
+  return s.balls.size() < kMaxLiveBalls ? BallEditResult::Done : BallEditResult::Full;
+}
 } // namespace
+
+BallEditResult add_ball_line(LiveSetup& s, Vec2 a, Vec2 b) {
+  if (s.lineCount() >= kMaxLiveBalls) {
+    return BallEditResult::Full;
+  }
+  if (const auto why = can_add(s); why != BallEditResult::Done) {
+    return why;
+  }
+  s.extra_lines.push_back({a, b, 0});
+  adjust_line(s, s.lineCount() - 1, 1);
+  regenerate_line_balls(s);
+  return BallEditResult::Done;
+}
+
+BallEditResult change_line_balls(LiveSetup& s, int line, int delta) {
+  if (line < 0 || line >= s.lineCount() || (delta != -1 && delta != 1)) {
+    return BallEditResult::Unchanged;
+  }
+  const int count = s.ballLine(line).count;
+  if (delta > 0) {
+    if (const auto why = can_add(s); why != BallEditResult::Done) {
+      return why;
+    }
+  } else if (count == 0) {
+    if (line == 0) {
+      return BallEditResult::Unchanged;
+    }
+    delta = 0;
+  } else if (s.balls.size() <= 1) {
+    return BallEditResult::LastBall;
+  }
+  adjust_line(s, line, delta);
+  if (line > 0 && count + delta == 0) {
+    s.extra_lines.erase(s.extra_lines.begin() + (line - 1));
+  }
+  regenerate_line_balls(s);
+  return BallEditResult::Done;
+}
+
+void reset_balls(LiveSetup& s) {
+  const LiveSetup defaults{};
+  s.line_p0 = defaults.line_p0;
+  s.line_p1 = defaults.line_p1;
+  s.extra_lines.clear();
+  s.spare_singles.clear();
+  s.line_count = static_cast<int>(s.balls.size());
+  s.balls.clear();
+  regenerate_line_balls(s);
+}
 
 BallEditResult take_off_line(LiveSetup& s, int ball, Vec2 at, int& out_ball) {
   out_ball = -1;
@@ -33,13 +103,20 @@ BallEditResult take_off_line(LiveSetup& s, int ball, Vec2 at, int& out_ball) {
   b.init.vy = 0.0;
   b.init.g = s.gravity;
   s.balls.push_back(b);
-  s.line_count = s.line_count - 1;
+  int line = 0;
+  while (ball >= s.ballLine(line).count && line + 1 < s.lineCount()) {
+    ball -= s.ballLine(line++).count;
+  }
+  adjust_line(s, line, -1);
   regenerate_line_balls(s); // the single balls kept in order, the new one last
   out_ball = static_cast<int>(s.balls.size()) - 1;
   return BallEditResult::Done;
 }
 
-BallEditResult return_to_line(LiveSetup& s, int ball) {
+BallEditResult return_to_line(LiveSetup& s, int ball, int line) {
+  if (line < 0 || line >= s.lineCount()) {
+    return BallEditResult::NotOnLine;
+  }
   if (!is_single(s, ball)) {
     return BallEditResult::NotSingle;
   }
@@ -47,7 +124,7 @@ BallEditResult return_to_line(LiveSetup& s, int ball) {
     return BallEditResult::SparesWait;
   }
   s.balls.erase(s.balls.begin() + ball);
-  s.line_count = s.line_count + 1;
+  adjust_line(s, line, 1);
   regenerate_line_balls(s);
   return BallEditResult::Done;
 }
@@ -109,6 +186,7 @@ FirstFlight first_flight(const LiveSetup& s, int ball, double g) {
   one.balls.front().ball_id = 0;
   one.balls.front().init.g = g;
   one.spare_singles.clear();
+  one.extra_lines.clear();
   one.line_count = one.balls.front().single ? 0 : 1;
   LivePlayback pb;
   pb.reset(one);

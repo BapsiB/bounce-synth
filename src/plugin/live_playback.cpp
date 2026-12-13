@@ -301,17 +301,59 @@ LockReference tempo_lock_reference(const LiveSetup& setup) {
   return out;
 }
 
-LiveBallSpec line_ball(const LiveSetup& setup, int i, int n) {
-  const double t = (n == 1) ? 0.5 : static_cast<double>(i) / static_cast<double>(n - 1);
+BallLine LiveSetup::ballLine(int index) const {
+  int left = line_count;
+  int i = 1;
+  for (auto line : extra_lines) {
+    line.count = std::min(line.count, left);
+    if (i++ == index) {
+      return line;
+    }
+    left -= line.count;
+  }
+  return {line_p0, line_p1, left};
+}
+
+void LiveSetup::setLineEnd(int index, int end, bounce::core::curve::Vec2 p) {
+  if (index == 0) {
+    (end == 0 ? line_p0 : line_p1) = p;
+  } else {
+    auto& line = extra_lines[static_cast<std::size_t>(index - 1)];
+    (end == 0 ? line.p0 : line.p1) = p;
+  }
+  regenerate_line_balls(*this);
+}
+
+namespace {
+LiveBallSpec placed_ball(const BallLine& line, int i, int id, double gravity) {
+  const double t = line.count == 1 ? 0.5 : static_cast<double>(i) / (line.count - 1);
   LiveBallSpec ball{};
-  ball.ball_id = i;
-  ball.init.x0 = (1.0 - t) * setup.line_p0.x + t * setup.line_p1.x;
-  ball.init.y0 = (1.0 - t) * setup.line_p0.y + t * setup.line_p1.y;
-  ball.init.vx = 0.0;
-  ball.init.vy = 0.0;
-  ball.init.g = setup.gravity;
-  ball.restitution = 1.0;
+  ball.ball_id = id;
+  ball.init.x0 = (1.0 - t) * line.p0.x + t * line.p1.x;
+  ball.init.y0 = (1.0 - t) * line.p0.y + t * line.p1.y;
+  ball.init.g = gravity;
   return ball;
+}
+
+// Also runs on the audio thread. Fill the reserved slots in two passes without allocation.
+void fill_lines(LiveSetup& s) {
+  int id = 0;
+  auto fill = [&](BallLine line) {
+    for (int i = 0; i < line.count; ++i) {
+      s.balls[static_cast<std::size_t>(id)] = placed_ball(line, i, id, s.gravity);
+      ++id;
+    }
+  };
+  fill(s.ballLine(0));
+  for (auto line : s.extra_lines) {
+    line.count = std::min(line.count, s.line_count - id);
+    fill(line);
+  }
+}
+} // namespace
+
+LiveBallSpec line_ball(const LiveSetup& setup, int i, int n) {
+  return placed_ball({setup.line_p0, setup.line_p1, n}, i, i, setup.gravity);
 }
 
 namespace {
@@ -321,9 +363,8 @@ void build_balls(LiveSetup& setup, int line, const LiveBallSpec* singles, int k)
   setup.line_count = line;
   setup.balls.clear();
   setup.balls.reserve(static_cast<std::size_t>(line + k));
-  for (int i = 0; i < line; ++i) {
-    setup.balls.push_back(line_ball(setup, i, line));
-  }
+  setup.balls.resize(static_cast<std::size_t>(line));
+  fill_lines(setup);
   for (int j = 0; j < k; ++j) {
     LiveBallSpec b = singles[j];
     b.ball_id = line + j;
@@ -519,6 +560,17 @@ std::string setup_to_json(const LiveSetup& setup) {
   out << "    \"p1\": [" << fmt_num(setup.line_p1.x) << ", " << fmt_num(setup.line_p1.y)
       << "]\n";
   out << "  },\n";
+  if (!setup.extra_lines.empty()) {
+    out << "  \"extra_lines\": [";
+    bool first = true;
+    for (const auto& line : setup.extra_lines) {
+      out << (first ? "" : ", ") << "{\"p0\": [" << fmt_num(line.p0.x) << ", "
+          << fmt_num(line.p0.y) << "], \"p1\": [" << fmt_num(line.p1.x) << ", "
+          << fmt_num(line.p1.y) << "], \"count\": " << line.count << "}";
+      first = false;
+    }
+    out << "],\n";
+  }
   out << "  \"transport\": {\"follow_host\": " << (setup.follow_host ? "true" : "false")
       << ", \"restart_bars\": " << setup.restart_bars << "},\n";
   {
@@ -967,6 +1019,25 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     }
     if (const JsonValue* p = line->get("p1"); p != nullptr && !finite_vec2(p, out.line_p1)) {
       note("line.p1 unusable: default kept");
+    }
+  }
+
+  if (const auto* lines = root.get("extra_lines")) {
+    if (lines->kind != JsonValue::Kind::Array || lines->items.size() >= kMaxLiveBalls) {
+      note("extra_lines unusable: dropped");
+    } else {
+      int remaining = kMaxLiveBalls;
+      for (const auto& item : lines->items) {
+        BallLine line{};
+        if (!finite_vec2(item.get("p0"), line.p0) || !finite_vec2(item.get("p1"), line.p1) ||
+            !int_number(item.get("count"), 0, remaining, line.count)) {
+          note("extra_lines unusable: dropped");
+          out.extra_lines.clear();
+          break;
+        }
+        remaining -= line.count;
+        out.extra_lines.push_back(line);
+      }
     }
   }
 
@@ -1448,9 +1519,7 @@ void LivePlayback::restart_with(double gravity, int ball_total) {
     const int line = n - k;
     setup_.line_count = line;
     setup_.balls.resize(static_cast<std::size_t>(n));
-    for (int i = 0; i < line; ++i) {
-      setup_.balls[static_cast<std::size_t>(i)] = line_ball(setup_, i, line);
-    }
+    fill_lines(setup_);
     for (int j = 0; j < k; ++j) {
       auto& b = setup_.balls[static_cast<std::size_t>(line + j)];
       b = scratch_[static_cast<std::size_t>(j)];

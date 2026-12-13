@@ -77,7 +77,7 @@ bool HandleRef::valid_for(const LiveSetup& s) const {
     return is_single(s, ball); // B7.9
   }
   if (ball_line) {
-    return index == 0 || index == 1;
+    return line >= 0 && line < s.lineCount() && (index == 0 || index == 1);
   }
   return segment >= 0 && segment < static_cast<int>(s.curve.segments.size()) && control >= 0 &&
          control <= 2;
@@ -92,7 +92,8 @@ Vec2 handle_position(const LiveSetup& s, HandleRef h) {
     return h.throw_v ? Vec2{init.vx, init.vy} : Vec2{init.x0, init.y0};
   }
   if (h.ball_line) {
-    return h.index == 0 ? s.line_p0 : s.line_p1;
+    const auto line = s.ballLine(h.line);
+    return h.index == 0 ? line.p0 : line.p1;
   }
   return s.curve.segments[static_cast<std::size_t>(h.segment)]
       .control[static_cast<std::size_t>(h.control)];
@@ -186,8 +187,7 @@ ValuesResult set_handle(LiveSetup& s, HandleRef h, double x, double y, double ro
   if (h.ball >= 0) {
     move_single(s, h.ball, p); // B7.9
   } else if (h.ball_line) {
-    (h.index == 0 ? s.line_p0 : s.line_p1) = p;
-    regenerate_line_balls(s);
+    s.setLineEnd(h.line, h.index, p);
   } else if (h.control == 1) {
     s.curve.segments[static_cast<std::size_t>(h.segment)].control[1] = p;
   } else {
