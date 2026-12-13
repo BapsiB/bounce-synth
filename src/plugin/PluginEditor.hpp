@@ -294,6 +294,7 @@ private:
   void screenToWorld(float sx, float sy, double& wx, double& wy) const;
   HandleId hitTestHandle(float mx, float my) const;
   // B7.4: the line's point a handle stands on (−1: a middle control or the ball line's end).
+  bounce::core::curve::Vec2 handlePosition(HandleId h) const;
   int pointOfHandle(HandleId h) const;
   // B7.4: after a point was added or removed: the line normalised, handed over, redrawn.
   void lineEdited();

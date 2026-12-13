@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Bounce Standalone (macOS)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/default/src/plugin/BouncePlugin_artefacts/Release/Standalone/Bounce.app/Contents/MacOS/Bounce",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "lldb",
+      "preLaunchTask": "Build Bounce Standalone"
+    },
+    {
+      "name": "Install Bounce AU and VST3 (macOS)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "/bin/bash .vscode/install-plugins.sh"
+    }
+  ]
+}

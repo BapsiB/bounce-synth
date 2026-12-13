@@ -1110,6 +1110,14 @@ void BounceView::selectMiddle(int piece) {
   }
 }
 
+bounce::core::curve::Vec2 BounceView::handlePosition(HandleId h) const {
+  if (h.is_line_end) {
+    return h.line_end == 0 ? edit_setup_.line_p0 : edit_setup_.line_p1;
+  }
+  return edit_setup_.curve.segments[static_cast<std::size_t>(h.segment)]
+      .control[static_cast<std::size_t>(h.control)];
+}
+
 int BounceView::pointOfHandle(HandleId h) const {
   if (!h.lineHandle() || h.control == 1) {
     return -1;
@@ -2168,9 +2176,8 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
     paintProportion(g, proportions_.x);
     paintProportion(g, proportions_.y);
     // B7.7, B7.8: what the snaps give, beside the dragged handle, in words (a line each).
-    if (const auto labels = snapLabels(); !labels.isEmpty() && drag_.lineHandle()) {
-      const auto w = edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
-                         .control[static_cast<std::size_t>(drag_.control)];
+    if (const auto labels = snapLabels(); !labels.isEmpty() && (drag_.lineHandle() || drag_.is_line_end)) {
+      const auto w = handlePosition(drag_);
       const auto at = onPaper(w.x, w.y);
       const auto font = InkLookAndFeel::type(12.0f, juce::Font::italic);
       g.setFont(font);
@@ -2195,6 +2202,10 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
 
 juce::StringArray BounceView::snapLabels() const {
   juce::StringArray out;
+  if (drag_.is_line_end && peer_snap_show_x_ && edit_setup_.line_p0.x != 0.0 &&
+      edit_setup_.line_p0.x == -edit_setup_.line_p1.x) {
+    out.add("1:1");
+  }
   for (const auto* s : {&proportions_.x, &proportions_.y}) {
     if (s->found()) {
       out.add(juce::String::fromUTF8(proportion_label(*s).c_str()));
@@ -2267,8 +2278,7 @@ void BounceView::paintProportion(juce::Graphics& g, const ProportionSnap& s) con
   const auto paper = ink_canvas_.paper();
   const auto accent = accent_for(paper);
   const auto canvas = canvasBounds().toFloat();
-  const auto w = edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
-                     .control[static_cast<std::size_t>(drag_.control)];
+  const auto w = handlePosition(drag_);
   const auto at = onPaper(w.x, w.y);
   const auto px = static_cast<float>(at.x);
   const auto py = static_cast<float>(at.y);
@@ -2995,10 +3005,7 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   if (drag_.valid()) {
     // B7.6: grabbed on the paper's edge: it holds its place until dragged 4 px, then moves by
     // the mouse's motion from where it really lies.
-    const auto w = drag_.is_line_end
-                       ? (drag_.line_end == 0 ? edit_setup_.line_p0 : edit_setup_.line_p1)
-                       : edit_setup_.curve.segments[static_cast<std::size_t>(drag_.segment)]
-                             .control[static_cast<std::size_t>(drag_.control)];
+    const auto w = handlePosition(drag_);
     drag_pinned_ = onPaper(w.x, w.y).pinned();
     drag_from_x_ = w.x;
     drag_from_y_ = w.y;

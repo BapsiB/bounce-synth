@@ -2417,6 +2417,23 @@ void proportions() {
     return h;
   };
 
+  for (bool left : {true, false}) {
+    default_line(1);
+    const auto setup = proc.getSetup();
+    const auto end = left ? setup.line_p0 : setup.line_p1;
+    const auto other = left ? setup.line_p1 : setup.line_p0;
+    const auto from = screen(end.x, end.y);
+    const auto near = screen(-other.x, end.y - 0.5) + juce::Point<float>(1.0f, 0.0f);
+    const auto away = near + juce::Point<float>(20.0f, 0.0f);
+    view.mouseDown(ev(from, from, {}));
+    view.mouseDrag(ev(away, from, {}));
+    check(view.snapLabels().isEmpty(), "an off-centre ball line has no ratio");
+    view.mouseDrag(ev(near, from, {}));
+    check(view.snapLabels().contains("1:1"), "either ball line end shows 1:1 at mirrored x");
+    view.mouseUp(ev(near, from, {}));
+    check(view.snapLabels().isEmpty(), "the ball line ratio clears on release");
+  }
+
   // A: the default line's lowest point (between its ends) held 2.4 px from ⅓ of the way.
   default_line(1);
   const auto line0 = proc.getSetup().curve;

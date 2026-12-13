@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Configure Bounce",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--preset", "default"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Build Bounce Standalone",
+      "dependsOn": "Configure Bounce",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "--preset", "default", "--target", "BouncePlugin_Standalone", "--parallel", "4"],
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Install Bounce AU and VST3 (macOS)",
+      "type": "process",
+      "command": "/bin/bash",
+      "args": [".vscode/install-plugins.sh"],
+      "problemMatcher": "$gcc"
+    }
+  ]
+}
