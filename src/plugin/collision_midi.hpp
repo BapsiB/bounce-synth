@@ -187,10 +187,16 @@ inline void reset_midi_note_state(MidiNoteState& state) { state.reset(); }
 //    Twins: a hit on a key whose note started on this very sample sends nothing more; the
 //    note lasts until the later of the two offs. Likewise a ball's second hit on the
 //    sample its note started leaves that note to its own off.
+//  - Repeats: a ball back on the key of its own sounding note less than shape.repeat_ms after
+//    that note started strikes nothing; the note lasts until the later of the two offs. The
+//    time counts from the note's start, so a ball that rattles on strikes again every
+//    repeat_ms or so. When the next hit is known to be such a repeat (`next_strikes`), the
+//    note plays at the louder of the two velocities and is held until it.
 //  - An off and a hit at one time: the off first.
 // `collisions` come in time order (as LivePlayback reports them). `next_hits`, when given,
 // holds for each collision the time of the same ball's next hit (kNoNextHit when unknown);
-// without it every note plays the Fixed length.
+// without it every note plays the Fixed length. `next_strikes`, when given, holds for each
+// collision where that next hit lands and how hard, when it is close.
 // No allocation, no locks, no exceptions.
 // B1.4: the general form. `origin_t` is the time of the block's sample 0; the block takes
 // the collisions and note-offs with times in [block_start_t, block_end_t] (the window), each
@@ -207,7 +213,8 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
                                MidiNoteState& st, MidiEmitBuffer& out,
                                const PitchMap& pitch_map = kClassicPitchMap,
                                const NoteShape& shape = kClassicNoteShape,
-                               std::span<const double> next_hits = {}) {
+                               std::span<const double> next_hits = {},
+                               std::span<const NextStrike> next_strikes = {}) {
   out.clear();
   if (sample_rate <= 0.0 || n_samples <= 0) {
     return;
@@ -297,7 +304,28 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
     const int pitch = map_pitch(pitch_map, ev);
     const int k = midi_key_index(kDefaultMidiChannel, pitch);
     const double next = i < next_hits.size() ? next_hits[i] : kNoNextHit;
-    const double t_off = shape_off_time(shape, ev.t, next);
+    const NextStrike strike = i < next_strikes.size() ? next_strikes[i] : NextStrike{};
+    double t_off = shape_off_time(shape, ev.t, next);
+
+    // A ball back on its own note at once: that note goes on.
+    auto& own = st.keys[static_cast<std::size_t>(k)];
+    const bool repeat = *owned == k && own.on && own.ball_id == ev.ball_id &&
+                        ev.t - own.t_on < shape.repeat_ms / 1000.0;
+    // Whether the next hit will be a repeat too. It is struck by no note of its own, so this
+    // one must still sound then.
+    bool repeats_next = false;
+    if (strike.known() && next - (repeat ? own.t_on : ev.t) < shape.repeat_ms / 1000.0) {
+      auto then = ev;
+      then.s = strike.s;
+      repeats_next = map_pitch(pitch_map, then) == pitch;
+    }
+    if (repeats_next) {
+      t_off = std::max(t_off, next + kMinNoteSeconds);
+    }
+    if (repeat) {
+      own.t_off = std::max(own.t_off, t_off);
+      continue;
+    }
 
     // A ball is one voice: its previous note ends here.
     if (*owned >= 0 && *owned != k) {
@@ -323,6 +351,9 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
     on.kind = MidiEmitKind::NoteOn;
     on.pitch = pitch;
     on.velocity = shape_velocity(shape, ev.impact_speed);
+    if (repeats_next) {
+      on.velocity = std::max(on.velocity, shape_velocity(shape, strike.impact_speed));
+    }
     on.channel = kDefaultMidiChannel;
     on.sample_offset = sample;
     on.ball_id = ev.ball_id;
@@ -361,12 +392,13 @@ inline void emit_midi_for_block(double block_start_t, int n_samples, double samp
                                 MidiNoteState& st, MidiEmitBuffer& out,
                                 const PitchMap& pitch_map = kClassicPitchMap,
                                 const NoteShape& shape = kClassicNoteShape,
-                                std::span<const double> next_hits = {}) {
+                                std::span<const double> next_hits = {},
+                                std::span<const NextStrike> next_strikes = {}) {
   const double block_end_t =
       sample_rate > 0.0 ? block_start_t + static_cast<double>(n_samples) / sample_rate
                         : block_start_t;
   emit_midi_for_span(block_start_t, block_start_t, block_end_t, n_samples, sample_rate,
-                     collisions, st, out, pitch_map, shape, next_hits);
+                     collisions, st, out, pitch_map, shape, next_hits, next_strikes);
 }
 
 // The host's MIDI buffer (B1.1). JUCE 8.0.4's VST3, AU and AUv3 wrappers reserve 2048 bytes

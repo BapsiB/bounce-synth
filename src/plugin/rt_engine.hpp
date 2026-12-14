@@ -41,11 +41,14 @@ struct RtProgram {
   MidiNoteState notes;
   // B2.3: each collision's next hit of its ball (LivePlayback::diag_next_hits), per segment.
   std::array<double, kMaxStepsPerAdvance> next_hits{};
+  // And where it lands, when it is close enough to be a repeat (LivePlayback::diag_next_strikes).
+  std::array<NextStrike, kMaxStepsPerAdvance> next_strikes{};
   // B2.6: output quantize. Hits wait in `quant` for their grid line; a segment's due ones
-  // go to the emitter from `due` / `due_next` (their next hits, quantized).
+  // go to the emitter from `due` / `due_next` (their next hits, quantized) / `due_strikes`.
   QuantizeQueue quant;
   std::array<bounce::core::events::CollisionEvent, kMaxStepsPerAdvance> due{};
   std::array<double, kMaxStepsPerAdvance> due_next{};
+  std::array<NextStrike, kMaxStepsPerAdvance> due_strikes{};
   // B2.6: the physics clock's speed (physics seconds per second: BPM / 120 while the Tempo
   // lock is active, else 1), the beat grid against physics time, and the host's song
   // position at the start (the grid's origin).

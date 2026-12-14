@@ -266,6 +266,72 @@ TEST_CASE("B7.5 every shape on many ball lines: valid, every ball above, rims ab
   MESSAGE(played << " shaped setups played 8 s twice: the same MIDI each time");
 }
 
+TEST_CASE("Parabola: every square arch lasts as long as the centre ball's bounce") {
+  for (const double height : {3.0, 5.0, 7.0}) {
+    for (const double gravity : {4.0, 11.0}) {
+      for (const double fall : {0.0, 1.0, 2.0}) { // 0: Tempo lock off
+        CAPTURE(height);
+        CAPTURE(gravity);
+        CAPTURE(fall);
+        LiveSetup s = make_default_live_setup();
+        s.gravity = gravity;
+        s.line_p0 = {-3.0, height};
+        s.line_p1 = {3.0, height};
+        s.line_count = 3;
+        s.tempo.lock = fall > 0.0;
+        s.tempo.fall_beats = fall > 0.0 ? fall : 2.0;
+        s.tempo.bpm = 120.0; // a physics second is a second
+        regenerate_line_balls(s);
+        REQUIRE(apply_line_shape(s, LineShape::Parabola, 0) == ShapeResult::Done);
+        const auto ref = tempo_lock_reference(s);
+        REQUIRE(ref.ok());
+        const double f = ref.height;
+        const double g = fall > 0.0 ? 2.0 * f / (0.25 * fall * fall) : gravity;
+        // The line is the parabola of focus (0, height).
+        std::vector<double> hs;
+        for (const double x : {0.5, 2.0, 4.0, 5.5}) {
+          line_heights_at(s.curve, x, hs);
+          REQUIRE(hs.size() == 1);
+          CHECK(std::hypot(x, hs[0] - height) == doctest::Approx(hs[0] - (height - 2.0 * f)));
+        }
+        // The centre ball alone, then three arches thrown as line_shapes.hpp says.
+        s.line_count = 0;
+        s.balls.clear();
+        const auto throw_from = [&](double d) {
+          LiveBallSpec b{};
+          b.single = true;
+          b.ball_id = static_cast<int>(s.balls.size());
+          b.init = {0.0, height + d, std::sqrt(2.0 * g * d), 0.0, g};
+          s.balls.push_back(b);
+        };
+        for (const double half : {0.0, 1.0, 2.5, 4.5}) {
+          throw_from(half * half / (4.0 * f));
+        }
+        const auto p = play(s, 60.0, true);
+        const double bounce = std::sqrt(8.0 * f / g);
+        if (fall > 0.0) {
+          CHECK(bounce == doctest::Approx(fall)); // 2F beats at 120 BPM: F seconds
+        }
+        std::vector<double> last(s.balls.size(), -1.0);
+        std::vector<int> seen(s.balls.size(), 0);
+        double worst = 0.0;
+        for (const auto& h : p.hits) {
+          const auto i = static_cast<std::size_t>(h.ball);
+          if (last[i] >= 0.0) {
+            worst = std::max(worst, std::fabs(h.t - last[i] - bounce));
+          }
+          last[i] = h.t;
+          ++seen[i];
+        }
+        CHECK(worst < 1e-6);
+        for (const int n : seen) {
+          CHECK(n >= static_cast<int>(59.0 / bounce) - 1); // none lost
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("B7.5 Box's walls and the steps' edges stand on zone edges") {
   LiveSetup s = make_default_live_setup(); // major, 2 octaves: 15 zones over ±6
   s.line_count = 8;

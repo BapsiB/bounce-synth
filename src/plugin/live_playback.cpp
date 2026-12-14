@@ -1654,4 +1654,86 @@ void LivePlayback::diag_next_hits(std::span<double> out) const {
   }
 }
 
+namespace {
+// The speed along the line's normal of a ball at `p`, a point of the line, flying at (vx, vy).
+// Negative when the line holds no such point.
+double speed_into_line(const bounce::core::curve::CompiledPiecewiseBezier& line,
+                       bounce::core::curve::Vec2 p, double vx, double vy) {
+  double nearest = 1e-6; // world units: far above rounding, far below a zone
+  double speed = -1.0;
+  for (const auto& seg : line.segments) {
+    if (seg.kind != bounce::core::curve::BezierKind::Quadratic) {
+      continue; // the live editor makes quadratic segments only
+    }
+    const auto& c = seg.control;
+    const auto consider = [&](double s) {
+      if (!(s >= -1e-9 && s <= 1.0 + 1e-9)) {
+        return;
+      }
+      s = std::clamp(s, 0.0, 1.0);
+      const auto q = bounce::core::curve::eval(seg, s);
+      const double d = std::hypot(q.x - p.x, q.y - p.y);
+      if (d < nearest) {
+        const auto n = bounce::core::curve::normal(seg, s);
+        nearest = d;
+        speed = std::fabs(vx * n.nx + vy * n.ny);
+      }
+    };
+    // Where the piece passes p.x, and where it passes p.y (an upright piece has one x).
+    const auto solve = [&](double c0, double c1, double c2) {
+      const double a = c0 - 2.0 * c1 + c2;
+      const double b = 2.0 * (c1 - c0);
+      const double disc = b * b - 4.0 * a * c0;
+      if (disc < 0.0) {
+        return;
+      }
+      const double r = std::sqrt(disc);
+      const double q = -0.5 * (b + (b >= 0.0 ? r : -r));
+      if (a != 0.0) {
+        consider(q / a);
+      }
+      if (q != 0.0) {
+        consider(c0 / q);
+      }
+    };
+    solve(c[0].x - p.x, c[1].x - p.x, c[2].x - p.x);
+    solve(c[0].y - p.y, c[1].y - p.y, c[2].y - p.y);
+  }
+  return speed;
+}
+} // namespace
+
+void LivePlayback::diag_next_strikes(std::span<const double> next_hits, double within,
+                                     std::span<NextStrike> out) const {
+  const auto hits = diag_events();
+  const std::size_t n = std::min({hits.size(), next_hits.size(), out.size()});
+  for (std::size_t i = 0; i < n; ++i) {
+    out[i] = {};
+    const int id = hits[i].ball_id;
+    const double t = next_hits[i];
+    if (!(t - hits[i].t < within)) {
+      continue;
+    }
+    std::size_t j = i + 1;
+    while (j < hits.size() && hits[j].ball_id != id) {
+      ++j;
+    }
+    if (j < hits.size()) {
+      out[i] = {hits[j].s, hits[j].impact_speed};
+      continue;
+    }
+    for (int b = 0; b < ball_count(); ++b) {
+      const int route = route_[static_cast<std::size_t>(b)];
+      const auto& clock =
+          route >= 0 ? physics_ : individual_[static_cast<std::size_t>(-route - 1)].clock;
+      if (clock.state(std::max(0, route)).ball_id == id) {
+        const auto at = pose(b, t).pos;
+        const auto v = motion(b, t);
+        out[i] = {at.x, speed_into_line(setup_.curve, at, v.vx, v.vy)};
+        break;
+      }
+    }
+  }
+}
+
 } // namespace bounce::plugin

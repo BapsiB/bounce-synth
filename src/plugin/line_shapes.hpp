@@ -25,6 +25,14 @@
 // comes back every 2F beats at any Fall, tempo or gravity. It also lays the ball line level
 // (at its height over the centre) with one ball over each step.
 
+//
+// Parabola: its focus lies on the ball line over the centre, so its focal length f is the centre
+// ball's drop. A ball that leaves it square on flies an arch whose top is f above its feet and
+// comes down square on at the other foot, as far from the centre, and so flies the same arch
+// back. Every such arch, narrow or wide, takes sqrt(8 f / g): exactly the centre ball's bounce, 2F
+// beats under Tempo lock. To throw one: from the centre, d above the ball line, level, at
+// sqrt(2 g d); its feet are 2 sqrt(f d) out (the factory preset Sunflower).
+
 #include "live_playback.hpp"
 
 #include <string_view>
@@ -33,13 +41,14 @@ namespace bounce::plugin {
 
 enum class LineShape : int {
   Bowl,        // the default line's parabola, its rims raised
+  Parabola,    // a wide one between two walls, its focus on the ball line (see above)
   Ramp,        // a slope down from a wall on the left into a curved wall on the right
   Hump,        // two hollows meeting at a pointed peak at the centre
   Box,         // a flat floor between two upright walls on zone edges
   Steps,       // N even terraces each side of the centre, rising outward on upright risers
   StepsInTime, // N terraces, 1, 2 … N hits per centre hit (see above)
 };
-inline constexpr int kLineShapeCount = 6;
+inline constexpr int kLineShapeCount = 7;
 
 inline constexpr int kMinShapeSteps = 2;
 inline constexpr int kMaxShapeSteps = 8;

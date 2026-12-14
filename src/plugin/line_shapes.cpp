@@ -21,6 +21,8 @@ std::string_view line_shape_name(LineShape s) {
   switch (s) {
   case LineShape::Bowl:
     return "Bowl";
+  case LineShape::Parabola:
+    return "Parabola";
   case LineShape::Ramp:
     return "Ramp";
   case LineShape::Hump:
@@ -199,6 +201,29 @@ void terraces(const std::vector<double>& e, const std::vector<double>& floors, d
   polyline(mirrored(right), out);
 }
 
+// The ball line's height over the centre (as tempo_lock_reference reads it).
+double centre_height(const LiveSetup& s) {
+  const Vec2 a = s.line_p0;
+  const Vec2 b = s.line_p1;
+  if (a.x == b.x) {
+    return 0.5 * (a.y + b.y);
+  }
+  const double u = (0.0 - a.x) / (b.x - a.x);
+  return (1.0 - u) * a.y + u * b.y;
+}
+
+// The Parabola's focal length: the ball line's drop at the centre, `focus` down to the floor, and
+// longer when a ball off the centre would not clear the curve, y = focus − f + x² / (4 f).
+double focal_length(const LiveSetup& s, const Room& r, double focus) {
+  double f = std::max(2.0, focus - r.floor);
+  for (const auto& b : s.balls) {
+    // focus − f + x² / (4 f) = the ball's height − the clearance
+    const double d = focus - b.init.y0 + kShapeClearance;
+    f = std::max(f, 0.5 * (d + std::hypot(d, b.init.x0)) + 1e-9);
+  }
+  return f;
+}
+
 // Builds the shape over the half width X. Steps in time's ball line is set in `s`.
 void build(LiveSetup& s, LineShape shape, int steps, const Room& r, const Zones& z, int m,
            std::vector<CompiledBezierSegment>& out) {
@@ -211,6 +236,24 @@ void build(LiveSetup& s, LineShape shape, int steps, const Room& r, const Zones&
     out.push_back(quad({-X, r.rim}, {-0.5 * X, fl}, {0.0, fl}));
     out.push_back(quad({0.0, fl}, {0.5 * X, fl}, {X, r.rim}));
     break;
+  case LineShape::Parabola: {
+    double focus = centre_height(s);
+    if (!std::isfinite(focus)) {
+      focus = r.low;
+    }
+    const double f = focal_length(s, r, focus);
+    const double foot = focus - f;
+    const double edge = foot + X * X / (4.0 * f);
+    if (edge < r.rim) {
+      out.push_back(straight({-X, r.rim}, {-X, edge}));
+    }
+    out.push_back(quad({-X, edge}, {-0.5 * X, foot}, {0.0, foot}));
+    out.push_back(quad({0.0, foot}, {0.5 * X, foot}, {X, edge}));
+    if (edge < r.rim) {
+      out.push_back(straight({X, edge}, {X, r.rim}));
+    }
+    break;
+  }
   case LineShape::Ramp: {
     const double hi = fl + 0.8 * (under - fl);
     const double d = 0.3 * X;
@@ -292,17 +335,6 @@ bool balls_clear(const LiveSetup& s, double clear, bool on_flat) {
     }
   }
   return true;
-}
-
-// The ball line's height over the centre (as tempo_lock_reference reads it).
-double centre_height(const LiveSetup& s) {
-  const Vec2 a = s.line_p0;
-  const Vec2 b = s.line_p1;
-  if (a.x == b.x) {
-    return 0.5 * (a.y + b.y);
-  }
-  const double u = (0.0 - a.x) / (b.x - a.x);
-  return (1.0 - u) * a.y + u * b.y;
 }
 
 } // namespace

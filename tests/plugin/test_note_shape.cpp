@@ -4,11 +4,13 @@
 // or ball removal; the same MIDI on every replay.
 #include "note_shape.hpp"
 #include "plugin_test_util.hpp"
+#include "presets.hpp"
 #include "rt_engine.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <random>
@@ -22,7 +24,9 @@ using bounce::plugin::MidiEmit;
 using bounce::plugin::MidiEmitBuffer;
 using bounce::plugin::MidiEmitKind;
 using bounce::plugin::MidiNoteState;
+using bounce::plugin::NextStrike;
 using bounce::plugin::NoteShape;
+using bounce::plugin::PitchMap;
 using bounce::plugin::RtEngine;
 using bounce::plugin::RtParamSource;
 using bounce::plugin::RtParamValues;
@@ -101,7 +105,9 @@ CollisionEvent hit(double t, int ball, double speed, double x = 0.0) {
 // ball id → key 60 + id % 24).
 std::vector<At> emit_alone(const std::vector<CollisionEvent>& hits,
                            const std::vector<double>& next, const NoteShape& shape,
-                           double seconds, int n = 64) {
+                           double seconds, int n = 64,
+                           const std::vector<NextStrike>& strikes = {},
+                           const PitchMap& pitch = bounce::plugin::kClassicPitchMap) {
   static MidiNoteState st;
   st.reset();
   static MidiEmitBuffer out;
@@ -112,7 +118,7 @@ std::vector<At> emit_alone(const std::vector<CollisionEvent>& hits,
     const double lo = (static_cast<double>(b * n) - 0.5) / kSr;
     const double hi = (static_cast<double>(b * n + n) - 0.5) / kSr;
     bounce::plugin::emit_midi_for_span(t0, lo, hi, n, kSr, hits, st, out,
-                                       bounce::plugin::kClassicPitchMap, shape, next);
+                                       pitch, shape, next, strikes);
     for (const auto& e : out) {
       got.push_back({b * n + e.sample_offset, e});
     }
@@ -294,6 +300,196 @@ TEST_CASE("B2.3 one voice per key (D39): retrigger, twins, a ball twice on one s
     const auto got = emit_alone({hit(0.1, 0, 5.0), hit(0.2, 1, 5.0), hit(0.3, 0, 5.0)}, {}, s, 2.0);
     CHECK(ons_offs(got) == std::make_pair(3, 3));
     CHECK(keys_balanced_and_silent(as_emits(got)));
+  }
+}
+
+TEST_CASE("repeats: a ball back on its own note's key within 30 ms strikes no new note") {
+  auto as_emits = [](const std::vector<At>& got) {
+    std::vector<MidiEmit> v;
+    for (const auto& a : got) {
+      v.push_back(a.e);
+    }
+    return v;
+  };
+  // A corner: hits at 0.1 and 0.112 s, then the ball comes back at 0.6 s.
+  const std::vector<double> next{0.112, 0.6, kNoNextHit};
+  for (const auto mode : {LengthMode::Fixed, LengthMode::NextHit, LengthMode::AirTime}) {
+    for (const bool quiet_first : {true, false}) {
+      for (const int block : {64, 480, 4800}) {
+        CAPTURE(static_cast<int>(mode));
+        CAPTURE(quiet_first);
+        CAPTURE(block);
+        NoteShape s{};
+        s.length = mode;
+        s.length_ms = 8.0; // shorter than the gap: the note is held across it all the same
+        const double a = quiet_first ? 4.0 : 9.0;
+        const double b = quiet_first ? 9.0 : 4.0;
+        const auto got = emit_alone({hit(0.1, 0, a), hit(0.112, 0, b), hit(0.6, 0, 6.0)}, next, s,
+                                    1.0, block, {{0.0, b}, {}, {}});
+        REQUIRE(got.size() == 4); // two notes, not three
+        CHECK(keys_balanced_and_silent(as_emits(got)));
+        CHECK(got[0].sample == smp(0.1));
+        CHECK(got[0].e.velocity == bounce::plugin::shape_velocity(s, 9.0)); // the louder
+        const double off = mode == LengthMode::NextHit ? 0.6
+                           : mode == LengthMode::Fixed ? 0.112 + 0.008
+                                                       : 0.112 + 0.5 * (0.6 - 0.112);
+        CHECK(got[1].e.kind == MidiEmitKind::NoteOff);
+        CHECK(got[1].sample == smp(off));
+        CHECK(got[2].sample == smp(0.6));
+        CHECK(got[2].e.velocity == bounce::plugin::shape_velocity(s, 6.0));
+      }
+    }
+  }
+  auto ons = [](const std::vector<At>& got) {
+    std::vector<long long> v;
+    for (const auto& a : got) {
+      if (a.e.kind == MidiEmitKind::NoteOn) {
+        v.push_back(a.sample);
+      }
+    }
+    return v;
+  };
+  NoteShape s{};
+  s.length_ms = 1000.0;
+  SUBCASE("30 ms is the limit") {
+    CHECK(ons(emit_alone({hit(0.1, 0, 5.0), hit(0.1295, 0, 5.0)}, {}, s, 1.0)).size() == 1);
+    CHECK(ons(emit_alone({hit(0.1, 0, 5.0), hit(0.1305, 0, 5.0)}, {}, s, 1.0)).size() == 2);
+  }
+  SUBCASE("two balls on one key, however close, are two notes") {
+    CHECK(ons(emit_alone({hit(0.1, 0, 5.0), hit(0.11, 24, 5.0)}, {}, s, 1.0)).size() == 2);
+  }
+  SUBCASE("one ball on two keys is two notes, and the first keeps its own velocity") {
+    const PitchMap zones{}; // Position: x picks the key
+    const auto got = emit_alone({hit(0.1, 0, 4.0, 0.1), hit(0.11, 0, 9.0, 3.0)}, {0.11, kNoNextHit},
+                                s, 1.0, 64, {{3.0, 9.0}, {}}, zones);
+    REQUIRE(ons(got).size() == 2);
+    CHECK(got[0].e.velocity == bounce::plugin::shape_velocity(s, 4.0));
+    // The same x on the other side of the centre is the same key: one note.
+    CHECK(ons(emit_alone({hit(0.1, 0, 4.0, 0.1), hit(0.11, 0, 9.0, -0.1)}, {0.11, kNoNextHit}, s,
+                         1.0, 64, {{-0.1, 9.0}, {}}, zones))
+              .size() == 1);
+  }
+  SUBCASE("a ball that rattles strikes again every 30 ms, and is never silent") {
+    std::vector<CollisionEvent> hits;
+    std::vector<double> after;
+    std::vector<NextStrike> strikes;
+    for (int i = 0; i < 40; ++i) {
+      hits.push_back(hit(0.1 + 0.007 * i, 0, 5.0));
+      after.push_back(i < 39 ? 0.1 + 0.007 * (i + 1) : kNoNextHit);
+      strikes.push_back(i < 39 ? NextStrike{0.0, 5.0} : NextStrike{});
+    }
+    NoteShape legato{};
+    legato.length = LengthMode::NextHit;
+    const auto got = emit_alone(hits, after, legato, 1.0, 64, strikes);
+    CHECK(keys_balanced_and_silent(as_emits(got)));
+    const auto at = ons(got);
+    REQUIRE(at.size() == 8); // every fifth hit: 35 ms
+    for (std::size_t i = 1; i < at.size(); ++i) {
+      CHECK(at[i] - at[i - 1] == doctest::Approx(0.035 * kSr).epsilon(0.001));
+    }
+    for (std::size_t i = 1; i + 1 < got.size(); i += 2) {
+      CHECK(got[i].sample == got[i + 1].sample); // each off on the next on
+    }
+  }
+}
+
+TEST_CASE("repeats: a ball's next strike is read ahead as it then happens, in every preset") {
+  // `within` long enough for every next hit: each prediction against the event that came.
+  int compared = 0;
+  double worst_s = 0.0;
+  double worst_speed = 0.0;
+  for (const auto& entry : bounce::plugin::factory_presets()) {
+    CAPTURE(entry.name);
+    LiveSetup setup;
+    bounce::plugin::SetupLoadReport report;
+    REQUIRE(bounce::plugin::load_preset(entry, setup, report));
+    bounce::plugin::LivePlayback pb;
+    pb.reset(setup);
+    std::array<double, bounce::plugin::kMaxStepsPerAdvance> next{};
+    std::array<NextStrike, bounce::plugin::kMaxStepsPerAdvance> strikes{};
+    std::map<int, NextStrike> expected;
+    int unknown = 0;
+    for (int b = 1; b <= 60 * 375; ++b) { // 60 s in blocks of 128 samples
+      pb.clear_diag_events();
+      pb.advance_to(b * 128 / kSr);
+      pb.diag_next_hits(next);
+      pb.diag_next_strikes(next, 1e9, strikes);
+      const auto evs = pb.diag_events();
+      for (std::size_t i = 0; i < evs.size(); ++i) {
+        const auto& e = evs[i];
+        if (const auto it = expected.find(e.ball_id); it != expected.end()) {
+          worst_s = std::max(worst_s, std::fabs(it->second.s - e.s));
+          worst_speed = std::max(worst_speed, std::fabs(it->second.impact_speed - e.impact_speed));
+          ++compared;
+        }
+        expected.erase(e.ball_id);
+        if (strikes[i].known()) {
+          expected[e.ball_id] = strikes[i];
+        } else {
+          unknown += std::isfinite(next[i]) ? 1 : 0;
+        }
+      }
+    }
+    CHECK(unknown == 0);
+  }
+  MESSAGE(compared << " strikes read ahead: worst " << worst_s << " in x, " << worst_speed
+                   << " in speed");
+  CHECK(compared > 5000);
+  CHECK(worst_s < 1e-9);
+  CHECK(worst_speed < 1e-7);
+}
+
+TEST_CASE("repeats: Golden thread plays its corner once, whatever the host's blocks") {
+  int grid = 0; // kGridChoices: off
+  SUBCASE("as it is") {}
+  SUBCASE("quantized to 1/16") { grid = 3; }
+  for (const auto& entry : bounce::plugin::factory_presets()) {
+    if (entry.name != "Golden thread") {
+      continue;
+    }
+    LiveSetup setup;
+    bounce::plugin::SetupLoadReport report;
+    REQUIRE(bounce::plugin::load_preset(entry, setup, report));
+    // As the plugin plays it: the Tempo lock runs the physics clock at 138 / 120, and the
+    // 30 ms are the listener's.
+    REQUIRE(setup.tempo.lock);
+    auto run = [&](int block) {
+      RtEngine engine(setup);
+      Params p;
+      p.v.run = true;
+      p.v.ball_count = 1;
+      p.v.notes = setup.notes;
+      p.v.tempo = setup.tempo;
+      p.v.tempo.quantize = grid;
+      engine.bind_params(&p);
+      Driver d{engine};
+      d.run(static_cast<long long>(300.0 * kSr), block);
+      p.v.run = false;
+      d.run(4096, block);
+      CHECK(keys_balanced_and_silent(d.emits()));
+      return d.got;
+    };
+    const auto a = run(64);
+    const auto b = run(1024);
+    REQUIRE(a.size() == b.size());
+    bool same = true;
+    std::map<int, long long> last;
+    long long closest = 1LL << 60;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      same = same && a[i].sample == b[i].sample && a[i].e.kind == b[i].e.kind &&
+             a[i].e.pitch == b[i].e.pitch && a[i].e.velocity == b[i].e.velocity;
+      if (a[i].e.kind == MidiEmitKind::NoteOn) {
+        if (const auto it = last.find(a[i].e.pitch); it != last.end()) {
+          closest = std::min(closest, a[i].sample - it->second);
+        }
+        last[a[i].e.pitch] = a[i].sample;
+      }
+    }
+    CHECK(same);
+    CHECK(closest >= static_cast<long long>(0.030 * kSr) - 1);
+    CHECK(a.size() / 2 > 400);
+    MESSAGE("Golden thread, 5 min: " << a.size() / 2 << " notes, one key twice at the closest "
+                                     << 1000.0 * static_cast<double>(closest) / kSr << " ms apart");
   }
 }
 

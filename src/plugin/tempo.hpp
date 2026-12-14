@@ -29,6 +29,7 @@
 // user: "A Tempo parameter").
 
 #include "bounce/events/collision_event.hpp"
+#include "note_shape.hpp"
 
 #include <algorithm>
 #include <array>
@@ -215,6 +216,7 @@ struct QuantizeQueue {
   struct Entry {
     bounce::core::events::CollisionEvent ev{}; // ev.t: the quantized time
     double raw_next = 0.0; // the raw time of the ball's next hit (+inf: unknown)
+    NextStrike strike{};   // where that hit lands, when it is close
   };
   std::array<Entry, kQuantizeQueueCapacity> items{};
   int head = 0;
@@ -233,7 +235,8 @@ struct QuantizeQueue {
 
   // Queues a hit at quantized time `q` (kept in order: never before an earlier entry). A
   // hit of a ball already waiting on the same time merges into it.
-  void push(const bounce::core::events::CollisionEvent& ev, double q, double raw_next) {
+  void push(const bounce::core::events::CollisionEvent& ev, double q, double raw_next,
+            const NextStrike& strike) {
     q = std::max(q, last_q);
     for (int i = count - 1; i >= 0; --i) {
       Entry& e = at(i);
@@ -242,6 +245,7 @@ struct QuantizeQueue {
       }
       if (e.ev.ball_id == ev.ball_id) {
         e.raw_next = raw_next;
+        e.strike = strike;
         return;
       }
     }
@@ -253,6 +257,7 @@ struct QuantizeQueue {
     e.ev = ev;
     e.ev.t = q;
     e.raw_next = raw_next;
+    e.strike = strike;
     last_q = q;
   }
 
@@ -261,8 +266,9 @@ struct QuantizeQueue {
   // t_floor. Returns how many were taken.
   int pop_due(double t_limit, double t_floor,
               std::span<bounce::core::events::CollisionEvent> out_ev,
-              std::span<double> out_raw_next) {
-    const int cap = static_cast<int>(std::min(out_ev.size(), out_raw_next.size()));
+              std::span<double> out_raw_next, std::span<NextStrike> out_strike) {
+    const int cap = static_cast<int>(
+        std::min({out_ev.size(), out_raw_next.size(), out_strike.size()}));
     int n = 0;
     while (count > 0 && n < cap) {
       const Entry& e = at(0);
@@ -272,6 +278,7 @@ struct QuantizeQueue {
       out_ev[static_cast<std::size_t>(n)] = e.ev;
       out_ev[static_cast<std::size_t>(n)].t = std::max(e.ev.t, t_floor);
       out_raw_next[static_cast<std::size_t>(n)] = e.raw_next;
+      out_strike[static_cast<std::size_t>(n)] = e.strike;
       ++n;
       head = (head + 1) % kQuantizeQueueCapacity;
       --count;

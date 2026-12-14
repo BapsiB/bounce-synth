@@ -83,6 +83,8 @@ TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") 
   state.reset();
   static MidiEmitBuffer out;
   static std::array<double, bounce::plugin::kMaxStepsPerAdvance> next_hits{};
+  static std::array<bounce::plugin::NextStrike, bounce::plugin::kMaxStepsPerAdvance> strikes{};
+  const double within = pb.note_shape().repeat_ms / 1000.0;
   std::vector<MidiEmit> direct;
   double lo = -1.0;
   for (int b = 0; b < blocks; ++b) {
@@ -92,10 +94,12 @@ TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") 
     pb.advance_to(hi);
     // B2.2: the setup's mapping, as RtEngine. B2.3: its note shape and next hits too.
     pb.diag_next_hits(next_hits);
+    pb.diag_next_strikes(next_hits, within, strikes);
     bounce::plugin::emit_midi_for_span(first / sr, lo, hi, n, sr, pb.diag_events(), state, out,
                                        pb.pitch_map(), pb.note_shape(),
                                        std::span<const double>(next_hits.data(),
-                                                               pb.diag_events().size()));
+                                                               pb.diag_events().size()),
+                                       strikes);
 
     direct.insert(direct.end(), out.begin(), out.end());
     lo = hi;
@@ -121,10 +125,12 @@ TEST_CASE("B1.1 RtEngine gives the MIDI of playback + emitter driven directly") 
     pb.clear_diag_events();
     pb.advance_to(end);
     pb.diag_next_hits(next_hits); // B2.3: the same notes as RtEngine plays; only the window differs
+    pb.diag_next_strikes(next_hits, within, strikes);
     bounce::plugin::emit_midi_for_block(t, n, sr, pb.diag_events(), state, out, pb.pitch_map(),
                                         pb.note_shape(),
                                         std::span<const double>(next_hits.data(),
-                                                                pb.diag_events().size()));
+                                                                pb.diag_events().size()),
+                                        strikes);
     for (const auto& e : out) {
       c003.push_back(e);
       c003_abs.push_back(static_cast<long long>(b) * n + e.sample_offset);

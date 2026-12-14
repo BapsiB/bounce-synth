@@ -344,17 +344,19 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   NoteShape shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
   if (scale != 1.0) {
     shape.length_ms *= scale; // B2.6: a Fixed length stays in milliseconds of real time
+    shape.repeat_ms *= scale; // and so does what counts as a repeat
   }
   const auto events = p.playback.diag_events();
+  p.playback.diag_next_strikes(p.next_hits, shape.repeat_ms / 1000.0, p.next_strikes);
   const double step = grid_step_beats(tempo.quantize);
   if (step > 0.0 || !p.quant.empty()) {
     // B2.6: each hit waits for its grid line (none when quantize was just turned off: the
     // hits already waiting keep their order and go first).
     for (std::size_t i = 0; i < events.size(); ++i) {
       const double q = quantize_time(p.clock, events[i].t, step, tempo.swing);
-      p.quant.push(events[i], q, p.next_hits[i]);
+      p.quant.push(events[i], q, p.next_hits[i], p.next_strikes[i]);
     }
-    const int due = p.quant.pop_due(hi_t, lo_t, p.due, p.due_next);
+    const int due = p.quant.pop_due(hi_t, lo_t, p.due, p.due_next, p.due_strikes);
     for (int i = 0; i < due; ++i) {
       double& nx = p.due_next[static_cast<std::size_t>(i)];
       nx = std::isfinite(nx) ? quantize_time(p.clock, nx, step, tempo.swing) : kNoNextHit;
@@ -364,11 +366,13 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
         std::span<const bounce::core::events::CollisionEvent>(p.due.data(),
                                                               static_cast<std::size_t>(due)),
         p.notes, segment_out_, pitch, shape,
-        std::span<const double>(p.due_next.data(), static_cast<std::size_t>(due)));
+        std::span<const double>(p.due_next.data(), static_cast<std::size_t>(due)),
+        std::span<const NextStrike>(p.due_strikes.data(), static_cast<std::size_t>(due)));
   } else {
     emit_midi_for_span(origin_t, lo_t, hi_t, n, rate, events, p.notes, segment_out_,
                        pitch, shape,
-                       std::span<const double>(p.next_hits.data(), events.size()));
+                       std::span<const double>(p.next_hits.data(), events.size()),
+                       std::span<const NextStrike>(p.next_strikes.data(), events.size()));
   }
   const double t1 = p.base_time + last / rate;
   for (const MidiEmit& e : segment_out_) {

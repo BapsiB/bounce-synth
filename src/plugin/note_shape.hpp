@@ -25,6 +25,11 @@
 //   curve c:   v = min + (max − min) × u^(4^−c)       (c > 0: loud sooner, c < 0: later)
 //   velocity = round(v), clamped between min and max, and into 1 … 127.
 // min > max is allowed: harder hits then play softer.
+//
+// Repeats. In a corner a ball strikes both sides a few milliseconds apart, on one key: heard as
+// a glitch, not as two notes. A ball back on the key of its own note within `repeat_ms` of
+// that note's start plays no new one: the note goes on (collision_midi.hpp). It is the same
+// for every setup, and neither saved nor a parameter.
 
 #include <algorithm>
 #include <array>
@@ -55,6 +60,7 @@ inline constexpr std::array<LengthModeInfo, kLengthModeCount> kLengthModes{{
 // Ranges and defaults (also the host parameters' and the saved setup's).
 inline constexpr double kNoteGateSeconds = 0.10; // the default Fixed length (C-003-T1)
 inline constexpr double kMinNoteSeconds = 0.005;
+inline constexpr double kRepeatMs = 30.0; // past it a repeat is heard as a note of its own
 inline constexpr double kMinLengthMs = 5.0;
 inline constexpr double kMaxLengthMs = 4000.0;
 inline constexpr double kDefaultLengthMs = 100.0;
@@ -74,6 +80,7 @@ struct NoteShape {
   int velocity_min = kDefaultVelocityMin;  // 1 … 127 (0 only in kClassicNoteShape)
   int velocity_max = kDefaultVelocityMax;  // 1 … 127
   double velocity_curve = 0.0;             // −1 … +1, 0 linear
+  double repeat_ms = kRepeatMs;            // 0 only in kClassicNoteShape
 
   bool operator==(const NoteShape&) const = default;
 };
@@ -82,7 +89,7 @@ struct NoteShape {
 // emitter's default argument, so the reference comparisons of B1.1 stand. Setups use
 // NoteShape{} (velocity from 1, not 0: at most one step apart).
 inline constexpr NoteShape kClassicNoteShape{LengthMode::Fixed, kDefaultLengthMs,
-                                             kDefaultAirPercent, 0, 127, 0.0};
+                                             kDefaultAirPercent, 0, 127, 0.0, 0.0};
 
 inline std::string_view length_mode_name(LengthMode m) {
   return kLengthModes[static_cast<std::size_t>(m)].name;
@@ -113,6 +120,7 @@ inline NoteShape sanitized(NoteShape s) {
   s.velocity_min = std::clamp(s.velocity_min, 0, 127);
   s.velocity_max = std::clamp(s.velocity_max, kMinVelocityParam, 127);
   s.velocity_curve = clamp_finite(s.velocity_curve, kMinVelocityCurve, kMaxVelocityCurve, 0.0);
+  s.repeat_ms = clamp_finite(s.repeat_ms, 0.0, kRepeatMs, kRepeatMs);
   return s;
 }
 
@@ -160,5 +168,13 @@ inline double shape_off_time(const NoteShape& s, double t_on, double next_hit_t)
 }
 
 inline constexpr double kNoNextHit = std::numeric_limits<double>::infinity();
+
+// Where a ball's next hit lands and how hard. Worked out only for a next hit close enough to
+// be a repeat (LivePlayback::diag_next_strikes).
+struct NextStrike {
+  double s = 0.0; // the contact's x, as CollisionEvent::s
+  double impact_speed = -1.0;
+  bool known() const { return impact_speed >= 0.0; }
+};
 
 } // namespace bounce::plugin

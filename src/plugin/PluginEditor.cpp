@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace bounce::plugin {
 
@@ -1680,9 +1681,12 @@ void BounceView::showShapesMenu() {
   juce::PopupMenu menu;
   menu.setLookAndFeel(&getLookAndFeel());
   menu.addSectionHeader(playing ? "Pause to change the line" : "Replace the line with");
-  const char* about[] = {"a hollow, the default line's", "down from the left into a curve",
-                         "two hollows and a peak", "a floor between two walls"};
-  for (int k = 0; k < 4; ++k) {
+  const char* about[] = {"a hollow, the default line's", "square arches all take one time",
+                         "down from the left into a curve", "two hollows and a peak",
+                         "a floor between two walls"};
+  constexpr int kPlain = static_cast<int>(std::size(about)); // the shapes without steps
+  static_assert(kPlain == static_cast<int>(LineShape::Steps));
+  for (int k = 0; k < kPlain; ++k) {
     juce::PopupMenu::Item item(juce::String(std::string(line_shape_name(static_cast<LineShape>(k)))));
     item.itemID = k + 1;
     item.isEnabled = !playing;
@@ -1717,7 +1721,7 @@ void BounceView::showShapesMenu() {
         if (safe == nullptr || id == 0) {
           return;
         }
-        if (id >= 1 && id <= 4) {
+        if (id >= 1 && id <= kPlain) {
           safe->applyShape(static_cast<LineShape>(id - 1), 0);
         } else if (id > kShapeMenuStepsInTime) {
           safe->applyShape(LineShape::StepsInTime, id - kShapeMenuStepsInTime);

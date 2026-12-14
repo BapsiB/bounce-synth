@@ -162,6 +162,12 @@ public:
   std::span<const bounce::live::LiveHitPoint> diag_hit_points() const;
   int diag_dropped() const { return individual_count_ ? dropped_ : physics_.diag_dropped(); }
   void diag_next_hits(std::span<double> out) const;
+  // For each event of diag_events(), whose next hits (diag_next_hits) are `next_hits`: where
+  // that hit lands and how hard when it follows within `within` physics seconds, else not
+  // known. A hit still to come is read off the ball's flight and the line, within rounding of
+  // the event it will be. Call before the next advance_to(). Allocation-free.
+  void diag_next_strikes(std::span<const double> next_hits, double within,
+                         std::span<NextStrike> out) const;
 
   // Differential test controls.
   void set_collision_search(bounce::live::CollisionSearchFn fn) {
