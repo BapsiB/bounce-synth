@@ -24,6 +24,19 @@ jobs:
 
       - uses: actions/checkout@v7
 
+      # CMake fetches the engine from a private repository, which this job's own token cannot read.
+      - name: Read access to the engine
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.BOUNCE_ENGINE_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Add the BOUNCE_ENGINE_TOKEN secret (read-only Contents on BapsiB/bounce-engine)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/BapsiB/bounce-engine".insteadOf \
+            "https://github.com/BapsiB/bounce-engine"
+
       # Static runtime: testers need no Visual C++ redistributable.
       - name: Configure
         run: >

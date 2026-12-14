@@ -14,8 +14,8 @@ Verification used the root `bounce-tests` target with the plugin disabled. For t
 ## Session 3 integration
 
 The synth and the standalone benchmark link the same `bounce::engine` target
-from the local checkout at `20911e6792c1da06ee88df9a502bf2443ff9739f`.
-The [clean build instructions](../../README.md) cover the default sibling path
+at the pinned commit `fd1eee32d64de76aaf606be58c553714337ac389`.
+The [clean build instructions](../../README.md) cover the pin
 and the CMake override. The synth still owns setup and preset data, launch layout,
 MIDI, host transport, and the sample clock. Playback translates ordered launches
 into fixed storage for restarts. Restarting at time zero with the same gravity
