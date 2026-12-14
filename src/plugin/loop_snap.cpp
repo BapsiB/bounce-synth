@@ -57,6 +57,11 @@ constexpr std::size_t kMaxTried = 256;
 constexpr double kSupersedePx = 6.0;
 constexpr double kRecheckPx = 4.0;
 constexpr double kSlopePx = 2.0;
+// The stability test (stable()): each value is moved by this (times its size); and what is
+// allowed over 2 for what that leaves out (measured: under 2e-7 on the right-angled V, whose
+// loops sit at 2 exactly).
+constexpr double kStableNudge = 1e-7;
+constexpr double kStableSlack = 1e-4;
 
 // One way a path closes.
 struct Cond {
@@ -64,14 +69,20 @@ struct Cond {
   int i = 0;
   int j = 0;
   int loop = 0; // the hits of the loop it closes
+  // A ball dropped from rest: hit i alone square (j = i). It goes back the way it came, up to
+  // where it was dropped, and falls again: 2 i + 1 hits a loop.
+  bool rest_turn = false;
+  int rows() const { return rest_turn ? 1 : turn_back ? 2 : 4; }
 };
 
-// Every condition for loops of up to kMaxLoopHits hits, the shortest loop first. A loop holds
-// its hit 0 (a ball that loses no speed goes back the way it came as well as forward), so a
-// path that comes round does so from hit 0; of two square hits `m` apart, one lies among the
-// first m.
-const std::vector<Cond>& conditions() {
-  static const std::vector<Cond> all = [] {
+// Every condition for loops of up to kMaxLoopHits hits, the shortest loop first.
+// A thrown ball: a loop holds its hit 0 (a ball that loses no speed goes back the way it came
+// as well as forward), so a path that comes round does so from hit 0; of two square hits `m`
+// apart, one lies among the first m.
+// A ball at rest: one square hit closes its path, hit 0 (a level spot: it bounces in place),
+// 1, 2 or 3.
+const std::vector<Cond>& conditions(bool rest) {
+  static const std::vector<Cond> thrown = [] {
     std::vector<Cond> out;
     for (int loop = 1; loop <= kMaxLoopHits; ++loop) {
       if (loop % 2 == 0) {
@@ -84,7 +95,14 @@ const std::vector<Cond>& conditions() {
     }
     return out;
   }();
-  return all;
+  static const std::vector<Cond> dropped = [] {
+    std::vector<Cond> out;
+    for (int k = 0; 2 * k + 1 <= kMaxLoopHits; ++k) {
+      out.push_back({false, k, k, 2 * k + 1, true});
+    }
+    return out;
+  }();
+  return rest ? dropped : thrown;
 }
 
 std::uint32_t bit(std::size_t k) { return std::uint32_t{1} << k; }
@@ -108,6 +126,11 @@ bool residual(const Cond& c, const PathPreview& p, Residual& out) {
   }
   const auto& a = p.hits[static_cast<std::size_t>(c.i)];
   const auto& b = p.hits[static_cast<std::size_t>(c.j)];
+  if (c.rest_turn) {
+    out.rows = 1;
+    out.r = {a.square, 0.0, 0.0, 0.0};
+    return true;
+  }
   if (c.turn_back) {
     out.rows = 2;
     out.r = {a.square, b.square, 0.0, 0.0};
@@ -123,10 +146,9 @@ bool residual(const Cond& c, const PathPreview& p, Residual& out) {
   return true;
 }
 
-// The conditions that hold on a path, as bits (conditions()'s order).
-std::uint32_t holding(const PathPreview& p, int max_loop) {
+// The conditions that hold on a path, as bits (`all`'s order).
+std::uint32_t holding(const std::vector<Cond>& all, const PathPreview& p, int max_loop) {
   std::uint32_t bits = 0;
-  const auto& all = conditions();
   for (std::size_t k = 0; k < all.size(); ++k) {
     Residual r;
     if (all[k].loop <= max_loop && residual(all[k], p, r) && r.norm() <= kHolds) {
@@ -266,6 +288,66 @@ struct Trial {
   }
 };
 
+// Where a ball is, and how it moves, `seconds` after its launch: read off the last hit before
+// then and the flight it left on. False when the path has no hit before then, or ends before.
+bool state_at(const PathPreview& p, double seconds, std::array<double, 4>& out) {
+  const PreviewHit* last = nullptr;
+  for (const auto& h : p.hits) {
+    if (h.t > seconds) {
+      break;
+    }
+    last = &h;
+  }
+  if (last == nullptr || (last == &p.hits.back() && p.end != PathEnd::Hits)) {
+    return false;
+  }
+  const double dt = seconds - last->t;
+  const auto& f = last->leave;
+  out = {last->at.x + f.vx * dt, last->at.y + (f.vy - 0.5 * f.g * dt) * dt, f.vx, f.vy - f.g * dt};
+  return true;
+}
+
+// Whether a loop keeps a ball that is a little off it. A start moved a little comes back,
+// one loop later, moved by some factor: the same amount for ever (a loop that keeps its
+// neighbours: stable, or sliding slowly along a line of loops), or `m` times as much, loop
+// after loop (a ball balanced on a hilltop: the least rounding grows until it leaves). The
+// motion keeps energy and area, so of the four ways a start can be moved two always give 1,
+// and the other two give m and 1/m: the four add up to 2 + m + 1/m, read off four paths, each
+// started with one value moved a ten-millionth, against the loop's own path one loop later.
+// It holds when |m + 1/m| is 2 or less (kStableSlack over: a loop that loses under one part
+// in a hundred a loop passes, and keeps its ball for hours).
+// `loop`: the path at the trial's values, past one loop; `n`: the loop's hits; `seconds`: its
+// length. The trial's values are left as they were.
+bool stable(Trial& t, const PathPreview& loop, int n, double seconds) {
+  std::array<double, 4> back{};
+  if (!state_at(loop, seconds, back)) {
+    return false;
+  }
+  auto& init = t.one.balls[0].init;
+  const auto start = init;
+  const double speed =
+      std::max(1.0, std::sqrt(2.0 * t.one.balls[0].motion.gravity_for(t.g) *
+                              std::max(1.0, std::abs(start.y0))));
+  PreviewOptions o;
+  o.max_hits = n + 2;
+  o.max_seconds = 2.0 * seconds + kPreviewSeconds;
+  double sum = 0.0;
+  bool ok = true;
+  for (int k = 0; k < 4 && ok; ++k) {
+    double& value = k == 0 ? init.x0 : k == 1 ? init.y0 : k == 2 ? init.vx : init.vy;
+    const double at = value;
+    const double nudge = kStableNudge * (k < 2 ? std::max(1.0, std::abs(at)) : speed);
+    std::array<double, 4> moved{};
+    value = at + nudge;
+    ++t.previews;
+    ok = state_at(preview_path(t.one, 0, t.g, o), seconds, moved);
+    value = at;
+    sum += (moved[static_cast<std::size_t>(k)] - back[static_cast<std::size_t>(k)]) / nudge;
+  }
+  init = start;
+  return ok && std::abs(sum - 2.0) <= 2.0 + kStableSlack;
+}
+
 // The loop a closed path makes and whether it holds when played (see loop_holds()). `first`:
 // the path at the trial's present values, `max_loop` + 1 hits or more.
 bool holds(Trial& t, const PathPreview& first, int loops, int max_loop, int& loop_hits,
@@ -294,6 +376,9 @@ bool holds(Trial& t, const PathPreview& first, int loops, int max_loop, int& loo
       return false; // the loop drifts
     }
   }
+  if (!stable(t, p, n, seconds)) {
+    return false; // it would drift, given time
+  }
   loop_hits = n;
   loop_seconds = seconds;
   return true;
@@ -307,6 +392,7 @@ struct Run {
   bool free_a = true;
   bool free_b = true;
   int max_loop = kMaxLoopHits;
+  const std::vector<Cond>& all; // the ball's conditions: thrown, or at rest
 
   // Pixels between two values, along what is free.
   double px(double a0, double b0, double a1, double b1) const {
@@ -406,9 +492,9 @@ struct Run {
   // One of a line of loops, brought to the value on its line nearest the hand. False when
   // the line is lost there (the condition no longer holds, or the check fails).
   bool slide(Known& k) {
-    const Cond& c = conditions()[static_cast<std::size_t>(k.cond)];
+    const Cond& c = all[static_cast<std::size_t>(k.cond)];
     Residual r;
-    r.rows = c.turn_back ? 2 : 4;
+    r.rows = c.rows();
     const auto s = stretch_of(k.slope, r.rows);
     // The line's direction: the one the condition does not change along. The hand's place
     // along it, then back onto the line.
@@ -434,15 +520,19 @@ struct Run {
     if (!p.closed() || p.gap.first != 0 || p.loop_hits() != k.loop_hits) {
       return false;
     }
+    t.set(a, b);
     if (px(k.checked_a, k.checked_b, a, b) > kRecheckPx) {
       int n = 0;
       double seconds = 0.0;
-      t.set(a, b);
       if (!holds(t, p, o.check_loops, max_loop, n, seconds)) {
         return false;
       }
       k.checked_a = a;
       k.checked_b = b;
+    } else if (!stable(t, p, k.loop_hits, p.loop_seconds())) {
+      // Along a line the loops can turn from keeping their neighbours to losing them within
+      // a pixel: that is tested at every value, the played check every kRecheckPx.
+      return false;
     }
     if (px(k.slope_a, k.slope_b, a, b) > kSlopePx) {
       Slope j;
@@ -509,20 +599,23 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
                       ask.drag == LoopDrag::ThrowY;
   const bool free_a = ask.drag != LoopDrag::ThrowY && ask.drag != LoopDrag::PlaceY;
   const bool free_b = ask.drag != LoopDrag::ThrowX && ask.drag != LoopDrag::PlaceX;
-  const bool at_rest = throws ? same(ask.a, 0.0) && same(ask.b, 0.0)
-                              : same(spec.init.vx, 0.0) && same(spec.init.vy, 0.0);
+  // A ball at rest moved by its place: one square hit closes its path. (A throw brought to
+  // nothing has no throw to snap.)
+  const bool rest = !throws && same(spec.init.vx, 0.0) && same(spec.init.vy, 0.0);
+  const bool no_throw = throws && same(ask.a, 0.0) && same(ask.b, 0.0);
   const double gravity = spec.motion.gravity_for(g);
-  if (at_rest || !same(spec.restitution, 1.0) || !(gravity > 0.0) || !(ask.px_per_a > 0.0) ||
+  if (no_throw || !same(spec.restitution, 1.0) || !(gravity > 0.0) || !(ask.px_per_a > 0.0) ||
       !(ask.px_per_b > 0.0)) {
     held_ = -1;
     return out;
   }
-  // With both values free the longer loops are left out (max_free_hits). The loops found are
-  // kept either way: one too long for the hand as it is now is only not offered.
+  // With both values free the longer loops are left out (max_free_hits, max_free_rest_hits).
+  // The loops found are kept either way: one too long for the hand as it is now is only not
+  // offered.
   const bool both = free_a && free_b;
+  const int max_free = rest ? o.max_free_rest_hits : o.max_free_hits;
   const int max_loop =
-      std::clamp(both ? std::min(o.max_loop_hits, o.max_free_hits) : o.max_loop_hits, 1,
-                 kMaxLoopHits);
+      std::clamp(both ? std::min(o.max_loop_hits, max_free) : o.max_loop_hits, 1, kMaxLoopHits);
 
   // What the loops found depend on, as numbers: another ball, line or gravity forgets them.
   std::vector<double> key{throws ? 1.0 : 0.0,
@@ -531,6 +624,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
                           throws ? spec.init.y0 : spec.init.vy,
                           static_cast<double>(o.max_loop_hits),
                           static_cast<double>(o.max_free_hits),
+                          static_cast<double>(o.max_free_rest_hits),
                           static_cast<double>(o.check_loops)};
   for (const auto& seg : s.curve.segments) {
     key.push_back(static_cast<double>(seg.kind));
@@ -544,7 +638,8 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
     key_ = std::move(key);
   }
 
-  Run run{Trial(s, ball, g), ask, o, free_a, free_b, max_loop};
+  const auto& all = conditions(rest);
+  Run run{Trial(s, ball, g), ask, o, free_a, free_b, max_loop, all};
   auto& t = run.t;
   t.throws = throws;
   t.free_a = free_a;
@@ -588,7 +683,6 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
     }
   }
 
-  const auto& all = conditions();
   const std::uint32_t mode = static_cast<std::uint32_t>(ask.drag) << 24;
 
   // The path at the hand, and its nudges.
@@ -687,7 +781,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
       return 0;
     }
     run.exactly(c, a, b, p);
-    const std::uint32_t conds = holding(p, max_loop) | bit(lead.cond);
+    const std::uint32_t conds = holding(all, p, max_loop) | bit(lead.cond);
     // The same value as one already met: one more condition that holds there.
     for (auto& k : known_) {
       if (apart(k.a, k.b, a, b) <= kSamePx) {

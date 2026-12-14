@@ -3,12 +3,17 @@
 
 // The loop snap (JUCE-free, so the tests reach it).
 //
-// While a thrown ball's throw or place is dragged, the value under the hand is drawn to the
-// nearest one where the ball's path closes into a loop, so that an arch that repeats for ever
-// is made by hand, with no maths. A path closes in one of two ways, both read off its hits
-// (path_preview.hpp):
+// While a ball's throw or place is dragged, the value under the hand is drawn to the nearest
+// one where the ball's path closes into a loop, so that an arch that repeats for ever is made
+// by hand, with no maths. A thrown ball's path closes in one of two ways, both read off its
+// hits (path_preview.hpp):
 //   - it turns back twice: two square hits, the ball going to and fro between them;
 //   - it comes round: a later hit is an earlier one again, leaving the same way.
+// A ball at rest, moved by its place, closes its path with one square hit: it goes back the
+// way it came, rises to where it was dropped and falls again. With its square hit at hit k
+// (the first is hit 0) the loop has 2 k + 1 hits: 1 on a level spot, where it bounces in
+// place, then 3, 5, 7. One condition on two values: the places that loop are lines on the
+// paper, never points, and the hand slides along them (below).
 // How it is found: at the hand's value each such condition is measured (how far from square,
 // how far from the same hit), and how it changes with the dragged values (two more paths, each
 // a nudge away): that says where the condition would hold. Only a place within reach is then
@@ -18,11 +23,14 @@
 // The rules:
 //   - catch: a loop within `catch_px` of the hand takes it; the fewest hits a loop wins;
 //   - room: a longer loop is offered only where no shorter one lies within `room_px` of it;
-//   - never more than `max_loop_hits` hits a loop; and no more than `max_free_hits` while
-//     both values are free: the longer loops lie so close together there that the hand would
-//     be caught nearly everywhere (they are reached with one value held by an exact snap);
+//   - never more than `max_loop_hits` hits a loop; and no more than `max_free_hits` (a thrown
+//     ball) or `max_free_rest_hits` (a ball at rest) while both values are free: the longer
+//     loops lie so close together there that the hand would be caught nearly everywhere (they
+//     are reached with one value held by an exact snap);
 //   - checked before offered: the engine plays the value for several loops; a ball that is
-//     lost on the way, or whose loop drifts, is not offered;
+//     lost on the way, or whose loop drifts, is not offered. Nor is a loop that would lose a
+//     ball the least bit off it (a bounce balanced on a hilltop, or less plainly so: what the
+//     least error grows by, loop after loop, is measured from four paths started beside it);
 //   - held: once caught, a loop keeps the hand until it is `hold_px` away.
 // On most lines the values that close a path are points. On some (the Parabola: its balls
 // never mix their ways) they are whole lines of values, every one a loop of the same number
@@ -30,8 +38,9 @@
 // let go `hold_px` from the line. Where a point and a line offer loops of as many hits, the
 // point wins (Sunflower's arch is the one level throw on a line of two-hit loops).
 // The exact snaps of the editor come first (a level or upright throw, a place at a peer's
-// height): the search then moves the one value left free. A ball at rest and a ball that loses
-// speed at each hit (restitution under 1) are offered nothing.
+// height): the search then moves the one value left free. A ball that loses speed at each hit
+// (restitution under 1) is offered nothing; nor is a ball at rest over a level floor, where
+// every place loops already.
 
 #include "path_preview.hpp"
 
@@ -70,13 +79,15 @@ struct LoopSnapOptions {
   double room_px = 12.0;
   double hold_px = 9.0;
   int max_loop_hits = kMaxLoopHits; // 1 … kMaxLoopHits
-  // The most hits a loop while both values are free (Throw, Place).
+  // The most hits a loop while both values are free (Throw, Place): of a thrown ball, and of
+  // a ball at rest.
   int max_free_hits = 4;
+  int max_free_rest_hits = 5;
   // The check plays this many loops (fewer of a long loop: kLoopCheckHits hits at most).
   int check_loops = 32;
   // Once a call has solved this many paths it follows no further lead (it follows one at
   // least): the rest wait for the next call (`more`), so that no mouse move waits long.
-  int max_previews = 16;
+  int max_previews = 20;
 };
 
 struct LoopSnap {
@@ -102,12 +113,14 @@ inline constexpr int kLoopCheckHits = 64;
 // A loop holds when, through the check, every hit lies within this (world units) of the same
 // hit of the first loop, and leaves within this fraction of its speed: after the check the
 // path still previews as closed (kClosedGap). A loop that the least error pushes the ball out
-// of (a bounce on a hilltop) grows past it within the check; rounding alone does not.
+// of fast (a bounce on a hilltop) grows past it within the check; rounding alone does not.
+// One that pushes it out slowly passes that, and is told by the growth itself: a start moved
+// a little must not come back moved by more, loop after loop.
 inline constexpr double kLoopDrift = 1e-7;
 
 // Whether ball `ball` as it stands plays a loop that holds: `loops` loops of at most
-// `max_loop_hits` hits (kLoopCheckHits hits at most), every one the same. Writes the loop's
-// hits and seconds when given.
+// `max_loop_hits` hits (kLoopCheckHits hits at most), every one the same, and a loop that
+// keeps a ball started the least bit beside it. Writes the loop's hits and seconds when given.
 bool loop_holds(const LiveSetup& s, int ball, double g, int loops = 32,
                 int max_loop_hits = kMaxLoopHits, int* loop_hits = nullptr,
                 double* loop_seconds = nullptr);

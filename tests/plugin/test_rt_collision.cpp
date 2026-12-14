@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// D37: the real-time collision search must equal the frozen engine's, bit for bit.
+// D37: the engine's real-time copy of the sampled search must equal the frozen engine's own,
+// bit for bit. The plugin no longer plays with it (the engine's default is the hybrid search,
+// tests/plugin/test_live_playback_rt.cpp); the engine keeps it for old replays and for lines
+// the hybrid does not take.
 #include "plugin_test_util.hpp"
 #include "bounce/live/rt_collision.hpp"
 

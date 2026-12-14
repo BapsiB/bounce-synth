@@ -1,5 +1,7 @@
 # Session 1 → extraction
 
+*Historical note. The extraction is done. The baseline described here was re-recorded on 14 December 2026 for the hybrid search, see the [README](README.md).*
+
 The frozen comparison is [baseline.json](baseline.json) at production revision `5788a186`. Run `python3 tools/benchmark/run.py --check` from the project root before and after rewiring. It rebuilds the headless probe and compares inputs, field hashes, counts, replay and numerical summaries. Timing and provenance vary. Review changes in `build/session1/results.json` locally. Keep the baseline fixed during extraction.
 
 - [CMakeLists.txt](CMakeLists.txt) lists the measured sources. Preserve [floating-point flags](../../config/fp-determinism.cmake), subnormal handling and expression order.

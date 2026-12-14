@@ -4,6 +4,11 @@
 // catches the arch and is held; the fewest hits win, and a longer loop is not offered beside a
 // shorter one; a loop the engine loses is not offered; far from every loop nothing is; a line
 // of loops is slid along.
+// A ball at rest, moved by its place: it lands on the lines of places from which it loops (on
+// Glass, Rain and Murmuration, and the 3:2 figure of a right-angled V), and the loop holds
+// for hundreds of turns; nothing pulls it over a level floor or far from a line; a loop that
+// would lose the ball in time is not offered. These need an engine that keeps a ball landing
+// on the spot it left (bounce-engine 89be144 or later).
 #include "line_shapes.hpp"
 #include "loop_snap.hpp"
 #include "plugin_test_util.hpp"
@@ -12,7 +17,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 
 using namespace bounce::plugin;
@@ -67,6 +74,54 @@ LoopAsk place_off(double x, double y, double dx, double dy, LoopDrag drag = Loop
   ask.px_per_a = kPlacePx;
   ask.px_per_b = kPlacePx;
   return ask;
+}
+
+// A setup with its first ball at rest: the ball the resting cases move (its place is what is
+// asked).
+LiveSetup with_ball_at_rest(LiveSetup s) {
+  auto& b = s.balls[0];
+  b.init.vx = 0.0;
+  b.init.vy = 0.0;
+  b.motion = {};
+  return s;
+}
+
+LiveSetup placed(LiveSetup s, double x, double y) {
+  s.balls[0].init.x0 = x;
+  s.balls[0].init.y0 = y;
+  return s;
+}
+
+// Ball 0 played through `loops` loops of `n` hits: how far, at most, a hit lies from the same
+// hit of the first loop (world units). -1 when the ball is lost or stops on the way.
+double worst_off_loop(const LiveSetup& s, double g, int n, int loops) {
+  PreviewOptions o;
+  o.max_hits = n * loops + 1;
+  o.max_seconds = 1e9;
+  const auto p = preview_path(s, 0, g, o);
+  if (p.end != PathEnd::Hits || static_cast<int>(p.hits.size()) != o.max_hits) {
+    return -1.0;
+  }
+  double worst = 0.0;
+  for (std::size_t i = static_cast<std::size_t>(n); i < p.hits.size(); ++i) {
+    const auto& a = p.hits[i % static_cast<std::size_t>(n)];
+    worst = std::max(worst, std::hypot(p.hits[i].at.x - a.at.x, p.hits[i].at.y - a.at.y));
+  }
+  return worst;
+}
+
+// Walls at 45 degrees meeting at the origin, gravity 10: across the two walls a ball's motion
+// is two bounces that do not mix, so a ball dropped at (x, y) loops when the square root of
+// (y + x) / (y - x) is a ratio p : q with p + q odd, in p + q hits.
+constexpr double kVGravity = 10.0;
+LiveSetup right_angled_v() {
+  using bounce::core::curve::compile_quadratic_bezier;
+  auto s = make_default_live_setup();
+  s.curve.segments = {compile_quadratic_bezier({-4.0, 4.0}, {-2.0, 2.0}, {0.0, 0.0}),
+                      compile_quadratic_bezier({0.0, 0.0}, {2.0, 2.0}, {4.0, 4.0})};
+  s.gravity = kVGravity;
+  recompute_domain(s);
+  return with_ball_at_rest(s);
 }
 
 } // namespace
@@ -336,7 +391,8 @@ TEST_CASE("loop snap: nothing far from every loop, nor for a ball that cannot lo
   CHECK(r.solves == 0);
   CHECK_FALSE(r.more);
 
-  // A throw brought to rest; a ball at rest moved; no such ball; no gravity.
+  // A throw brought to rest; no such ball; no gravity. (A ball at rest moved by its place has
+  // its own cases, below.)
   ask = throw_off(0.0, 0.0, 0.0, 0.0);
   r = find_loop_snap(s, b, g, ask);
   CHECK_FALSE(r.found);
@@ -344,12 +400,6 @@ TEST_CASE("loop snap: nothing far from every loop, nor for a ball that cannot lo
   CHECK_FALSE(find_loop_snap(s, -1, g, ask).found);
   CHECK_FALSE(find_loop_snap(s, 99, g, ask).found);
   CHECK_FALSE(find_loop_snap(s, b, 0.0, throw_off(vx, 0.0, 2.0, 0.0)).found);
-  auto still = s;
-  still.balls[static_cast<std::size_t>(b)].init.vx = 0.0;
-  const auto& at = still.balls[static_cast<std::size_t>(b)].init;
-  r = find_loop_snap(still, b, g, place_off(at.x0, at.y0, 2.0, 2.0));
-  CHECK_FALSE(r.found);
-  CHECK(r.previews == 0);
 
   // A ball that loses speed at each hit never comes back the same.
   auto dull = s;
@@ -492,4 +542,227 @@ TEST_CASE("loop snap: what is found is forgotten when the ball, the line or grav
   CHECK_FALSE(r.held);
   snapper.reset();
   CHECK(snapper.known() == 0);
+}
+
+TEST_CASE("loop snap, a ball at rest: asked a few pixels from a line of places that loop, it lands on it") {
+  // A place on a line of each preset (found by a sweep), and the hits of its loops.
+  struct Line {
+    const char* preset;
+    double x, y;
+    int hits;
+  };
+  double worst = 0.0;
+  int landed = 0;
+  for (const Line line : {Line{"Glass", -2.0965, 4.4997, 3}, Line{"Rain", -0.4519, 5.5002, 3},
+                          Line{"Rain", -2.5877, 5.5058, 5}, Line{"Murmuration", -1.5012, 3.5354, 3},
+                          Line{"Three ages", -0.3477, 5.5011, 3},
+                          Line{"Three ages", 2.0554, 5.4939, 5}}) {
+    const auto s = with_ball_at_rest(factory(line.preset));
+    const double g = play_gravity(s);
+    const std::string preset = line.preset;
+    CAPTURE(preset);
+    CAPTURE(line.hits);
+    // The place on the line itself, to rounding (the sweep gave four digits).
+    const auto on = find_loop_snap(s, 0, g, place_off(line.x, line.y, 0.0, 0.0));
+    REQUIRE(on.found);
+    REQUIRE(on.loop_hits == line.hits);
+    for (const auto& off : {std::pair{3.0, 0.0}, std::pair{-3.0, 0.0}, std::pair{0.0, 3.0}}) {
+      CAPTURE(off.first);
+      CAPTURE(off.second);
+      const auto ask = place_off(on.a, on.b, off.first, off.second);
+      const auto r = find_loop_snap(s, 0, g, ask);
+      REQUIRE(r.found);
+      CHECK(r.loop_hits == line.hits);
+      CHECK(r.on_line); // one condition on two values: a line of places, the nearest taken
+      CHECK(r.distance_px <= 3.0 + 1e-6);
+      CHECK(r.distance_px > 0.0);
+      CHECK(r.distance_px ==
+            doctest::Approx(std::hypot((r.a - ask.a) * kPlacePx, (r.b - ask.b) * kPlacePx)));
+      // The place previews as a closed path of that many hits, with its square hit in the
+      // middle, and the loop holds when played: the check's 64 hits, then 300 loops.
+      const auto there = placed(s, r.a, r.b);
+      const auto p = preview_path(there, 0, g);
+      CHECK(p.closed());
+      CHECK(p.loop_hits() == line.hits);
+      CHECK(p.gap.first == 0);
+      CHECK(p.hits[static_cast<std::size_t>(line.hits / 2)].is_square());
+      int hits = 0;
+      CHECK(loop_holds(there, 0, g, 32, kMaxLoopHits, &hits));
+      CHECK(hits == line.hits);
+      const double drift = worst_off_loop(there, g, line.hits, 300);
+      CHECK(drift >= 0.0); // never lost
+      CHECK(drift < 1e-6);
+      worst = std::max(worst, drift);
+      ++landed;
+    }
+  }
+  MESSAGE(landed << " places landed on their lines; over 300 loops the furthest a hit went from "
+                    "its first place: "
+                 << worst << " world units");
+}
+
+TEST_CASE("loop snap, a ball at rest: the right-angled V gives the 3:2 figure") {
+  const auto s = right_angled_v();
+  const double g = kVGravity;
+  // 3:2 where (y + x) / (y - x) = 9/4: the line 13 x = 5 y. The ball asked a few pixels off
+  // (5/8, 13/8) lands on that line, wherever along it is nearest.
+  for (const auto& off : {std::pair{4.0, 1.0}, std::pair{-3.0, -2.0}, std::pair{1.0, 5.0}}) {
+    CAPTURE(off.first);
+    CAPTURE(off.second);
+    const auto r = find_loop_snap(s, 0, g, place_off(0.625, 1.625, off.first, off.second));
+    REQUIRE(r.found);
+    CHECK(r.loop_hits == 5);
+    CHECK(r.on_line);
+    CHECK(std::abs(13.0 * r.a - 5.0 * r.b) < 1e-9);
+    // Three bounces on the wall it falls on take as long as two on the other.
+    CHECK(r.loop_seconds == doctest::Approx(6.0 * std::sqrt(2.0 * (r.b - r.a) / g)).epsilon(1e-9));
+    const auto there = placed(s, r.a, r.b);
+    const auto p = preview_path(there, 0, g);
+    REQUIRE(p.closed());
+    REQUIRE(p.loop_hits() == 5);
+    int right = 0, left = 0;
+    for (int i = 0; i < 5; ++i) {
+      (p.hits[static_cast<std::size_t>(i)].at.x > 0.0 ? right : left) += 1;
+    }
+    CHECK(right == 3);
+    CHECK(left == 2);
+    CHECK(p.hits[2].is_square());
+    // An hour of it: 1341 loops.
+    const double drift = worst_off_loop(there, g, 5, 1341);
+    CHECK(drift >= 0.0);
+    CHECK(drift < 1e-6);
+  }
+  // 2:1, three hits, on 5 x = 3 y; the fewest hits win where both are within the catch.
+  const auto two = find_loop_snap(s, 0, g, place_off(0.9, 1.5, 3.0, -2.0));
+  REQUIRE(two.found);
+  CHECK(two.loop_hits == 3);
+  CHECK(std::abs(5.0 * two.a - 3.0 * two.b) < 1e-9);
+  // 4:3, seven hits, on 25 x = 7 y: too long for a free hand (max_free_rest_hits), reached
+  // with the height held by a peer's (the place moves across only).
+  const auto free_hand = find_loop_snap(s, 0, g, place_off(0.56, 2.0, 3.0, 0.0));
+  CHECK_FALSE(free_hand.found);
+  const auto ask = place_off(0.56, 2.0, 3.0, 0.0, LoopDrag::PlaceX);
+  const auto held = find_loop_snap(s, 0, g, ask);
+  REQUIRE(held.found);
+  CHECK(held.loop_hits == 7);
+  CHECK_FALSE(held.on_line); // along one value the places that loop are points
+  CHECK(same_bits(held.b, ask.b));
+  CHECK(std::abs(25.0 * held.a - 7.0 * held.b) < 1e-9);
+  // And with the place across held, it moves up or down only.
+  const auto ask_y = place_off(0.625, 1.625, 0.0, 4.0, LoopDrag::PlaceY);
+  const auto up = find_loop_snap(s, 0, g, ask_y);
+  REQUIRE(up.found);
+  CHECK(up.loop_hits == 5);
+  CHECK(same_bits(up.a, ask_y.a));
+  CHECK(std::abs(13.0 * up.a - 5.0 * up.b) < 1e-9);
+}
+
+TEST_CASE("loop snap, a ball at rest: a line of places is slid along; let go beside it") {
+  const auto s = with_ball_at_rest(factory("Rain"));
+  const double g = play_gravity(s);
+  const auto on = find_loop_snap(s, 0, g, place_off(-0.4519, 5.5002, 0.0, 0.0));
+  REQUIRE(on.found);
+  REQUIRE(on.loop_hits == 3);
+  // The hand goes up, 3 px beside the line (the line runs nearly upright there).
+  LoopSnapper snapper;
+  double last_a = 0.0, last_b = 0.0;
+  int paths = 0;
+  for (int k = 0; k <= 20; ++k) {
+    CAPTURE(k);
+    const auto r = snapper.snap(s, 0, g, place_off(on.a, on.b, 3.0, 1.0 * k));
+    REQUIRE(r.found);
+    CHECK(r.loop_hits == 3);
+    CHECK(r.on_line);
+    CHECK(r.distance_px < 4.0);
+    if (k > 0) {
+      CHECK(r.held);
+      const double moved = std::hypot((r.a - last_a) * kPlacePx, (r.b - last_b) * kPlacePx);
+      CHECK(moved > 0.5);
+      CHECK(moved < 2.0);
+      paths += r.previews;
+    }
+    last_a = r.a;
+    last_b = r.b;
+    const auto p = preview_path(placed(s, r.a, r.b), 0, g);
+    CHECK(p.closed());
+    CHECK(p.loop_hits() == 3);
+  }
+  MESSAGE("a resting ball sliding along a line of places: " << paths / 20.0 << " paths a move");
+  CHECK(paths <= 20 * 12);
+  // 12 px aside: let go, the place as asked.
+  const auto ask = place_off(on.a, on.b, 12.0, 20.0);
+  const auto away = snapper.snap(s, 0, g, ask);
+  CHECK_FALSE(away.found);
+  CHECK(same_bits(away.a, ask.a));
+  CHECK(same_bits(away.b, ask.b));
+}
+
+TEST_CASE("loop snap, a ball at rest: nothing over a level floor, nor far from every line") {
+  // A level floor: a ball dropped anywhere bounces in place. Every place loops already, so
+  // nothing pulls the hand, at the cost of one path.
+  using bounce::core::curve::compile_quadratic_bezier;
+  auto level = with_ball_at_rest(make_default_live_setup());
+  level.curve.segments = {compile_quadratic_bezier({-6.0, 1.0}, {0.0, 1.0}, {6.0, 1.0})};
+  recompute_domain(level);
+  for (const double x : {-4.3, -0.02, 1.7, 5.1}) {
+    for (const double y : {2.0, 4.5, 7.0}) {
+      const auto ask = place_off(x, y, 1.0, -2.0);
+      const auto r = find_loop_snap(level, 0, level.gravity, ask);
+      CHECK_FALSE(r.found);
+      CHECK(same_bits(r.a, ask.a));
+      CHECK(same_bits(r.b, ask.b));
+      CHECK(r.previews == 1);
+    }
+  }
+  // Rain, between two of its lines (the nearest are 60 px away and more): three paths, no
+  // lead followed, the place as asked.
+  const auto rain = with_ball_at_rest(factory("Rain"));
+  const auto ask = place_off(-1.3, 5.5, 0.0, 0.0);
+  const auto r = find_loop_snap(rain, 0, play_gravity(rain), ask);
+  CHECK_FALSE(r.found);
+  CHECK(same_bits(r.a, ask.a));
+  CHECK(same_bits(r.b, ask.b));
+  CHECK(r.previews == 3);
+  CHECK(r.solves == 0);
+  // A ball at rest that loses speed at each hit never rises to where it was dropped.
+  auto dull = rain;
+  dull.balls[0].restitution = 0.9;
+  const auto none = find_loop_snap(dull, 0, play_gravity(dull), place_off(-0.4519, 5.5002, 2.0, 0.0));
+  CHECK_FALSE(none.found);
+  CHECK(none.previews == 0);
+}
+
+TEST_CASE("loop snap, a ball at rest: a loop that would lose the ball in time is not offered") {
+  // Glass, a place whose path closes in five hits (near (-0.4025, 7.5244), found by a sweep;
+  // worked out here to rounding: the place across where the third hit is square). Played, the
+  // loop passes the check's 64 hits within 1e-7, and has left its path altogether by 300
+  // loops. What the least error grows by, loop after loop, is over 1 there: it is refused.
+  const auto s = with_ball_at_rest(factory("Glass"));
+  const double g = play_gravity(s);
+  const double y = 7.5244;
+  const auto square = [&](double x) { return preview_path(placed(s, x, y), 0, g).hits[2].square; };
+  double lo = -0.4035, hi = -0.4015;
+  REQUIRE(square(lo) * square(hi) < 0.0);
+  for (int i = 0; i < 80; ++i) {
+    const double mid = 0.5 * (lo + hi);
+    (square(lo) * square(mid) <= 0.0 ? hi : lo) = mid;
+  }
+  const double x = std::abs(square(lo)) < std::abs(square(hi)) ? lo : hi;
+  const auto there = placed(s, x, y);
+  const auto p = preview_path(there, 0, g);
+  REQUIRE(p.closed());
+  REQUIRE(p.loop_hits() == 5);
+  const double after_12 = worst_off_loop(there, g, 5, 12); // 61 hits: what the check plays
+  const double after_300 = worst_off_loop(there, g, 5, 300);
+  CHECK(after_12 >= 0.0);
+  CHECK(after_12 < kLoopDrift);
+  CHECK(after_300 > 1.0);
+  CHECK_FALSE(loop_holds(there, 0, g));
+  for (const auto& off : {std::pair{3.0, 0.0}, std::pair{-4.0, 0.0}}) {
+    const auto r = find_loop_snap(s, 0, g, place_off(x, y, off.first, off.second));
+    CHECK_FALSE(r.found);
+    CHECK(r.refused >= 1);
+  }
+  MESSAGE("a five-hit loop on Glass: " << after_12 << " off after 12 loops, " << after_300
+                                       << " after 300; not offered");
 }

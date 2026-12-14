@@ -3547,14 +3547,105 @@ void loop_snaps() {
             view.statusText().contains("caught by a loop of 2 hits"),
         "a thrown ball dragged by its place lands where its arch closes, and the status says so");
   view.mouseUp(ev(c, c));
-  // 6. A ball at rest dragged by its place: no loop snap.
-  view.throwBall(b, 0.0, 0.0);
-  const auto c2 = view.ballCentre(b);
-  view.mouseDown(ev(c2, c2));
-  view.mouseDrag(ev(c2 + juce::Point<float>(37.0f, -23.0f), c2));
-  check(!view.loopSnap().found && view.loopSnap().previews == 0,
-        "a ball at rest dragged by its place is offered no loop");
-  view.mouseUp(ev(c2, c2));
+}
+
+// The loop snap of a ball at rest (loop_snap.hpp), through the view's own mouse events on
+// Rain: a ball taken off the ball line and dragged by its place.
+void resting_loop_snaps() {
+  std::printf("-- the loop snap, a ball at rest\n");
+  bounce::plugin::LiveSetup preset;
+  for (const auto& e : bounce::plugin::factory_presets()) {
+    if (e.name == "Rain") {
+      bounce::plugin::SetupLoadReport report;
+      bounce::plugin::load_preset(e, preset, report);
+    }
+  }
+  // One ball off the line, at rest, a unit from a line of places it loops from in 3 hits
+  // (through (-0.4519, 5.5002): tests/plugin/test_loop_snap.cpp).
+  int b = -1;
+  check(bounce::plugin::take_off_line(preset, 0, {-1.5, 5.3}, b) ==
+            bounce::plugin::BallEditResult::Done,
+        "a ball taken off Rain's ball line");
+  BounceAudioProcessor proc;
+  proc.loadPreset(preset);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const auto ev = [&](juce::Point<float> p, juce::Point<float> down, bool cmd = false) {
+    const juce::ModifierKeys mods(juce::ModifierKeys::leftButtonModifier |
+                                  (cmd ? juce::ModifierKeys::commandModifier : 0));
+    return juce::MouseEvent(source, p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  };
+  const auto ball = [&] {
+    view.handOverSetup();
+    return proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  };
+  float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+  view.worldToScreen(0.0, 0.0, x0, y0);
+  view.worldToScreen(1.0, 1.0, x1, y1);
+  // The hand brought to `px` pixels (across, down) from world place (wx, wy): the ball moves
+  // by the hand's motion from where it was grabbed.
+  const auto c = view.ballCentre(b);
+  const auto hand_at = [&](double wx, double wy, juce::Point<float> px) {
+    float sx = 0.0f, sy = 0.0f, bx = 0.0f, by = 0.0f;
+    view.worldToScreen(wx, wy, sx, sy);
+    view.worldToScreen(-1.5, 5.3, bx, by);
+    return c + juce::Point<float>(sx - bx, sy - by) + px;
+  };
+  view.mouseDown(ev(c, c));
+  // 1. 4 px beside the line: on it.
+  view.mouseDrag(ev(hand_at(-0.4519, 5.5002, {4.0f, 0.0f}), c));
+  const auto got = ball();
+  const auto snap = view.loopSnap();
+  auto there = proc.getSetup();
+  int hits = 0;
+  const bool holds = bounce::plugin::loop_holds(there, b, view.playGravity(), 32,
+                                                bounce::plugin::kMaxLoopHits, &hits);
+  std::printf("editor_check: a ball at rest 4 px beside a line of places: (%.9f, %.9f), at rest "
+              "%d; snap found %d, %d hits, on a line %d, %.2f px; the loop holds %d (%d hits); "
+              "the paper says \"%s\"; status \"%s\"\n",
+              got.x0, got.y0, got.vx == 0.0 && got.vy == 0.0, snap.found, snap.loop_hits,
+              snap.on_line, snap.distance_px, holds, hits, view.loopLabel().toRawUTF8(),
+              view.statusText().toRawUTF8());
+  check(snap.found && snap.loop_hits == 3 && snap.on_line && snap.distance_px > 1.0 &&
+            snap.distance_px < 6.0 && got.vx == 0.0 && got.vy == 0.0,
+        "a ball at rest dragged a few pixels beside a line of places that loop lands on it");
+  check(holds && hits == 3, "from there the ball plays a loop of 3 hits that holds");
+  check(view.loopLabel().startsWith("a loop of 3 hits, every ") &&
+            view.statusText().contains("caught by a loop of 3 hits") &&
+            !view.pathsShown().empty() && view.pathsShown().front().path.closed(),
+        "the path closes: the paper names the loop, the status line says it is caught");
+  // 2. The hand moves on along the line, 2 px beside it: the ball slides along it.
+  view.mouseDrag(ev(hand_at(got.x0, got.y0, {2.0f, -6.0f}), c));
+  const auto slid = ball();
+  check(view.loopSnap().found && view.loopSnap().held && view.loopSnap().loop_hits == 3 &&
+            slid.y0 > got.y0 && !view.pathsShown().empty() &&
+            view.pathsShown().front().path.closed(),
+        "held as the hand moves on along the line: the ball slides to the place nearest it");
+  // 3. The same hand with the command key: where the hand is, no loop.
+  view.mouseDrag(ev(hand_at(got.x0, got.y0, {2.0f, -6.0f}), c, true));
+  const auto freed = ball();
+  check(!view.loopSnap().found && view.loopLabel().isEmpty() &&
+            std::abs(freed.x0 - (got.x0 + 2.0 / static_cast<double>(x1 - x0))) < 1e-3,
+        "with the command key the ball goes where the hand is: no snap, an open path");
+  // 4. Far from every line (the nearest are 60 px away): where the hand is.
+  view.mouseDrag(ev(hand_at(-1.3, 5.5, {0.0f, 0.0f}), c));
+  const auto far = ball();
+  check(!view.loopSnap().found && std::abs(far.x0 + 1.3) < 1e-3 && std::abs(far.y0 - 5.5) < 1e-3,
+        "far from every line of places nothing pulls the ball");
+  // 5. Let go on the line again: the setup holds the place.
+  view.mouseDrag(ev(hand_at(-0.4519, 5.5002, {-3.0f, 1.0f}), c));
+  const auto on = ball();
+  view.mouseUp(ev(hand_at(-0.4519, 5.5002, {-3.0f, 1.0f}), c));
+  const auto let_go = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  check(std::bit_cast<std::uint64_t>(let_go.x0) == std::bit_cast<std::uint64_t>(on.x0) &&
+            std::bit_cast<std::uint64_t>(let_go.y0) == std::bit_cast<std::uint64_t>(on.y0) &&
+            bounce::plugin::loop_holds(proc.getSetup(), b, view.playGravity()) &&
+            !view.loopSnap().found,
+        "let go on the line: the setup holds a place that loops; the snap ends with the drag");
 }
 
 int main() {
@@ -3582,6 +3673,7 @@ int main() {
   deletable_rings();
   single_balls();
   loop_snaps();
+  resting_loop_snaps();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

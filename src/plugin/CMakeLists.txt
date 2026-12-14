@@ -152,7 +152,7 @@ target_link_libraries(BouncePlugin
 bounce_apply_fp_determinism(BouncePlugin)
 
 # JUCE-free live core shared by the smoke, the diag tool and the plugin tests:
-# playback, the real-time collision search (D37), the MIDI map and the RT hand-over.
+# playback (on the engine's contact search), the MIDI map and the RT hand-over.
 add_library(bounce-plugin-live STATIC
   host_transport.cpp
   line_edit.cpp
@@ -223,8 +223,9 @@ add_executable(bounce-plugin-bug001-diag
 target_link_libraries(bounce-plugin-bug001-diag PRIVATE bounce-plugin-live)
 bounce_apply_fp_determinism(bounce-plugin-bug001-diag)
 
-# Plugin-side unit and differential tests (doctest): the RT collision search against the
-# frozen engine, cached playback, the MIDI emitter against C-003-T1's, the RT hand-over.
+# Plugin-side unit and differential tests (doctest): the engine's sampled search against its
+# frozen original, cached playback with each search (the hybrid, which the plugin plays, and
+# the sampled one), the MIDI emitter against C-003-T1's, the RT hand-over.
 add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_main.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_rt_collision.cpp

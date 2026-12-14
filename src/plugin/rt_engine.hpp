@@ -30,8 +30,9 @@ static_assert(kMaxCollisionsPerBlock == kMaxStepsPerAdvance,
               "the MIDI emitter must hold every collision one advance can report");
 
 // B1.5: how many contacts the audio thread solves ahead per second of audio (at least one
-// per segment of a block). One search costs ≈ 65 µs on the reference Mac, so this keeps the
-// work done ahead under ≈ 26 % of any block's budget.
+// per segment of a block). Set when one search cost ≈ 65 µs on the reference Mac (the sampled
+// search), to keep the work done ahead under ≈ 26 % of any block's budget. The hybrid search
+// played now costs 1 to 9 µs a hit there (tools/benchmark), so the share is far smaller.
 inline constexpr double kPresolvesPerSecond = 4000.0;
 int presolve_budget(int n_samples, double sample_rate) noexcept;
 

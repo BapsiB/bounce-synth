@@ -10,7 +10,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -408,6 +410,7 @@ TEST_CASE("B7.9 a version 8 setup reads hand-placed balls as single: Mirrored ru
 TEST_CASE("B7.9 the first flight drawn while throwing ends where the ball first strikes") {
   std::mt19937_64 rng(8);
   int checked = 0;
+  double worst_digits = 0.0;
   for (int k = 0; k < 50; ++k) {
     const auto s = with_singles(rng, 0, 3);
     const int ball = k % 3;
@@ -426,10 +429,23 @@ TEST_CASE("B7.9 the first flight drawn while throwing ends where the ball first 
     }
     REQUIRE(f.hit);
     CHECK(same_bits(f.t, evs.front().t));
-    CHECK(same_bits(f.at.x, evs.front().s));
+    // The place: the flight's own arithmetic at that time (x0 + vx t, in doubles: the product
+    // rounded, then the sum) against the hit's (the search works the same sum out with more
+    // digits and rounds once). The two can differ by the rounding of the product and of the
+    // sum: under two last digits of the largest of the terms and the place (measured on these
+    // throws: 0.93 of one at most).
+    const auto& init = s.balls[static_cast<std::size_t>(ball)].init;
+    const double digit =
+        std::numeric_limits<double>::epsilon() *
+        std::max({std::abs(init.x0), std::abs(init.vx * f.t), std::abs(evs.front().s)});
+    const double off = std::abs(f.at.x - evs.front().s);
+    CHECK(off <= 2.0 * digit);
+    worst_digits = std::max(worst_digits, digit > 0.0 ? off / digit : 0.0);
     ++checked;
   }
-  MESSAGE(checked << " throws: the drawn flight ends at the first hit's time and place, bit for bit");
+  MESSAGE(checked << " throws: the drawn flight ends at the first hit's time, bit for bit, and at "
+                     "its place within "
+                  << worst_digits << " of a last digit");
 }
 
 TEST_CASE("Independent ball lines keep their placement through edits, saves and live restarts") {

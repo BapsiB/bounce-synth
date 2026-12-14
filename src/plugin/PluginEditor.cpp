@@ -1477,11 +1477,9 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
   }
   loop_snap_ = {};
   if (!free && drop_line_ < 0) {
-    // A thrown ball: then to a place that closes its path, along what the peers leave free.
-    const auto& init = edit_setup_.balls[static_cast<std::size_t>(drag_.ball)].init;
-    if (init.vx != 0.0 || init.vy != 0.0) {
-      snapToLoop(drag_.ball, false, held_x, held_y, wx, wy);
-    }
+    // Then to a place that closes the ball's path, along what the peers leave free: a thrown
+    // ball's, or a ball at rest's (a place from which it comes back to where it was dropped).
+    snapToLoop(drag_.ball, false, held_x, held_y, wx, wy);
   }
   move_single(edit_setup_, drag_.ball, {wx, wy});
   refreshPaths();
@@ -4287,7 +4285,7 @@ juce::String BounceView::statusText() const {
 #endif
   } else if (!proc_.isPlaying() && drag_.valid() && drag_moved_) {
     if (drag_.ball >= 0 && loop_snap_.found && loopLabel().isNotEmpty()) {
-      why.add("caught by " + loopLabel()); // a thrown ball's place, drawn to a loop
+      why.add("caught by " + loopLabel()); // a ball's place, drawn to where its path closes
     }
     // B7.8 (D58): while a point is dragged, how to put it down without the snaps.
 #if JUCE_MAC
