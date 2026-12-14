@@ -4,6 +4,8 @@
 
 Draw a curved floor, drop some balls. Each impact becomes a note.
 
+**Website:** [cuicui-instruments.com/bounce](https://cuicui-instruments.com/bounce/)
+
 ![The Pendulum preset: eight balls bouncing on a stepped valley](assets/screenshots/pendulum.webp)
 
 ## The idea
@@ -40,8 +42,8 @@ You need:
 ### macOS
 
 ```sh
-git clone https://github.com/BapsiB/bouncing-synth.git
-cd bouncing-synth
+git clone https://github.com/BapsiB/bounce-synth.git
+cd bounce-synth
 bash .vscode/install-plugins.sh
 ```
 
