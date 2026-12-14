@@ -5,7 +5,7 @@ include(FetchContent)
 FetchContent_Declare(
   bounce_engine
   GIT_REPOSITORY https://github.com/BapsiB/bounce-engine.git
-  GIT_TAG fd1eee32d64de76aaf606be58c553714337ac389
+  GIT_TAG cfc37e03f4d8bf1e8501a2c5cec0b390de7fe669
 )
 if(FETCHCONTENT_SOURCE_DIR_BOUNCE_ENGINE)
   message(WARNING "Building an unpinned bounce-engine from "

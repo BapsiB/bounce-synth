@@ -1,0 +1,448 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 9,
+ "preset": {
+  "name": "Dandelion",
+  "about": "34 seeds from one point gather into a line, then bloom again",
+  "order": 14
+ },
+ "gravity": 9.0,
+ "line": {
+  "count": 0,
+  "p0": [
+   -0.6,
+   1.9
+  ],
+  "p1": [
+   0.6,
+   1.9
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 57,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 3,
+  "transpose": 0,
+  "field_half_width": 6.0,
+  "field_fit": true
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 220,
+  "air_percent": 50,
+  "velocity_min": 10,
+  "velocity_max": 100,
+  "velocity_curve": -0.2
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -7.2,
+      9.5
+     ],
+     [
+      -7.2,
+      8.160526315789474
+     ],
+     [
+      -7.2,
+      6.821052631578948
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -7.2,
+      6.821052631578948
+     ],
+     [
+      -3.6,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      3.6,
+      0.0
+     ],
+     [
+      7.2,
+      6.821052631578948
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      7.2,
+      6.821052631578948
+     ],
+     [
+      7.2,
+      8.160526315789474
+     ],
+     [
+      7.2,
+      9.5
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 9.048953887879014,
+   "vy": 0.9573053509927085,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 1,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 8.718973855416996,
+   "vy": 2.6037463218514363,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 2,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 8.092079625565274,
+   "vy": 4.161519834569021,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 3,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 7.189619329444693,
+   "vy": 5.577577780513261,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 4,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 6.042325170057818,
+   "vy": 6.803698004709333,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 5,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 4.689266873974892,
+   "vy": 7.798126453491359,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 6,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 3.1765212186544587,
+   "vy": 8.526999058721538,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 7,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 1.5556029430500296,
+   "vy": 8.965494938015082,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 8,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -0.11828952503988717,
+   "vy": 9.098681640120498,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 9,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -1.7881537852272165,
+   "vy": 8.922023651637423,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 10,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -3.3971246129127124,
+   "vy": 8.441536848485745,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 11,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -4.890410436307348,
+   "vy": 7.6735836324663955,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 12,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -6.217159197694365,
+   "vy": 6.644315729292547,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 13,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -7.332190059264469,
+   "vy": 5.388783622936004,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 14,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -8.197531982359008,
+   "vy": 3.949742953433955,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 15,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -8.78371678565024,
+   "vy": 2.376198524847243,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 16,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -9.07078264871326,
+   "vy": 0.7217355054328596,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 17,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -9.048953887879016,
+   "vy": -0.9573053509927043,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 18,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -8.718973855416996,
+   "vy": -2.6037463218514354,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 19,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -8.092079625565274,
+   "vy": -4.161519834569019,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 20,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -7.189619329444698,
+   "vy": -5.577577780513256,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 21,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -6.04232517005782,
+   "vy": -6.8036980047093305,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 22,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -4.689266873974893,
+   "vy": -7.798126453491359,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 23,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -3.17652121865446,
+   "vy": -8.526999058721538,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 24,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": -1.5556029430500329,
+   "vy": -8.965494938015082,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 25,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 0.11828952503988607,
+   "vy": -9.098681640120498,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 26,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 1.7881537852272191,
+   "vy": -8.922023651637423,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 27,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 3.3971246129127173,
+   "vy": -8.441536848485743,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 28,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 4.890410436307343,
+   "vy": -7.673583632466398,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 29,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 6.217159197694362,
+   "vy": -6.64431572929255,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 30,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 7.332190059264469,
+   "vy": -5.388783622936007,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 31,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 8.19753198235901,
+   "vy": -3.9497429534339528,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 32,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 8.78371678565024,
+   "vy": -2.3761985248472444,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 33,
+   "x": 0.0005,
+   "y": 1.9,
+   "vx": 9.07078264871326,
+   "vy": -0.7217355054328606,
+   "restitution": 1.0,
+   "single": true
+  }
+ ]
+}

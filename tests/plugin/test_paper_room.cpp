@@ -22,8 +22,9 @@ TEST_CASE("B7.6: the paper's world, and the drag's room round it") {
   CHECK(setup.pitch.field_fit);
   CHECK(line_reach(setup.curve) / base.x_max == doctest::Approx(0.8));
 
-  // Every factory preset reaches past the paper (rims at 9 or 9.5, handles down to −3), and
-  // every one of its points lies within the drag's room: dragged, none is snatched elsewhere.
+  // Every factory preset but the two in the right-angled V reaches past the paper (rims at 9
+  // or 9.5, handles down to −3), and every one of its points lies within the drag's room:
+  // dragged, none is snatched elsewhere.
   const PaperWorld room = drag_room(base);
   CHECK(room.y_min == doctest::Approx(kPaperWorldBottom - 4.4));
   CHECK(room.y_max == doctest::Approx(kPaperWorldTop + 4.4));
@@ -48,10 +49,11 @@ TEST_CASE("B7.6: the paper's world, and the drag's room round it") {
     total += static_cast<int>(pts.size());
     off_paper += off;
     presets_off += off > 0 ? 1 : 0;
+    const bool right_angle = entry.name == "Golden thread" || entry.name == "Intervals";
+    CHECK_MESSAGE((off == 0) == right_angle, entry.name);
   }
   MESSAGE(presets_off << " of " << factory_presets().size() << " factory presets have points off "
                       "the paper: " << off_paper << " of " << total << " points");
-  CHECK(presets_off == static_cast<int>(factory_presets().size()));
 }
 
 TEST_CASE("B7.6: a point off the paper is pinned on its edge, the way it lies kept") {

@@ -1,0 +1,137 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 9,
+ "preset": {
+  "name": "Three ages",
+  "about": "one song at three speeds, 1 : 2 : 4",
+  "order": 20
+ },
+ "gravity": 6.0,
+ "line": {
+  "count": 0,
+  "p0": [
+   -0.6,
+   7.0
+  ],
+  "p1": [
+   0.6,
+   7.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 45,
+  "scale": "dorian",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 2,
+  "transpose": 0,
+  "field_half_width": 6.0,
+  "field_fit": true
+ },
+ "notes": {
+  "length": "next_hit",
+  "length_ms": 100,
+  "air_percent": 50,
+  "velocity_min": 40,
+  "velocity_max": 110,
+  "velocity_curve": 0.3
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -7.2,
+      8.038
+     ],
+     [
+      -4.05,
+      0.10000000000000053
+     ],
+     [
+      -0.9,
+      0.1
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -0.9,
+      0.1
+     ],
+     [
+      2.55,
+      0.1
+     ],
+     [
+      6.0,
+      9.622000000000002
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 1.9,
+   "y": 7.2,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 1.5
+  },
+  {
+   "ball_id": 1,
+   "x": 1.9,
+   "y": 7.2,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 2,
+   "x": 1.9,
+   "y": 7.2,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 24.0
+  }
+ ]
+}

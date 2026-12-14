@@ -1,0 +1,272 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 9,
+ "preset": {
+  "name": "Sunflower",
+  "about": "13 arches, all the same length in time, a golden angle apart",
+  "order": 13
+ },
+ "gravity": 11.0,
+ "line": {
+  "count": 0,
+  "p0": [
+   -0.14999999999999997,
+   2.52025
+  ],
+  "p1": [
+   1.05,
+   2.52025
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 50,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 3,
+  "transpose": 0,
+  "field_half_width": 6.0,
+  "field_fit": true
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 420,
+  "air_percent": 50,
+  "velocity_min": 20,
+  "velocity_max": 120,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": true,
+  "fall_beats": 2,
+  "bpm": 88,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -7.2,
+      9.5
+     ],
+     [
+      -7.2,
+      7.676125000000001
+     ],
+     [
+      -7.2,
+      5.852250000000001
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -7.2,
+      5.852250000000001
+     ],
+     [
+      -3.375,
+      0.0
+     ],
+     [
+      0.45,
+      0.0
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0.45,
+      0.0
+     ],
+     [
+      3.825,
+      0.0
+     ],
+     [
+      7.2,
+      4.55625
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      7.2,
+      4.55625
+     ],
+     [
+      7.2,
+      7.028125
+     ],
+     [
+      7.2,
+      9.5
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 0.45,
+   "y": 2.61025,
+   "vx": -1.05,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -0.0
+  },
+  {
+   "ball_id": 1,
+   "x": 0.45,
+   "y": 2.728765625,
+   "vx": 1.5125,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -2.472135954999579
+  },
+  {
+   "ball_id": 2,
+   "x": 0.45,
+   "y": 2.8900625,
+   "vx": -1.975,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -0.9442719099991583
+  },
+  {
+   "ball_id": 3,
+   "x": 0.45,
+   "y": 3.094140625,
+   "vx": 2.4375,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -3.416407864998738
+  },
+  {
+   "ball_id": 4,
+   "x": 0.45,
+   "y": 3.341,
+   "vx": -2.9,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -1.8885438199983167
+  },
+  {
+   "ball_id": 5,
+   "x": 0.45,
+   "y": 3.630640625,
+   "vx": 3.3625,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -0.3606797749978963
+  },
+  {
+   "ball_id": 6,
+   "x": 0.45,
+   "y": 3.9630625000000004,
+   "vx": -3.825,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -2.832815729997476
+  },
+  {
+   "ball_id": 7,
+   "x": 0.45,
+   "y": 4.338265625,
+   "vx": 4.2875000000000005,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -1.3049516849970537
+  },
+  {
+   "ball_id": 8,
+   "x": 0.45,
+   "y": 4.75625,
+   "vx": -4.75,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -3.7770876399966333
+  },
+  {
+   "ball_id": 9,
+   "x": 0.45,
+   "y": 5.217015624999999,
+   "vx": 5.2124999999999995,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -2.249223594996213
+  },
+  {
+   "ball_id": 10,
+   "x": 0.45,
+   "y": 5.7205625,
+   "vx": -5.675,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -0.7213595499957925
+  },
+  {
+   "ball_id": 11,
+   "x": 0.45,
+   "y": 6.266890624999999,
+   "vx": 6.137499999999999,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -3.193495504995372
+  },
+  {
+   "ball_id": 12,
+   "x": 0.45,
+   "y": 6.856,
+   "vx": -6.6,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true,
+   "shift_beats": -1.6656314599949518
+  }
+ ]
+}

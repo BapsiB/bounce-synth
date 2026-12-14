@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -121,10 +122,15 @@ LiveSetup factory(int i) {
 
 } // namespace
 
-TEST_CASE("B6.1 the factory presets: 6 to 10, each parses cleanly and starts every ball above the line") {
+TEST_CASE("B6.1 the factory presets: 6 to 24, each parses cleanly and starts every ball above the line") {
   const auto& list = factory_presets();
   REQUIRE(list.size() >= 6);
-  REQUIRE(list.size() <= 10);
+  REQUIRE(list.size() <= 24);
+  // The presets whose balls are all single, placed or thrown by hand (the others have none).
+  const std::map<std::string, int> singles{
+      {"Mirrored run", 2}, {"Figures", 3},    {"Golden thread", 1}, {"Intervals", 3},
+      {"Sunflower", 13},   {"Dandelion", 34}, {"Nautilus", 7},      {"Nine worlds", 9},
+      {"Phase", 14},       {"Ducklings", 5},  {"Three ages", 3},    {"Murmuration", 24}};
   for (std::size_t i = 0; i < list.size(); ++i) {
     const auto& e = list[i];
     CAPTURE(e.name);
@@ -141,15 +147,14 @@ TEST_CASE("B6.1 the factory presets: 6 to 10, each parses cleanly and starts eve
     // Its file is "NN Name.bounce".
     const std::string file(factory_preset_texts()[i].file);
     CHECK(file == (i + 1 < 10 ? "0" : "") + std::to_string(i + 1) + " " + e.name + ".bounce");
-    // B7.9: the line's balls, then the single balls (Mirrored run's two thrown, Figures' three
-    // placed by hand); together 1 … 100.
+    // B7.9: the line's balls, then the single balls; together 1 … 100.
     REQUIRE(static_cast<int>(s.balls.size()) == s.line_count + single_count(s));
     CHECK(static_cast<int>(s.balls.size()) >= kMinLiveBalls);
     CHECK(static_cast<int>(s.balls.size()) <= kMaxLiveBalls);
     CHECK(s.spare_singles.empty());
-    if (e.name == "Mirrored run" || e.name == "Figures") {
+    if (const auto it = singles.find(e.name); it != singles.end()) {
       CHECK(s.line_count == 0);
-      CHECK(single_count(s) == (e.name == "Figures" ? 3 : 2));
+      CHECK(single_count(s) == it->second);
     } else {
       CHECK(single_count(s) == 0);
     }

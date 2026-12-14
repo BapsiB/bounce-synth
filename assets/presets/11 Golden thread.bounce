@@ -1,0 +1,117 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 9,
+ "preset": {
+  "name": "Golden thread",
+  "about": "one ball weaving: left and right in the golden ratio",
+  "order": 11
+ },
+ "gravity": 11.0,
+ "line": {
+  "count": 0,
+  "p0": [
+   -0.6,
+   3.0378329888002695
+  ],
+  "p1": [
+   0.6,
+   3.0378329888002695
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 50,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 3,
+  "transpose": 0,
+  "field_half_width": 6.0,
+  "field_fit": true
+ },
+ "notes": {
+  "length": "next_hit",
+  "length_ms": 100,
+  "air_percent": 50,
+  "velocity_min": 30,
+  "velocity_max": 112,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": true,
+  "fall_beats": 1,
+  "bpm": 138,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -7.0,
+      6.5
+     ],
+     [
+      -3.5,
+      3.0
+     ],
+     [
+      0,
+      -0.5
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      0,
+      -0.5
+     ],
+     [
+      3.5,
+      3.0
+     ],
+     [
+      7.0,
+      6.5
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 2.862167011199732,
+   "y": 5.900000000000001,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  }
+ ]
+}

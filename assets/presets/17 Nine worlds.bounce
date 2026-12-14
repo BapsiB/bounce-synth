@@ -1,0 +1,215 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 9,
+ "preset": {
+  "name": "Nine worlds",
+  "about": "the same jump on eight planets and the Moon",
+  "order": 17
+ },
+ "gravity": 9.81,
+ "line": {
+  "count": 0,
+  "p0": [
+   -0.6,
+   7.0
+  ],
+  "p1": [
+   0.6,
+   7.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 45,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 2,
+  "transpose": 0,
+  "field_half_width": 6.0,
+  "field_fit": true
+ },
+ "notes": {
+  "length": "air_time",
+  "length_ms": 100,
+  "air_percent": 60,
+  "velocity_min": 70,
+  "velocity_max": 110,
+  "velocity_curve": 0.0
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6.5,
+      9.5
+     ],
+     [
+      -6.5,
+      4.75
+     ],
+     [
+      -6.5,
+      0.0
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6.5,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      6.5,
+      0.0
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      6.5,
+      0.0
+     ],
+     [
+      6.5,
+      4.75
+     ],
+     [
+      6.5,
+      9.5
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 0.8863636363636364,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.796915675723308,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 3.7
+  },
+  {
+   "ball_id": 1,
+   "x": -1.4772727272727273,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.7926026332255,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 8.87
+  },
+  {
+   "ball_id": 2,
+   "x": 2.0681818181818183,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.791818026594917,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 9.81
+  },
+  {
+   "ball_id": 3,
+   "x": -2.0681818181818183,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.798649810102837,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 1.62
+  },
+  {
+   "ball_id": 4,
+   "x": 2.659090909090909,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.796907337024554,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 3.71
+  },
+  {
+   "ball_id": 5,
+   "x": -3.25,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.779297019437063,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 24.79
+  },
+  {
+   "ball_id": 6,
+   "x": 3.840909090909091,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.791292101302111,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 10.44
+  },
+  {
+   "ball_id": 7,
+   "x": -4.431818181818182,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.7927528623954725,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 8.69
+  },
+  {
+   "ball_id": 8,
+   "x": 5.0227272727272725,
+   "y": 0.004,
+   "vx": 0.0,
+   "vy": 4.790699322645912,
+   "restitution": 1.0,
+   "single": true,
+   "gravity": 11.15
+  }
+ ]
+}

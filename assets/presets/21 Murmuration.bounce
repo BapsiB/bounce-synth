@@ -1,0 +1,392 @@
+{
+ "schema": "bounce-plugin-setup",
+ "version": 9,
+ "preset": {
+  "name": "Murmuration",
+  "about": "24 balls fall as one, until a billionth of a difference tells",
+  "order": 21
+ },
+ "gravity": 8.0,
+ "line": {
+  "count": 0,
+  "p0": [
+   -0.6,
+   7.0
+  ],
+  "p1": [
+   0.6,
+   7.0
+  ]
+ },
+ "transport": {
+  "follow_host": true,
+  "restart_bars": 0
+ },
+ "pitch": {
+  "source": "position",
+  "root": 50,
+  "scale": "pentatonic",
+  "custom": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "range_octaves": 3,
+  "transpose": 0,
+  "field_half_width": 6.0,
+  "field_fit": true
+ },
+ "notes": {
+  "length": "fixed",
+  "length_ms": 120,
+  "air_percent": 50,
+  "velocity_min": 10,
+  "velocity_max": 100,
+  "velocity_curve": -0.2
+ },
+ "tempo": {
+  "lock": false,
+  "fall_beats": 2,
+  "bpm": 120,
+  "quantize": "off",
+  "swing": 50
+ },
+ "view": {
+  "orbit_trace": true,
+  "scale": 1
+ },
+ "curve": {
+  "family": "piecewise-bezier",
+  "segments": [
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -6.6,
+      9.5
+     ],
+     [
+      -5.9,
+      -0.8
+     ],
+     [
+      -4.550000000000001,
+      -0.55
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -4.550000000000001,
+      -0.55
+     ],
+     [
+      -3.2,
+      -0.3
+     ],
+     [
+      -2.1,
+      1.3
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -2.1,
+      1.3
+     ],
+     [
+      -1.0,
+      2.9
+     ],
+     [
+      -0.15000000000000002,
+      3.15
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      -0.15000000000000002,
+      3.15
+     ],
+     [
+      0.7,
+      3.4
+     ],
+     [
+      1.35,
+      1.8
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      1.35,
+      1.8
+     ],
+     [
+      2.0,
+      0.2
+     ],
+     [
+      3.2,
+      -0.35
+     ]
+    ]
+   },
+   {
+    "kind": "quadratic",
+    "controls": [
+     [
+      3.2,
+      -0.35
+     ],
+     [
+      4.4,
+      -0.9
+     ],
+     [
+      6.6,
+      9.5
+     ]
+    ]
+   }
+  ]
+ },
+ "balls": [
+  {
+   "ball_id": 0,
+   "x": 1.5,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 1,
+   "x": 1.500000001,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 2,
+   "x": 1.500000002,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 3,
+   "x": 1.500000003,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 4,
+   "x": 1.500000004,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 5,
+   "x": 1.500000005,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 6,
+   "x": 1.500000006,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 7,
+   "x": 1.500000007,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 8,
+   "x": 1.500000008,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 9,
+   "x": 1.500000009,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 10,
+   "x": 1.50000001,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 11,
+   "x": 1.500000011,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 12,
+   "x": 1.500000012,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 13,
+   "x": 1.500000013,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 14,
+   "x": 1.500000014,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 15,
+   "x": 1.500000015,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 16,
+   "x": 1.500000016,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 17,
+   "x": 1.500000017,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 18,
+   "x": 1.500000018,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 19,
+   "x": 1.500000019,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 20,
+   "x": 1.50000002,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 21,
+   "x": 1.500000021,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 22,
+   "x": 1.500000022,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  },
+  {
+   "ball_id": 23,
+   "x": 1.500000023,
+   "y": 7.3,
+   "vx": 0.0,
+   "vy": 0.0,
+   "restitution": 1.0,
+   "single": true
+  }
+ ]
+}

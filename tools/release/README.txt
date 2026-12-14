@@ -46,6 +46,6 @@ PLAY
   Gravity      how fast they fall (or Tempo lock: the fall in beats)
   Scale, Range which notes the line plays, from left to right
   Quantize     put the hits on a grid, with swing
-  The preset menu in the header holds ten factory presets.
+  The preset menu in the header holds 21 factory presets.
 
   Same line, same settings, same place in the song: the same notes, every time.

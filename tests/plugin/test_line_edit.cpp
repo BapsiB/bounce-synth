@@ -17,6 +17,7 @@
 #include <cmath>
 #include <random>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace bounce::plugin;
@@ -108,6 +109,25 @@ NotesApart compare_notes(const std::vector<MidiEmit>& a, const std::vector<MidiE
     r.first_off_t = n < a.size() ? a[n].t : b[n].t;
   }
   return r;
+}
+
+// Notes struck at one instant (a chord: Nautilus) have no order of their own; rounding
+// decides which is sent first. Put each such run in one order, so that two plays compare.
+std::vector<MidiEmit> chords_in_order(std::vector<MidiEmit> e) {
+  for (std::size_t i = 0; i < e.size();) {
+    std::size_t j = i + 1;
+    while (j < e.size() && e[j].t - e[i].t < 1e-9) {
+      ++j;
+    }
+    std::stable_sort(e.begin() + static_cast<std::ptrdiff_t>(i),
+                     e.begin() + static_cast<std::ptrdiff_t>(j),
+                     [](const MidiEmit& a, const MidiEmit& b) {
+                       return std::tie(a.pitch, a.kind, a.velocity) <
+                              std::tie(b.pitch, b.kind, b.velocity);
+                     });
+    i = j;
+  }
+  return e;
 }
 
 void normalise_line(LiveSetup& s) {
@@ -401,14 +421,16 @@ TEST_CASE("B7.4 a split changes no note over 60 s") {
     SetupLoadReport r;
     REQUIRE(load_preset(p, s, r));
     const bool chaotic = s.preset.name == "Weather" || s.preset.name == "Groove" ||
-                         s.preset.name == "Chimes" || s.preset.name == "Glass";
+                         s.preset.name == "Chimes" || s.preset.name == "Glass" ||
+                         s.preset.name == "Ducklings" || s.preset.name == "Murmuration";
     cases.push_back({s.preset.name, s, chaotic});
   }
   constexpr double kSeconds = 60.0;
   constexpr double kChaoticSame = 15.0; // a chaotic setup keeps its notes at least this long
   for (const auto& c : cases) {
     CAPTURE(c.name);
-    const auto before = play(c.setup, kSeconds);
+    const auto notes = [&](const LiveSetup& s) { return chords_in_order(play(s, kSeconds)); };
+    const auto before = notes(c.setup);
     long ons = 0;
     for (const auto& e : before) {
       ons += e.kind == MidiEmitKind::NoteOn ? 1 : 0;
@@ -421,7 +443,7 @@ TEST_CASE("B7.4 a split changes no note over 60 s") {
       LiveSetup split = c.setup;
       REQUIRE(split_line_piece(split.curve, seg, 0.37) == LineEditResult::Done);
       normalise_line(split);
-      const auto d = compare_notes(before, play(split, kSeconds));
+      const auto d = compare_notes(before, notes(split));
       same += d.same ? 1 : 0;
       worst = std::max(worst, d.worst);
       if (!d.same) {
