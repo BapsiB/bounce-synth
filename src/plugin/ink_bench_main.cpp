@@ -14,6 +14,9 @@
 //                    [--values]  (B7.7: stopped, the first joint's x and y box open)
 //                    [--drag p:I:X,Y | m:I:X,Y]  (B7.8: stopped, the line's point I, or piece
 //                    I's middle handle, grabbed and held at world (X, Y): its snaps shown)
+//                    [--drag t:I:VX,VY | b:I:X,Y]  (the loop snap: single ball I's throw head
+//                    dragged, a pixel a move, to where the throw (VX, VY) puts it, or the ball
+//                    to world (X, Y), and held there; each move timed)
 //                    [--cmd]  (B7.8: that drag with ⌘ held: no snap)
 //                    [--octaves N]  (the Range parameter, 1 … 4 octaves)
 //   bounce-ink-bench --only-drag [--drag-events N]
@@ -85,8 +88,9 @@ bounce::plugin::guide::Look g_guide = bounce::plugin::guide::Look::Keys;
 // B7.6 (--window): the window stays stopped (the handles show, pinned where off the paper).
 bool g_stopped = false;
 bool g_values = false; // B7.7
-// B7.8 (--drag): what is grabbed ('p' a point of the line, 'm' a piece's middle handle), and
-// where it is held, in world units; --cmd holds ⌘ through it.
+// B7.8 (--drag): what is grabbed ('p' a point of the line, 'm' a piece's middle handle, 't' a
+// single ball's throw head, 'b' a single ball), and where it is held, in world units (a throw
+// head: the throw, units a second); --cmd holds ⌘ through it.
 char g_drag_kind = 0;
 int g_drag_index = -1;
 double g_drag_x = 0.0, g_drag_y = 0.0;
@@ -104,7 +108,7 @@ bool parse_drag(const char* v) {
   char kind = 0;
   int index = -1;
   double x = 0.0, y = 0.0;
-  if (std::sscanf(v, "%c:%d:%lf,%lf", &kind, &index, &x, &y) != 4 || (kind != 'p' && kind != 'm')) {
+  if (std::sscanf(v, "%c:%d:%lf,%lf", &kind, &index, &x, &y) != 4 || (kind != 'p' && kind != 'm' && kind != 't' && kind != 'b')) {
     return false;
   }
   g_drag_kind = kind;
@@ -666,6 +670,32 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
     float dx = 0.0f, dy = 0.0f, tx = 0.0f, ty = 0.0f;
     view.worldToScreen(w.x, w.y, dx, dy);
     view.worldToScreen(g_drag_x, g_drag_y, tx, ty);
+    const bool ball_drag = g_drag_kind == 't' || g_drag_kind == 'b';
+    if (ball_drag && bounce::plugin::is_single(setup, g_drag_index)) {
+      // A single ball's throw head, to where the throw asked puts it (the arrow: the throw ×
+      // kThrowArrowSeconds, from the ball's centre), or the ball itself to the place asked.
+      const auto& init = setup.balls[static_cast<std::size_t>(g_drag_index)].init;
+      w = {init.x0, init.y0};
+      float ox = 0.0f, oy = 0.0f, ux = 0.0f, uy = 0.0f, bx = 0.0f, by = 0.0f;
+      view.worldToScreen(0.0, 0.0, ox, oy);
+      view.worldToScreen(1.0, 1.0, ux, uy);
+      view.worldToScreen(init.x0, init.y0, bx, by);
+      const auto c = view.ballCentre(g_drag_index);
+      const float arrow = static_cast<float>(bounce::plugin::kThrowArrowSeconds);
+      if (g_drag_kind == 't') {
+        const auto head = view.throwHead(g_drag_index);
+        dx = head.x;
+        dy = head.y;
+        tx = c.x + static_cast<float>(g_drag_x) * arrow * (ux - ox);
+        ty = c.y + static_cast<float>(g_drag_y) * arrow * (uy - oy);
+      } else {
+        dx = c.x;
+        dy = c.y;
+        tx = c.x + (tx - bx);
+        ty = c.y + (ty - by);
+      }
+      ok = true;
+    }
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     const auto event = [&](juce::Point<float> at, juce::Point<float> down, juce::ModifierKeys mods) {
       return juce::MouseEvent(source, at, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
@@ -675,7 +705,41 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
     const juce::Point<float> down(dx, dy), to(tx, ty);
     const auto mods = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier |
                                          (g_drag_cmd ? juce::ModifierKeys::commandModifier : 0));
-    if (ok) {
+    if (ok && ball_drag) {
+      // A pixel a move, each timed: what the loop snap costs under the hand.
+      view.mouseDown(event(down, down, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
+      const int moves = std::max(1, static_cast<int>(std::ceil(to.getDistanceFrom(down))));
+      std::vector<double> ms;
+      int paths = 0, snapped = 0;
+      for (int i = 1; i <= moves; ++i) {
+        const auto at = down + (to - down) * (static_cast<float>(i) / static_cast<float>(moves));
+        const auto t0 = Clock::now();
+        view.mouseDrag(event(i == moves ? to : at, down, mods));
+        ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        paths += view.loopSnap().previews;
+        snapped += view.loopSnap().found ? 1 : 0;
+      }
+      std::sort(ms.begin(), ms.end());
+      double sum = 0.0;
+      for (const double m : ms) {
+        sum += m;
+      }
+      const auto& ls = view.loopSnap();
+      std::printf("ink_bench: window:   %d mouse moves: mean %.2f ms, median %.2f, p90 %.2f, worst "
+                  "%.2f ms a move; %d snapped; the loop search solved %.1f paths a move\n",
+                  moves, sum / moves, ms[ms.size() / 2], ms[ms.size() * 9 / 10], ms.back(),
+                  snapped, static_cast<double>(paths) / moves);
+      std::printf("ink_bench: window:   loop snap: %s", ls.found ? "found" : "none");
+      if (ls.found) {
+        std::printf(": %d hits a loop, %.2f px from the hand, %s%s", ls.loop_hits, ls.distance_px,
+                    ls.on_line ? "on a line of loops" : "a point", ls.held ? ", held" : "");
+      }
+      view.handOverSetup();
+      const auto held_setup = proc.getSetup();
+      const auto& now = held_setup.balls[static_cast<std::size_t>(g_drag_index)].init;
+      std::printf("; the ball: x %.12g, y %.12g, vx %.12g, vy %.12g; the paper says \"%s\"\n",
+                  now.x0, now.y0, now.vx, now.vy, view.loopLabel().toRawUTF8());
+    } else if (ok) {
       view.mouseDown(event(down, down, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier)));
       view.mouseDrag(event(down + (to - down) * 0.5f, down, mods));
       view.mouseDrag(event(to, down, mods));
@@ -813,7 +877,7 @@ int main(int argc, char** argv) {
         parse_guide(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--drag") == 0) {
         if (!parse_drag(argv[i + 1])) {
-          std::fprintf(stderr, "ink_bench: --drag wants p:I:X,Y or m:I:X,Y\n");
+          std::fprintf(stderr, "ink_bench: --drag wants p:I:X,Y, m:I:X,Y, t:I:VX,VY or b:I:X,Y\n");
           return 2;
         }
       } else if (std::strcmp(argv[i], "--octaves") == 0) {

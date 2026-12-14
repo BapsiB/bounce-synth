@@ -63,6 +63,11 @@
 //      parameter follows) and says its hits a bar; while playing nothing changes and the paper
 //      says why; a shaped line goes into the host's state and back bit for bit and plays the
 //      same MIDI twice.
+//  15. The loop snap in the real editor: on Sunflower, a throw's head dragged a few pixels off
+//      its arch is drawn onto it (level, the preset's speed), the path closes and the paper
+//      and the status line say so; it is held as the hand moves on; with the command key the
+//      throw goes where the hand is; a thrown ball dragged by its place lands on the height
+//      where its arch closes; a ball at rest dragged by its place is left where the hand is.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -3450,6 +3455,108 @@ void ball_lines() {
   }
 }
 
+// The loop snap (loop_snap.hpp), through the view's own mouse events on Sunflower.
+void loop_snaps() {
+  std::printf("-- the loop snap\n");
+  bounce::plugin::LiveSetup preset;
+  for (const auto& e : bounce::plugin::factory_presets()) {
+    if (e.name == "Sunflower") {
+      bounce::plugin::SetupLoadReport report;
+      bounce::plugin::load_preset(e, preset, report);
+    }
+  }
+  BounceAudioProcessor proc;
+  proc.loadPreset(preset);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  const int b = 5;
+  const auto want = preset.balls[static_cast<std::size_t>(b)].init;
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const auto ev = [&](juce::Point<float> p, juce::Point<float> down, bool cmd = false) {
+    const juce::ModifierKeys mods(juce::ModifierKeys::leftButtonModifier |
+                                  (cmd ? juce::ModifierKeys::commandModifier : 0));
+    return juce::MouseEvent(source, p, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1,
+                            p != down);
+  };
+  const auto bits = [](double x, double y) {
+    return std::bit_cast<std::uint64_t>(x) == std::bit_cast<std::uint64_t>(y);
+  };
+  const auto ball = [&] {
+    view.handOverSetup();
+    return proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  };
+  // The throw thrown off its arch, then its head dragged back to within a few pixels of
+  // where the arch's head stands (the arrow: 0.25 s of the throw).
+  view.throwBall(b, want.vx - 1.0, 0.8);
+  float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+  view.worldToScreen(0.0, 0.0, x0, y0);
+  view.worldToScreen(1.0, 0.0, x1, y1);
+  const float px = (x1 - x0) * static_cast<float>(bounce::plugin::kThrowArrowSeconds);
+  const auto arch = view.ballCentre(b) + juce::Point<float>(static_cast<float>(want.vx) * px, 0.0f);
+  const auto down = view.throwHead(b);
+  view.mouseDown(ev(down, down));
+  // 1. Both values free (5 px off level, past the level snap): 5.8 px from the arch.
+  view.mouseDrag(ev(arch + juce::Point<float>(-3.0f, 5.0f), down));
+  auto got = ball();
+  const auto snap = view.loopSnap();
+  std::printf("editor_check: the head 5.8 px off the arch: vx %.12g (the preset's %.12g), vy %.3g; "
+              "snap found %d, %d hits, %.2f px; the paper says \"%s\"; status \"%s\"\n",
+              got.vx, want.vx, got.vy, snap.found, snap.loop_hits, snap.distance_px,
+              view.loopLabel().toRawUTF8(), view.statusText().toRawUTF8());
+  check(snap.found && snap.loop_hits == 2 && std::abs(got.vx - want.vx) < 1e-9 &&
+            bits(got.vy, 0.0),
+        "a throw dragged a few pixels off its arch snaps onto it: level, the arch's speed");
+  check(view.loopLabel() == "a loop of 2 hits, every 8 beats" &&
+            view.statusText().contains("caught by the loop") && !view.pathsShown().empty() &&
+            view.pathsShown().front().path.closed(),
+        "the path closes: the paper names the loop, the status line says it is caught");
+  // 2. The hand moves on, 7 px past the arch: still held.
+  view.mouseDrag(ev(arch + juce::Point<float>(7.0f, 2.0f), down));
+  const auto held = ball();
+  check(view.loopSnap().found && view.loopSnap().held && bits(held.vx, got.vx) &&
+            bits(held.vy, 0.0),
+        "held as the hand moves on (7 px past it): the same throw bit for bit");
+  // 3. The same hand with the command key: where the hand is, no loop.
+  view.mouseDrag(ev(arch + juce::Point<float>(7.0f, 2.0f), down, true));
+  const auto freed = ball();
+  std::printf("editor_check: with the command key: vx %.6g, vy %.6g; snap found %d; the paper "
+              "says \"%s\"\n", freed.vx, freed.vy, view.loopSnap().found,
+              view.loopLabel().toRawUTF8());
+  check(!view.loopSnap().found && std::abs(freed.vx - (want.vx + 7.0 / px)) < 0.02 &&
+            freed.vy < -0.05 && view.loopLabel().isEmpty(),
+        "with the command key the throw goes where the hand is: no snap, an open path");
+  // 4. Let go on the arch again (level by the level snap, the speed by the loop).
+  view.mouseDrag(ev(arch + juce::Point<float>(4.0f, 1.0f), down));
+  view.mouseUp(ev(arch + juce::Point<float>(4.0f, 1.0f), down));
+  const auto let_go = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  check(std::abs(let_go.vx - want.vx) < 1e-9 && bits(let_go.vy, 0.0) && !view.loopSnap().found,
+        "let go on the arch: the setup holds the arch's throw; the snap ends with the drag");
+  // 5. The ball dragged by its place, 5 px up from where its arch closes (on the centre, by
+  //    its peers): back on the height.
+  const auto c = view.ballCentre(b);
+  view.mouseDown(ev(c, c));
+  view.mouseDrag(ev(c + juce::Point<float>(0.0f, -30.0f), c));
+  const auto away = ball();
+  view.mouseDrag(ev(c + juce::Point<float>(1.0f, -5.0f), c));
+  const auto back = ball();
+  std::printf("editor_check: its place 30 px up: y %.6g (the arch's %.6g); 5 px up: y %.12g, "
+              "status \"%s\"\n", away.y0, want.y0, back.y0, view.statusText().toRawUTF8());
+  check(view.loopSnap().found && std::abs(back.y0 - want.y0) < 1e-9 && bits(back.x0, want.x0) &&
+            view.statusText().contains("caught by a loop of 2 hits"),
+        "a thrown ball dragged by its place lands where its arch closes, and the status says so");
+  view.mouseUp(ev(c, c));
+  // 6. A ball at rest dragged by its place: no loop snap.
+  view.throwBall(b, 0.0, 0.0);
+  const auto c2 = view.ballCentre(b);
+  view.mouseDown(ev(c2, c2));
+  view.mouseDrag(ev(c2 + juce::Point<float>(37.0f, -23.0f), c2));
+  check(!view.loopSnap().found && view.loopSnap().previews == 0,
+        "a ball at rest dragged by its place is offered no loop");
+  view.mouseUp(ev(c2, c2));
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   ball_information();
@@ -3474,6 +3581,7 @@ int main() {
   real_double_clicks();
   deletable_rings();
   single_balls();
+  loop_snaps();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

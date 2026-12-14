@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+// The loop snap (JUCE-free, so the tests reach it).
+//
+// While a thrown ball's throw or place is dragged, the value under the hand is drawn to the
+// nearest one where the ball's path closes into a loop, so that an arch that repeats for ever
+// is made by hand, with no maths. A path closes in one of two ways, both read off its hits
+// (path_preview.hpp):
+//   - it turns back twice: two square hits, the ball going to and fro between them;
+//   - it comes round: a later hit is an earlier one again, leaving the same way.
+// How it is found: at the hand's value each such condition is measured (how far from square,
+// how far from the same hit), and how it changes with the dragged values (two more paths, each
+// a nudge away): that says where the condition would hold. Only a place within reach is then
+// worked out for good, by a few more paths (Gauss-Newton), down to rounding, so that the path
+// previews as closed. A far-off hand costs three paths a move; a loop once found is kept for
+// the rest of the drag.
+// The rules:
+//   - catch: a loop within `catch_px` of the hand takes it; the fewest hits a loop wins;
+//   - room: a longer loop is offered only where no shorter one lies within `room_px` of it;
+//   - never more than `max_loop_hits` hits a loop; and no more than `max_free_hits` while
+//     both values are free: the longer loops lie so close together there that the hand would
+//     be caught nearly everywhere (they are reached with one value held by an exact snap);
+//   - checked before offered: the engine plays the value for several loops; a ball that is
+//     lost on the way, or whose loop drifts, is not offered;
+//   - held: once caught, a loop keeps the hand until it is `hold_px` away.
+// On most lines the values that close a path are points. On some (the Parabola: its balls
+// never mix their ways) they are whole lines of values, every one a loop of the same number
+// of hits: the hand caught by such a line slides along it, at the value nearest to it, and is
+// let go `hold_px` from the line. Where a point and a line offer loops of as many hits, the
+// point wins (Sunflower's arch is the one level throw on a line of two-hit loops).
+// The exact snaps of the editor come first (a level or upright throw, a place at a peer's
+// height): the search then moves the one value left free. A ball at rest and a ball that loses
+// speed at each hit (restitution under 1) are offered nothing.
+
+#include "path_preview.hpp"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace bounce::plugin {
+
+inline constexpr int kMaxLoopHits = 8;
+
+// What the hand moves: a throw (a = vx, b = vy) or a place (a = x, b = y), both values or the
+// one an exact snap leaves free.
+enum class LoopDrag {
+  Throw,  // the throw's head: vx and vy
+  ThrowX, // vx alone: vy is held (a level throw)
+  ThrowY, // vy alone: vx is held (an upright throw)
+  Place,  // the ball's place: x and y
+  PlaceX, // x alone: y is held
+  PlaceY, // y alone: x is held
+};
+
+struct LoopAsk {
+  LoopDrag drag = LoopDrag::Throw;
+  // What the hand asks for; a held value as it is held.
+  double a = 0.0;
+  double b = 0.0;
+  // The view's pixels per unit of each value (a throw's speed: the arrow's pixels per unit a
+  // second).
+  double px_per_a = 1.0;
+  double px_per_b = 1.0;
+};
+
+struct LoopSnapOptions {
+  double catch_px = 6.0;
+  double room_px = 12.0;
+  double hold_px = 9.0;
+  int max_loop_hits = kMaxLoopHits; // 1 … kMaxLoopHits
+  // The most hits a loop while both values are free (Throw, Place).
+  int max_free_hits = 4;
+  // The check plays this many loops (fewer of a long loop: kLoopCheckHits hits at most).
+  int check_loops = 32;
+  // Once a call has solved this many paths it follows no further lead (it follows one at
+  // least): the rest wait for the next call (`more`), so that no mouse move waits long.
+  int max_previews = 16;
+};
+
+struct LoopSnap {
+  bool found = false;
+  double a = 0.0; // the snapped values (a held value as asked)
+  double b = 0.0;
+  int loop_hits = 0;
+  double loop_seconds = 0.0; // physics seconds
+  double distance_px = 0.0;  // from what the hand asked
+  bool held = false;         // kept from an earlier call: the hand has not left it yet
+  bool on_line = false;      // one of a line of loops: it slides with the hand
+  // Leads were left for the next call (max_previews): the same call again goes on with them.
+  bool more = false;
+  // What this call cost and met: paths solved, values worked out, values that closed the path
+  // but did not pass the check (the ball lost, the loop drifting).
+  int previews = 0;
+  int solves = 0;
+  int refused = 0;
+};
+
+// The hits the check plays at most.
+inline constexpr int kLoopCheckHits = 64;
+// A loop holds when, through the check, every hit lies within this (world units) of the same
+// hit of the first loop, and leaves within this fraction of its speed: after the check the
+// path still previews as closed (kClosedGap). A loop that the least error pushes the ball out
+// of (a bounce on a hilltop) grows past it within the check; rounding alone does not.
+inline constexpr double kLoopDrift = 1e-7;
+
+// Whether ball `ball` as it stands plays a loop that holds: `loops` loops of at most
+// `max_loop_hits` hits (kLoopCheckHits hits at most), every one the same. Writes the loop's
+// hits and seconds when given.
+bool loop_holds(const LiveSetup& s, int ball, double g, int loops = 32,
+                int max_loop_hits = kMaxLoopHits, int* loop_hits = nullptr,
+                double* loop_seconds = nullptr);
+
+namespace loop_detail {
+// How a condition changes with the two dragged values, a pixel of each.
+struct Slope {
+  std::array<double, 4> a{};
+  std::array<double, 4> b{};
+};
+// A loop found: where, and what it is.
+struct Known {
+  double a = 0.0, b = 0.0;
+  int loop_hits = 0;
+  double loop_seconds = 0.0;
+  std::uint32_t conds = 0; // the conditions that hold there
+  // One of a line of loops: the condition it was found by (`cond`) holds all along a line
+  // through it. Its slope, where it was last measured, and where the played check last passed.
+  bool on_line = false;
+  int cond = 0;
+  Slope slope{};
+  double slope_a = 0.0, slope_b = 0.0;
+  double checked_a = 0.0, checked_b = 0.0;
+};
+struct Spot {
+  double a = 0.0, b = 0.0;
+  std::uint32_t conds = 0;
+};
+} // namespace loop_detail
+
+// A drag's loop snaps: what was found is remembered from one mouse move to the next (a move
+// near a known loop costs no path at all while it is held), and so is what is held.
+class LoopSnapper {
+public:
+  // A new drag: nothing known, nothing held.
+  void reset();
+  // The snap for what the hand asks of ball `ball` (gravity `g`, as preview_path takes it).
+  // The ball's other values are read from `s`; what is remembered is forgotten when they, the
+  // line or the gravity changed.
+  LoopSnap snap(const LiveSetup& s, int ball, double g, const LoopAsk& ask,
+                const LoopSnapOptions& o = {});
+  // The loops found so far in this drag.
+  int known() const noexcept { return static_cast<int>(known_.size()); }
+
+private:
+  std::vector<double> key_;
+  std::vector<loop_detail::Known> known_;
+  std::vector<loop_detail::Spot> refused_; // closed, but the check failed
+  std::vector<loop_detail::Spot> tried_;   // the hand, where a lead was followed
+  int held_ = -1;
+};
+
+// The whole search at once (it does not stop at max_previews), nothing remembered after it
+// (and so nothing held).
+LoopSnap find_loop_snap(const LiveSetup& s, int ball, double g, const LoopAsk& ask,
+                        const LoopSnapOptions& o = {});
+
+} // namespace bounce::plugin

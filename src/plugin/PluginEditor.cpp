@@ -1338,6 +1338,31 @@ void BounceView::mouseExit(const juce::MouseEvent& e) {
   }
 }
 
+void BounceView::snapToLoop(int ball, bool throw_head, bool hold_a, bool hold_b, double& a,
+                            double& b) {
+  loop_snap_ = {};
+  if (hold_a && hold_b) {
+    return; // both values are held: nothing is left to move
+  }
+  // The view's pixels a world unit; a throw's arrow is its speed × kThrowArrowSeconds long.
+  float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+  worldToScreen(0.0, 0.0, x0, y0);
+  worldToScreen(1.0, 1.0, x1, y1);
+  const double scale = throw_head ? kThrowArrowSeconds : 1.0;
+  LoopAsk ask;
+  ask.drag = throw_head ? (hold_b ? LoopDrag::ThrowX : hold_a ? LoopDrag::ThrowY : LoopDrag::Throw)
+                        : (hold_b ? LoopDrag::PlaceX : hold_a ? LoopDrag::PlaceY : LoopDrag::Place);
+  ask.a = a;
+  ask.b = b;
+  ask.px_per_a = static_cast<double>(std::abs(x1 - x0)) * scale;
+  ask.px_per_b = static_cast<double>(std::abs(y1 - y0)) * scale;
+  loop_snap_ = loop_snapper_.snap(edit_setup_, ball, playGravity(), ask);
+  if (loop_snap_.found) {
+    a = loop_snap_.a;
+    b = loop_snap_.b;
+  }
+}
+
 void BounceView::ballDragTo(const DragInput& in, bool free) {
   const auto r = canvasBounds();
   const auto room = drag_room(vp_);
@@ -1378,6 +1403,19 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
         }
       }
     }
+    loop_snap_ = {};
+    if (!free && (v.x != 0.0 || v.y != 0.0)) {
+      // Then to a throw that closes the ball's path, along what the exact snaps leave free.
+      snapToLoop(b, true, peer_snap_show_x_, peer_snap_show_y_, v.x, v.y);
+      if (loop_snap_.found && v.y == 0.0 && !peer_snap_show_y_) {
+        peer_snap_show_y_ = true; // the loop is a level throw: the guide says so
+        peer_snap_guide_y_ = init.y0;
+      }
+      if (loop_snap_.found && v.x == 0.0 && !peer_snap_show_x_) {
+        peer_snap_show_x_ = true;
+        peer_snap_guide_x_ = init.x0;
+      }
+    }
     peer_snap_active_ = peer_snap_show_x_ || peer_snap_show_y_;
     throw_single(edit_setup_, b, v);
     refreshPaths();
@@ -1402,6 +1440,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
       ball_keys_->grabKeyboardFocus();
     }
   }
+  bool held_x = false, held_y = false; // a peer's place or height holds the ball's
   if (!free) {
     // The line's points' snaps: the other balls' and the ball line ends' heights and places,
     // their mirror, the centre.
@@ -1416,6 +1455,8 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
         apply_curve_peer_snaps(wx, wy, peers, snapThresholdWorldX(), snapThresholdWorldY());
     wx = snap.x;
     wy = snap.y;
+    held_x = snap.snapped_x;
+    held_y = snap.snapped_y;
     peer_snap_show_y_ = snap.snapped_y;
     peer_snap_show_x_ = snap.snapped_x && !snap.snapped_center;
     peer_snap_guide_y_ = snap.guide_y;
@@ -1432,6 +1473,14 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
         best = d;
         drop_line_ = i;
       }
+    }
+  }
+  loop_snap_ = {};
+  if (!free && drop_line_ < 0) {
+    // A thrown ball: then to a place that closes its path, along what the peers leave free.
+    const auto& init = edit_setup_.balls[static_cast<std::size_t>(drag_.ball)].init;
+    if (init.vx != 0.0 || init.vy != 0.0) {
+      snapToLoop(drag_.ball, false, held_x, held_y, wx, wy);
     }
   }
   move_single(edit_setup_, drag_.ball, {wx, wy});
@@ -3714,6 +3763,8 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   drag_pinned_ = false;
   last_drag_ = {}; // B7.8
   proportions_ = {};
+  loop_snapper_.reset(); // a new drag: no loop known, none held
+  loop_snap_ = {};
   const int kept_path = path_ball_; // kept in view while the line is edited
   drop_line_ = -1;
   if (!drag_.valid()) {
@@ -4028,6 +4079,7 @@ void BounceView::mouseUp(const juce::MouseEvent&) {
   drag_pinned_ = false;
   last_drag_ = {}; // B7.8
   proportions_ = {};
+  loop_snap_ = {};
   peer_snap_active_ = false;
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
@@ -4052,6 +4104,7 @@ void BounceView::timerCallback() {
     setup_pending_ = false; // B1.8: the restored setup wins over a drag not yet handed over
     peer_snap_active_ = false;
     proportions_ = {}; // B7.8
+    loop_snap_ = {};
     last_drag_ = {};
     fall_dirty_ = true;
     applyView(edit_setup_.view); // B5.7: the restored trace and size
@@ -4077,6 +4130,10 @@ void BounceView::timerCallback() {
     calm_ = system_prefers_reduced_motion();
   }
   syncFromParameters();
+  if (loop_snap_.more && drag_.ball >= 0 && drag_moved_ && last_drag_.valid && !proc_.isPlaying()) {
+    // The loop search left leads for later (a still hand sends no mouse move): go on with it.
+    dragTo(last_drag_, juce::ModifierKeys::currentModifiers.isCommandDown());
+  }
   refreshPaths(); // gravity, the Fall, a typed value or the notes may have changed
   // B5.2: the overlays are repainted when what they show changes (the handles come and go
   // with play; the zones follow the Pitch settings). The canvas repaints its own tiles.
@@ -4213,6 +4270,14 @@ juce::String BounceView::statusText() const {
                            ? "; first hit after " + juce::String(flightShown().t, 2) + " s"
                            : juce::String("; it meets no line")) +
                       (loopLabel().isNotEmpty() ? "; " + loopLabel() : juce::String()));
+    if (loop_snap_.found) {
+      // The loop snap holds the throw: how to aim past it.
+#if JUCE_MAC
+      why.add(juce::String::fromUTF8("caught by the loop: hold \xe2\x8c\x98 to aim it freely"));
+#else
+      why.add("caught by the loop: hold Ctrl to aim it freely");
+#endif
+    }
   } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_line_ >= 0) {
 #if JUCE_MAC
     why.add(juce::String::fromUTF8(
@@ -4221,6 +4286,9 @@ juce::String BounceView::statusText() const {
     why.add("let go to put it back on the ball line; hold Ctrl to keep it single");
 #endif
   } else if (!proc_.isPlaying() && drag_.valid() && drag_moved_) {
+    if (drag_.ball >= 0 && loop_snap_.found && loopLabel().isNotEmpty()) {
+      why.add("caught by " + loopLabel()); // a thrown ball's place, drawn to a loop
+    }
     // B7.8 (D58): while a point is dragged, how to put it down without the snaps.
 #if JUCE_MAC
     why.add(juce::String::fromUTF8("hold \xe2\x8c\x98 to place it freely, without snapping"));

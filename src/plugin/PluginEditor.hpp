@@ -8,6 +8,7 @@
 #include "ink_parts.hpp"
 #include "line_edit.hpp"
 #include "line_shapes.hpp"
+#include "loop_snap.hpp"
 #include "note_guide.hpp"
 #include "paper_room.hpp"
 #include "preset_bar.hpp"
@@ -245,6 +246,9 @@ public:
   // What the paper says of a closed path ("a loop of 2 hits, every 8 beats"); empty when the
   // one path shown is open, or several are shown.
   juce::String loopLabel() const;
+  // The loop snap of the ball drag under way (loop_snap.hpp): found when the throw or the
+  // place under the hand was drawn to a value that closes the ball's path.
+  const LoopSnap& loopSnap() const noexcept { return loop_snap_; }
   // The first flight of the path shown (`hit` false when none is shown, or it meets no line).
   FirstFlight flightShown() const;
   int flightBall() const noexcept { return path_ball_; }
@@ -407,6 +411,13 @@ private:
   PitchMap paths_pitch_{};
   // Solves the paths again when the balls to show, the line, gravity or the notes changed.
   void refreshPaths();
+  // The loop snap: what the drag under way has found (kept from one mouse move to the next),
+  // and what the last move was given.
+  LoopSnapper loop_snapper_;
+  LoopSnap loop_snap_{};
+  // The dragged ball's throw (or place) drawn to a loop: `a`, `b` as the exact snaps left
+  // them, `hold_a`, `hold_b` whether one holds that value. Writes the snapped values.
+  void snapToLoop(int ball, bool throw_head, bool hold_a, bool hold_b, double& a, double& b);
   void paintPaths(juce::Graphics& g) const;
   // Beats in a physics second, as the rack has the Tempo lock and the tempo now.
   double beatsPerPhysicsSecond() const;
