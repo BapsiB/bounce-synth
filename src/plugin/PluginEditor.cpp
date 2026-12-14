@@ -726,6 +726,8 @@ juce::Component* BounceView::ballKeys() const { return ball_keys_; }
 void BounceView::selectBall(int ball, bool throw_head) {
   const int b = ball >= 0 && ball < static_cast<int>(edit_setup_.balls.size()) ? ball : -1;
   const bool t = is_single(edit_setup_, b) && throw_head;
+  path_ball_ = b; // its path ahead, or none
+  refreshPaths();
   if (b != selected_ball_ || t != selected_throw_) {
     selected_ball_ = b;
     selected_throw_ = t;
@@ -806,9 +808,246 @@ double BounceView::playGravity() const {
 }
 
 void BounceView::showFlight(int ball) {
-  flight_ball_ = is_single(edit_setup_, ball) ? ball : -1;
-  flight_ = flight_ball_ >= 0 ? first_flight(edit_setup_, ball, playGravity()) : FirstFlight{};
+  path_ball_ = ball >= 0 && ball < static_cast<int>(edit_setup_.balls.size()) ? ball : -1;
+  refreshPaths();
   repaint(canvasBounds());
+}
+
+FirstFlight BounceView::flightShown() const {
+  FirstFlight f;
+  if (!paths_.empty() && !paths_.front().path.hits.empty()) {
+    const auto& h = paths_.front().path.hits.front();
+    f.hit = true;
+    f.t = h.t;
+    f.at = h.at;
+  }
+  return f;
+}
+
+double BounceView::beatsPerPhysicsSecond() const {
+  auto* lock = proc_.parameters().getParameter(param_id::kTempoLock);
+  const bool locked = ctx_.fall.ok() && lock != nullptr && lock->getValue() > 0.5f;
+  return beats_per_physics_second(locked, ctx_.bpm);
+}
+
+// Pixels within which two hits of a path count as nearly the same (the gap drawn).
+constexpr float kPathGapPx = 24.0f;
+
+void BounceView::refreshPaths() {
+  const int n = static_cast<int>(edit_setup_.balls.size());
+  std::vector<int> want;
+  if (proc_.isPlaying()) {
+    path_ball_ = selected_ball_; // a path kept through a line edit does not come back
+  } else if (drag_.valid() && drag_.is_line_end && drag_moved_ && !drawing_line_ &&
+             drag_.line < edit_setup_.lineCount()) {
+    // An end of a ball line dragged: its first, middle and last balls (100 paths on every
+    // mouse move would not stay smooth).
+    int first = 0;
+    for (int i = 0; i < drag_.line; ++i) {
+      first += edit_setup_.ballLine(i).count;
+    }
+    const int last = std::min(first + edit_setup_.ballLine(drag_.line).count, n) - 1;
+    for (const int b : {first, (first + last) / 2, last}) {
+      if (b >= first && b <= last && std::find(want.begin(), want.end(), b) == want.end()) {
+        want.push_back(b);
+      }
+    }
+  } else if (path_ball_ >= 0 && path_ball_ < n) {
+    want.push_back(path_ball_);
+  }
+  const double g = playGravity();
+  const float width = static_cast<float>(canvasBounds().getWidth());
+  PreviewOptions o;
+  o.near = width > 0.0f ? snap_threshold_world_x(vp_.x_min, vp_.x_max, width, kPathGapPx) : 0.0;
+  o.pitch = &ctx_.pitch;
+  // Everything a path depends on, as numbers.
+  std::vector<double> key;
+  if (!want.empty()) {
+    key.push_back(g);
+    key.push_back(o.near);
+    for (const int b : want) {
+      const auto& ball = edit_setup_.balls[static_cast<std::size_t>(b)];
+      key.insert(key.end(), {static_cast<double>(b), static_cast<double>(ball.ball_id),
+                             ball.init.x0, ball.init.y0, ball.init.vx, ball.init.vy,
+                             ball.restitution, ball.motion.gravity});
+    }
+    for (const auto& seg : edit_setup_.curve.segments) {
+      key.push_back(static_cast<double>(seg.kind));
+      for (const auto& c : seg.control) {
+        key.push_back(c.x);
+        key.push_back(c.y);
+      }
+    }
+  }
+  if (key == paths_key_ && ctx_.pitch == paths_pitch_ && paths_.size() == want.size()) {
+    return;
+  }
+  paths_key_ = std::move(key);
+  paths_pitch_ = ctx_.pitch;
+  paths_.clear();
+  for (const int b : want) {
+    paths_.push_back({b, preview_path(edit_setup_, b, g, o)});
+  }
+  repaint(canvasBounds());
+}
+
+juce::String BounceView::loopLabel() const {
+  if (paths_.size() != 1 || !paths_.front().path.closed()) {
+    return {};
+  }
+  const auto& p = paths_.front().path;
+  const int hits = p.loop_hits();
+  const double beats = std::round(p.loop_seconds() * beatsPerPhysicsSecond() * 1000.0) / 1000.0;
+  return "a loop of " + juce::String(hits) + (hits == 1 ? " hit" : " hits") + ", every " +
+         juce::String(format_coordinate(beats)) + (beats == 1.0 ? " beat" : " beats");
+}
+
+// The paths ahead: each flight dotted through the ball's centres, fading hit by hit; each hit
+// ringed on the line (a right-angle sign instead where the ball leaves square on it) and
+// named by its note; the gap, where the path nearly rejoins itself, in the accent; a closed
+// path's loop as one solid line. A ball that meets no line again runs off the paper.
+void BounceView::paintPaths(juce::Graphics& g) const {
+  if (paths_.empty()) {
+    return;
+  }
+  const auto paper = ink_canvas_.paper();
+  const auto accent = accent_for(paper);
+  const float lift = static_cast<float>(ink::kPebbleRadius); // the pebble above its point
+  const auto clip = canvasBounds().toFloat().expanded(8.0f);
+  const auto font = InkLookAndFeel::type(10.0f);
+  const auto screen = [&](double wx, double wy) {
+    float sx = 0.0f, sy = 0.0f;
+    worldToScreen(wx, wy, sx, sy);
+    return juce::Point<float>{sx, sy};
+  };
+  const auto fade = [](int k) {
+    return 0.6f * (1.0f - 0.7f * static_cast<float>(k) / static_cast<float>(kPreviewHits));
+  };
+  for (const auto& shown : paths_) {
+    const auto& p = shown.path;
+    if (!p.valid) {
+      continue;
+    }
+    const int n = static_cast<int>(p.hits.size());
+    const bool closed = p.closed();
+    const int loop_from = closed ? p.gap.first : n;
+    const int loop_to = closed ? p.gap.again : n;
+    juce::Point<float> last{-1.0e9f, -1.0e9f};
+    // One flight, `seconds` long: dots 6 px apart, or (a closed path's loop) a solid line.
+    const auto flight = [&](const bounce::core::engine::BallisticInit& f, double seconds,
+                            float alpha, bool solid) {
+      constexpr int steps = 160;
+      juce::Path line;
+      g.setColour(overlayInk(alpha));
+      for (int i = 0; i <= steps; ++i) {
+        const auto w = bounce::core::engine::position_at_time(f, seconds * i / steps);
+        if (w.y < vp_.y_min - 1.0) {
+          break; // off the paper's foot
+        }
+        auto at = screen(w.x, w.y);
+        at.y -= lift;
+        if (solid) {
+          if (i == 0) {
+            line.startNewSubPath(at);
+          } else {
+            line.lineTo(at);
+          }
+        } else if (at.getDistanceFrom(last) >= 6.0f) {
+          if (clip.contains(at)) {
+            g.fillEllipse(at.x - 1.2f, at.y - 1.2f, 2.4f, 2.4f);
+          }
+          last = at;
+        }
+      }
+      if (solid) {
+        g.setColour(accent.withAlpha(0.9f));
+        g.strokePath(line, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved,
+                                                juce::PathStrokeType::rounded));
+      }
+    };
+    // Flight k ends at hit k. A closed path is drawn up to the hit that repeats.
+    for (int k = 0; k < n && k <= loop_to; ++k) {
+      const auto& hit = p.hits[static_cast<std::size_t>(k)];
+      const auto& from = k == 0 ? p.start : p.hits[static_cast<std::size_t>(k - 1)].leave;
+      const double t0 = k == 0 ? 0.0 : p.hits[static_cast<std::size_t>(k - 1)].t;
+      flight(from, hit.t - t0, fade(k), closed && k > loop_from);
+    }
+    if (!closed && (p.end == PathEnd::Lost || p.end == PathEnd::Horizon)) {
+      // What follows the last hit: a flight that meets no line (or not for a long time).
+      flight(n > 0 ? p.hits.back().leave : p.start, 20.0, fade(n), false);
+    }
+    // The hits, earliest first; one mark for hits on the same spot.
+    std::vector<juce::Point<float>> marked;
+    g.setFont(font);
+    for (int k = 0; k < n && k < loop_to; ++k) {
+      const auto& hit = p.hits[static_cast<std::size_t>(k)];
+      const auto at = screen(hit.at.x, hit.at.y);
+      if (!clip.contains(at) ||
+          std::any_of(marked.begin(), marked.end(),
+                      [&](juce::Point<float> m) { return m.getDistanceFrom(at) < 3.0f; })) {
+        continue;
+      }
+      const bool label = std::none_of(marked.begin(), marked.end(), [&](juce::Point<float> m) {
+        return m.getDistanceFrom(at) < 14.0f;
+      });
+      marked.push_back(at);
+      // The normal on screen (y runs down), and the line's direction there.
+      auto ns = screen(hit.at.x + 0.01 * hit.normal.x, hit.at.y + 0.01 * hit.normal.y) - at;
+      const float len = ns.getDistanceFromOrigin();
+      ns = len > 0.0f ? ns / len : juce::Point<float>{0.0f, -1.0f};
+      const juce::Point<float> ts{-ns.y, ns.x};
+      g.setColour(k >= loop_from ? accent.withAlpha(0.9f) : overlayInk(fade(k) + 0.15f));
+      if (hit.is_square()) {
+        juce::Path sign;
+        sign.startNewSubPath(at + ts * 8.0f);
+        sign.lineTo(at + ts * 8.0f + ns * 8.0f);
+        sign.lineTo(at + ns * 8.0f);
+        g.strokePath(sign, juce::PathStrokeType(1.2f));
+      } else {
+        g.drawEllipse(at.x - 4.0f, at.y - 4.0f, 8.0f, 8.0f, 1.2f);
+      }
+      if (label && hit.note >= 0) {
+        const juce::String name(note_name(hit.note).c_str());
+        const float tw = juce::GlyphArrangement::getStringWidth(font, name) + 4.0f;
+        const auto mid = at - ns * 14.0f; // under the line
+        const juce::Rectangle<float> box(mid.x - 0.5f * tw, mid.y - 6.0f, tw, 12.0f);
+        g.setColour(paper_colour(paper).withAlpha(0.8f));
+        g.fillRect(box);
+        g.setColour(overlayInk(0.8f));
+        g.drawText(name, box, juce::Justification::centred, false);
+      }
+    }
+    if (p.gap.found() && !closed) {
+      // The gap: from the earlier hit to the later one that nearly repeats it.
+      const auto& a = p.hits[static_cast<std::size_t>(p.gap.first)].at;
+      const auto& b = p.hits[static_cast<std::size_t>(p.gap.again)].at;
+      const auto sa = screen(a.x, a.y);
+      const auto sb = screen(b.x, b.y);
+      g.setColour(accent.withAlpha(0.95f));
+      juce::Path gap;
+      gap.startNewSubPath(sa);
+      gap.lineTo(sb);
+      g.strokePath(gap, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
+      g.fillEllipse(sa.x - 2.0f, sa.y - 2.0f, 4.0f, 4.0f);
+    }
+  }
+  // A closed path: how long its loop is, beside the ball.
+  if (const auto text = loopLabel(); text.isNotEmpty()) {
+    const auto c = ballCentre(paths_.front().ball);
+    const auto words = InkLookAndFeel::type(12.0f, juce::Font::italic);
+    g.setFont(words);
+    const float tw = juce::GlyphArrangement::getStringWidth(words, text) + 2.0f;
+    float tx = c.x + 14.0f;
+    if (tx + tw > static_cast<float>(canvasBounds().getRight()) - 4.0f) {
+      tx = c.x - 14.0f - tw;
+    }
+    const juce::Rectangle<float> box(tx, c.y - 34.0f, tw, 14.0f);
+    g.setColour(paper_colour(paper).withAlpha(0.85f));
+    g.fillRect(box.expanded(2.0f, 0.0f));
+    g.setColour(accent);
+    g.drawText(text, box, juce::Justification::centredLeft, false);
+  }
 }
 
 void BounceView::ballNotice(BallEditResult why) {
@@ -1141,8 +1380,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
     }
     peer_snap_active_ = peer_snap_show_x_ || peer_snap_show_y_;
     throw_single(edit_setup_, b, v);
-    flight_ball_ = b;
-    flight_ = first_flight(edit_setup_, b, playGravity());
+    refreshPaths();
     setup_pending_ = true;
     repaint(r);
     return;
@@ -1197,15 +1435,13 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
     }
   }
   move_single(edit_setup_, drag_.ball, {wx, wy});
-  if (flight_ball_ == drag_.ball) {
-    flight_ = first_flight(edit_setup_, drag_.ball, playGravity());
-  }
+  refreshPaths();
   setup_pending_ = true;
   repaint(r);
 }
 
 // A single ball: its throw's arrow and head (at rest: a small head above it); the chosen one
-// ringed; the ball line lit when a dragged ball would go back on it; the first flight dotted.
+// ringed; the ball line lit when a dragged ball would go back on it; the paths ahead.
 void BounceView::paintBalls(juce::Graphics& g) const {
   const auto& balls = edit_setup_.balls;
   const auto paper = ink_canvas_.paper();
@@ -1231,38 +1467,7 @@ void BounceView::paintBalls(juce::Graphics& g) const {
     g.setColour(accent.withAlpha(0.85f));
     g.drawLine(screenLine(edit_setup_.ballLine(drop_line_)), 3.0f);
   }
-  // The first flight, dotted: from the ball to its first hit (or off the paper).
-  if (flight_ball_ >= 0 && flight_ball_ < static_cast<int>(balls.size())) {
-    auto init = balls[static_cast<std::size_t>(flight_ball_)].init;
-    init.g = balls[static_cast<std::size_t>(flight_ball_)].motion.gravity_for(playGravity());
-    const double t_end = flight_.hit ? flight_.t : 20.0;
-    const auto c0 = ballCentre(flight_ball_);
-    float px0 = 0.0f, py0 = 0.0f;
-    worldToScreen(init.x0, init.y0, px0, py0);
-    const float lift = py0 - c0.y; // the pebble above its point
-    g.setColour(overlayInk(0.55f));
-    juce::Point<float> last{-1.0e9f, -1.0e9f};
-    const int steps = 600;
-    for (int i = 0; i <= steps; ++i) {
-      const double t = t_end * i / steps;
-      const auto p = bounce::core::engine::position_at_time(init, t);
-      if (p.y < vp_.y_min - 1.0) {
-        break; // off the paper's foot: falls past the line
-      }
-      float sx = 0.0f, sy = 0.0f;
-      worldToScreen(p.x, p.y, sx, sy);
-      const juce::Point<float> at{sx, sy - lift};
-      if (at.getDistanceFrom(last) >= 6.0f || i == steps) {
-        g.fillEllipse(at.x - 1.2f, at.y - 1.2f, 2.4f, 2.4f);
-        last = at;
-      }
-    }
-    if (flight_.hit) {
-      float hx = 0.0f, hy = 0.0f;
-      worldToScreen(flight_.at.x, flight_.at.y, hx, hy);
-      g.drawEllipse(hx - 4.0f, hy - 4.0f, 8.0f, 8.0f, 1.2f); // where it first strikes
-    }
-  }
+  paintPaths(g); // under the balls' arrows and rings
   for (int i = edit_setup_.line_count; i < static_cast<int>(balls.size()); ++i) {
     const auto& b = balls[static_cast<std::size_t>(i)];
     if (!b.single) {
@@ -3509,7 +3714,7 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   drag_pinned_ = false;
   last_drag_ = {}; // B7.8
   proportions_ = {};
-  flight_ball_ = -1; // B7.9
+  const int kept_path = path_ball_; // kept in view while the line is edited
   drop_line_ = -1;
   if (!drag_.valid()) {
     drawing_line_ = canvasBounds().withBottom(noteNamesBand().getY()).contains(e.getPosition()) &&
@@ -3523,9 +3728,6 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
     time_snap_label_ = {};
     selectPoint(-1);
     selectBall(drag_.ball, drag_.throw_head);
-    if (drag_.throw_head) {
-      showFlight(drag_.ball);
-    }
     if (isShowing()) {
       ball_keys_->grabKeyboardFocus();
     }
@@ -3557,6 +3759,9 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
   time_snap_label_ = {};
   if (drag_.valid() && !drag_.is_line_end) {
     drag_start_ = edit_setup_;
+  }
+  if (drag_.valid()) {
+    showFlight(kept_path); // a handle of the line or of a ball line: the path stays
   }
 }
 
@@ -3683,6 +3888,7 @@ void BounceView::dragTo(const DragInput& in, bool free) {
   if (free) {
     // B7.8 (D58, the user: "yes for off"): ⌘ held, the point goes where the hand puts it.
     applyDrag(drag_, wx, wy);
+    refreshPaths();
     layoutZoneGrips();
     repaint(r);
     return;
@@ -3795,14 +4001,13 @@ void BounceView::dragTo(const DragInput& in, bool free) {
   snapped_last_drag_ = wx != wx_before || wy != wy_before || exact_x || exact_y ||
                        proportions_.x.found() || proportions_.y.found();
   applyDrag(drag_, wx, wy);
+  refreshPaths();
   layoutZoneGrips(); // B7.11: with Fit, the keyboard's ends follow the line
   repaint(r); // the handles and guides; the line's grains follow at the next frame
 }
 
 void BounceView::mouseUp(const juce::MouseEvent&) {
   const int target = drop_line_;
-  flight_ball_ = -1;
-  flight_ = {};
   drop_line_ = -1;
   if (drawing_line_ && drag_moved_ && !proc_.isPlaying() &&
       screenLine(draft_line_).getLength() >= kMinDrawPx) {
@@ -3827,6 +4032,7 @@ void BounceView::mouseUp(const juce::MouseEvent&) {
   peer_snap_show_y_ = false;
   peer_snap_show_x_ = false;
   time_snap_label_ = {}; // B7.7
+  refreshPaths(); // a ball line's three paths go with its drag
   repaint(canvasBounds());
 }
 
@@ -3839,7 +4045,6 @@ void BounceView::timerCallback() {
     drag_ = {};
     drawing_line_ = false;
     drop_line_ = -1;
-    flight_ball_ = -1;
     selectBall(-1);
     selected_point_ = -1; // B7.4
     selected_middle_ = -1;
@@ -3872,6 +4077,7 @@ void BounceView::timerCallback() {
     calm_ = system_prefers_reduced_motion();
   }
   syncFromParameters();
+  refreshPaths(); // gravity, the Fall, a typed value or the notes may have changed
   // B5.2: the overlays are repainted when what they show changes (the handles come and go
   // with play; the zones follow the Pitch settings). The canvas repaints its own tiles.
   if (proc_.isPlaying() != overlay_playing_ || !(edit_setup_.pitch == overlay_pitch_)) {
@@ -4003,8 +4209,10 @@ juce::String BounceView::statusText() const {
                 ? juce::String("at rest: it drops straight down")
                 : "thrown at vx " + speed_text(init.vx) + ", vy " + speed_text(init.vy) +
                       " a second" +
-                      (flight_.hit ? "; first hit after " + juce::String(flight_.t, 2) + " s"
-                                   : juce::String("; it meets no line")));
+                      (flightShown().hit
+                           ? "; first hit after " + juce::String(flightShown().t, 2) + " s"
+                           : juce::String("; it meets no line")) +
+                      (loopLabel().isNotEmpty() ? "; " + loopLabel() : juce::String()));
   } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_line_ >= 0) {
 #if JUCE_MAC
     why.add(juce::String::fromUTF8(

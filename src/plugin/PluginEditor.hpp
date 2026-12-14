@@ -12,6 +12,7 @@
 #include "paper_room.hpp"
 #include "preset_bar.hpp"
 #include "perf_log.hpp"
+#include "path_preview.hpp"
 #include "proportion_snap.hpp"
 #include "single_balls.hpp"
 
@@ -227,10 +228,27 @@ public:
   // coordinates).
   juce::Point<float> ballCentre(int ball) const;
   juce::Point<float> throwHead(int ball) const;
-  // The first flight drawn now (while a throw is dragged; `hit` false when none is drawn).
-  const FirstFlight& flightShown() const noexcept { return flight_; }
-  int flightBall() const noexcept { return flight_ball_; }
-  // B7.9 (tools): the first flight drawn for this ball, as during a drag of its throw.
+  // The path ahead (path_preview.hpp), drawn while stopped: the chosen ball's next 10 hits,
+  // dotted and fading, each hit marked and named by its note. It follows a drag of the ball
+  // or of its throw, stays when the ball is let go, and stays while the line is edited, so a
+  // line can be shaped under a ball's path; it goes at Play, or when another thing than the
+  // line is chosen. While an end of a ball line is dragged: that line's first, middle and
+  // last balls instead. A hit the ball leaves square on the line shows a right-angle sign;
+  // where the path nearly rejoins itself the gap is drawn in the accent; a path that closes
+  // is drawn as one solid line, and the paper says how long the loop is. Nothing is snapped.
+  struct PathShown {
+    int ball = -1;
+    PathPreview path;
+  };
+  const std::vector<PathShown>& pathsShown() const noexcept { return paths_; }
+  int pathBall() const noexcept { return path_ball_; }
+  // What the paper says of a closed path ("a loop of 2 hits, every 8 beats"); empty when the
+  // one path shown is open, or several are shown.
+  juce::String loopLabel() const;
+  // The first flight of the path shown (`hit` false when none is shown, or it meets no line).
+  FirstFlight flightShown() const;
+  int flightBall() const noexcept { return path_ball_; }
+  // Tools: this ball's path shown, as when it is chosen.
   void showFlight(int ball);
   // The gravity the balls will fall with when played (the Tempo lock's, when it is on).
   double playGravity() const;
@@ -381,8 +399,17 @@ private:
   BallKeys* ball_keys_ = nullptr;
   class BallPanel;
   BallPanel* ball_panel_ = nullptr;
-  FirstFlight flight_{};  // B7.9: drawn while a throw is dragged
-  int flight_ball_ = -1;
+  // The paths ahead: the ball whose path is kept in view (−1: none), the paths drawn now and
+  // the numbers they were worked out from (so a path is only solved again when one changed).
+  int path_ball_ = -1;
+  std::vector<PathShown> paths_;
+  std::vector<double> paths_key_;
+  PitchMap paths_pitch_{};
+  // Solves the paths again when the balls to show, the line, gravity or the notes changed.
+  void refreshPaths();
+  void paintPaths(juce::Graphics& g) const;
+  // Beats in a physics second, as the rack has the Tempo lock and the tempo now.
+  double beatsPerPhysicsSecond() const;
   int drop_line_ = -1;
   bool drawing_line_ = false; // preview only, committed on release
   BallLine draft_line_{};
