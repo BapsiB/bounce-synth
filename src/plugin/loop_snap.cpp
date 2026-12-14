@@ -232,6 +232,7 @@ struct Trial {
   LiveSetup one;
   double g = 0.0;
   bool throws = false;
+  bool falls = false; // what is moved is the ball's gravity: `a` is ln of it
   bool free_a = true;
   bool free_b = true;
   double px_a = 1.0;
@@ -246,7 +247,9 @@ struct Trial {
 
   void set(double a, double b) {
     auto& init = one.balls[0].init;
-    if (throws) {
+    if (falls) {
+      one.balls[0].motion.gravity = std::exp(a);
+    } else if (throws) {
       init.vx = a;
       init.vy = b;
     } else {
@@ -597,12 +600,15 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
   const auto& spec = s.balls[static_cast<std::size_t>(ball)];
   const bool throws = ask.drag == LoopDrag::Throw || ask.drag == LoopDrag::ThrowX ||
                       ask.drag == LoopDrag::ThrowY;
+  const bool falls = ask.drag == LoopDrag::Gravity;
   const bool free_a = ask.drag != LoopDrag::ThrowY && ask.drag != LoopDrag::PlaceY;
-  const bool free_b = ask.drag != LoopDrag::ThrowX && ask.drag != LoopDrag::PlaceX;
+  const bool free_b =
+      ask.drag != LoopDrag::ThrowX && ask.drag != LoopDrag::PlaceX && !falls;
   // A ball at rest moved by its place: one square hit closes its path. (A throw brought to
-  // nothing has no throw to snap.)
+  // nothing has no throw to snap; nor has a ball at rest a gravity to: its path is the same
+  // at any.)
   const bool rest = !throws && same(spec.init.vx, 0.0) && same(spec.init.vy, 0.0);
-  const bool no_throw = throws && same(ask.a, 0.0) && same(ask.b, 0.0);
+  const bool no_throw = (throws && same(ask.a, 0.0) && same(ask.b, 0.0)) || (falls && rest);
   const double gravity = spec.motion.gravity_for(g);
   if (no_throw || !same(spec.restitution, 1.0) || !(gravity > 0.0) || !(ask.px_per_a > 0.0) ||
       !(ask.px_per_b > 0.0)) {
@@ -618,10 +624,13 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
       std::clamp(both ? std::min(o.max_loop_hits, max_free) : o.max_loop_hits, 1, kMaxLoopHits);
 
   // What the loops found depend on, as numbers: another ball, line or gravity forgets them.
-  std::vector<double> key{throws ? 1.0 : 0.0,
-                          gravity,
-                          throws ? spec.init.x0 : spec.init.vx,
-                          throws ? spec.init.y0 : spec.init.vy,
+  // (What is dragged is not among them: 0 in its place.)
+  std::vector<double> key{falls ? 2.0 : throws ? 1.0 : 0.0,
+                          falls ? 0.0 : gravity,
+                          throws || falls ? spec.init.x0 : 0.0,
+                          throws || falls ? spec.init.y0 : 0.0,
+                          throws ? 0.0 : spec.init.vx,
+                          throws ? 0.0 : spec.init.vy,
                           static_cast<double>(o.max_loop_hits),
                           static_cast<double>(o.max_free_hits),
                           static_cast<double>(o.max_free_rest_hits),
@@ -642,6 +651,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
   Run run{Trial(s, ball, g), ask, o, free_a, free_b, max_loop, all};
   auto& t = run.t;
   t.throws = throws;
+  t.falls = falls;
   t.free_a = free_a;
   t.free_b = free_b;
   t.px_a = ask.px_per_a;

@@ -53,7 +53,7 @@ namespace bounce::plugin {
 inline constexpr int kMaxLoopHits = 8;
 
 // What the hand moves: a throw (a = vx, b = vy) or a place (a = x, b = y), both values or the
-// one an exact snap leaves free.
+// one an exact snap leaves free; or a thrown ball's gravity (the ball panel, field_snap.hpp).
 enum class LoopDrag {
   Throw,  // the throw's head: vx and vy
   ThrowX, // vx alone: vy is held (a level throw)
@@ -61,6 +61,9 @@ enum class LoopDrag {
   Place,  // the ball's place: x and y
   PlaceX, // x alone: y is held
   PlaceY, // y alone: x is held
+  Gravity, // the ball's own gravity, its place and throw kept: a = ln of it (so a pixel is the
+           // same share of it everywhere), b = 0. A thrown ball's only: a ball at rest flies the
+           // same path at any gravity.
 };
 
 struct LoopAsk {

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 namespace bounce::plugin {
 
@@ -328,13 +329,15 @@ juce::String speed_text(double v) { return juce::String(format_coordinate(v)); }
 } // namespace
 
 // Ball values are launch settings while stopped and live measurements in play.
-// Changing the speed display never converts the stored throw.
+// Changing the speed display never converts the stored throw. A value is typed (a click on
+// it), or dragged up and down on its number: it then catches what field_snap.hpp says.
 class BounceView::BallPanel final : public juce::Component {
 public:
   explicit BallPanel(BounceView& view) : view_(view) {
     setTitle("Ball information");
     setOpaque(true);
     setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+    const juce::String drag_tip = "\nDrag up or down to change it, click to type it.";
     const char* names[] = {"Ball gravity", "Position X", "Position Y", "Speed X", "Speed Y",
                            "Time shift"};
     int order = 1;
@@ -347,12 +350,14 @@ public:
       f.setEditable(true);
       f.setExplicitFocusOrder(order++);
       f.onTextChange = [this, i] { commit(i); };
+      f.onDrag = [this, i](float up, bool free) { fieldDragged(i, up, free); };
+      f.onDrop = [this] { fieldDropped(); };
     }
-    fields_[Gravity].setTooltip("Gravity for this ball in world units per second squared. "
-                                "Choose Use global to follow Motion again.");
-    fields_[X].setTooltip("Starting x, positive to the right. Editing a position or speed frees the ball from its line.");
-    fields_[Y].setTooltip("Starting y, positive upwards. Editing a position or speed frees the ball from its line.");
-    fields_[Shift].setTooltip("Quarter-note beats from -16 to +16. Negative plays earlier, positive later.");
+    fields_[Gravity].setTooltip(juce::String("Gravity for this ball in world units per second squared. "
+                                "Choose Use global to follow Motion again.") + drag_tip);
+    fields_[X].setTooltip("Starting x, positive to the right. Editing a position or speed frees the ball from its line." + drag_tip);
+    fields_[Y].setTooltip("Starting y, positive upwards. Editing a position or speed frees the ball from its line." + drag_tip);
+    fields_[Shift].setTooltip("Quarter-note beats from -16 to +16. Negative plays earlier, positive later." + drag_tip);
     addAndMakeVisible(units_);
     units_.setTitle("Speed units");
     units_.addItem("Notes / beat", 1);
@@ -395,9 +400,13 @@ public:
     const int chosen = view_.selected_ball_;
     const bool playing = view_.proc_.isPlaying();
     if (chosen != index_ || playing != playing_) {
+      given_up_ = given_up_ || dragged_ >= 0; // another ball, or Play: a field's drag ends there
+      dragged_ = -1;
+      caught_ = {};
       for (auto& f : fields_) {
         f.hideEditor(true);
         f.setEditable(!playing);
+        f.setMouseCursor(playing ? juce::MouseCursor::NormalCursor : juce::MouseCursor::UpDownResizeCursor);
       }
       index_ = chosen;
       playing_ = playing;
@@ -414,7 +423,7 @@ public:
     const auto& start = b.init;
     const auto& v = shown.motion[i];
     const auto& p = shown.poses[i].pos;
-    place(start.x0 > 0);
+    if (dragged_ < 0) place(start.x0 > 0); // (it stays under the hand while a field is dragged)
     const bool musical = units_.getSelectedId() == 1;
     const double bpm = view_.ctx_.bpm;
     const auto& pitch = view_.ctx_.pitch;
@@ -422,11 +431,12 @@ public:
     const double rate = locked() ? lock_time_scale(bpm) : 1.0;
     const double sx = musical ? step : (vp_.x_max - vp_.x_min) / rate;
     const double sy = musical ? step : (vp_.y_max - vp_.y_min) / rate;
-    const auto tip = musical ? "One note is one pitch zone of travel per quarter-note beat."
-                             : "One unit is one canvas width (X) or height (Y) per second.";
+    const juce::String tip = musical ? "One note is one pitch zone of travel per quarter-note beat."
+                                     : "One unit is one canvas width (X) or height (Y) per second.";
     units_.setTooltip(tip);
-    fields_[Vx].setTooltip(tip);
-    fields_[Vy].setTooltip(tip);
+    for (const auto j : {Vx, Vy}) {
+      fields_[j].setTooltip(tip + "\nDrag up or down to change it, click to type it.");
+    }
     const std::array<double, 6> values{live ? v.gravity : b.motion.gravity_for(view_.playGravity()),
                                        live ? p.x : start.x0, live ? p.y : start.y0,
                                        (live ? v.vx : start.vx) / sx, (live ? v.vy : start.vy) / sy,
@@ -442,7 +452,7 @@ public:
     global_.setVisible(b.motion.gravity != 0.0 && !playing);
     half_.setEnabled(!playing);
     if (juce::Time::getMillisecondCounterHiRes() >= warning_until_) warning_.clear();
-    const juce::String status = warning_.isNotEmpty() ? warning_ :
+    const juce::String status = warning_.isNotEmpty() ? warning_ : caught_.found ? juce::String(caught_.words) :
         playing ? (live && v.waiting ? "Waiting" : "Live") : b.single ? "Single" : "On line";
     if (status_ != status || globalGravity_ != (b.motion.gravity == 0.0)) {
       status_ = status;
@@ -450,6 +460,16 @@ public:
       repaint();
     }
   }
+
+  // A field's drag under way: the same hand again, with snapping off or on (the command key
+  // pressed or let go), and the search going on where it was cut short (a still hand).
+  bool dragging() const noexcept { return dragged_ >= 0; }
+  void dragAgain(bool free) {
+    if (dragging()) fieldDragged(static_cast<std::size_t>(dragged_), drag_up_, free);
+  }
+  bool searching() const noexcept { return dragging() && caught_.more; }
+  const FieldSnap& caught() const noexcept { return caught_; }
+  const juce::String& status() const noexcept { return status_; }
 
   void resized() override {
     close_.setBounds(225, 5, 54, 22);
@@ -504,7 +524,106 @@ public:
   }
 
 private:
-  enum Field : std::size_t { Gravity, X, Y, Vx, Vy, Shift };
+  enum Field : std::size_t { Gravity, X, Y, Vx, Vy, Shift }; // as BallField
+
+  // A value that is typed (a click, or Tab onto it: juce::Label's own ways) or dragged.
+  class Number final : public juce::Label {
+  public:
+    std::function<void(float up, bool free)> onDrag; // pixels up from the press
+    std::function<void()> onDrop;
+    void mouseDown(const juce::MouseEvent& e) override {
+      dragging_ = false;
+      juce::Label::mouseDown(e);
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+      const float up = e.mouseDownPosition.y - e.position.y;
+      if (!isEditable() || isBeingEdited() || e.mods.isPopupMenu() ||
+          (!dragging_ && std::abs(up) < kPinDragPx)) {
+        return; // under 4 px it is still a click
+      }
+      dragging_ = true;
+      onDrag(up, e.mods.isCommandDown());
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+      if (std::exchange(dragging_, false)) {
+        onDrop();
+      } else {
+        juce::Label::mouseUp(e);
+      }
+    }
+
+  private:
+    bool dragging_ = false;
+  };
+
+  // Field `i` dragged `up` pixels from where it was pressed. `free`: nothing is caught.
+  void fieldDragged(std::size_t i, float up, bool free) {
+    const bool speed = i == Vx || i == Vy;
+    const bool placed = speed || i == X || i == Y;
+    if (dragged_ != static_cast<int>(i)) {
+      if (given_up_ || !editable()) {
+        given_up_ = true; // (until the button is let go)
+        return;
+      }
+      warning_.clear();
+      const auto& b = ball();
+      drag_from_ = i == Gravity ? b.motion.gravity_for(view_.playGravity()) :
+                   i == Shift ? b.motion.shift_beats : i == X ? b.init.x0 : i == Y ? b.init.y0 :
+                   i == Vx ? b.init.vx : b.init.vy;
+      if (placed && !b.single) {
+        const auto init = b.init;
+        int out = -1;
+        if (take_off_line(view_.edit_setup_, index_, {init.x0, init.y0}, out) != BallEditResult::Done) {
+          given_up_ = true;
+          return;
+        }
+        index_ = out; // the same ball: the drag goes on
+        view_.selectBall(out, speed);
+        repaint();
+      }
+      dragged_ = static_cast<int>(i);
+      snapper_.reset();
+    }
+    if (!editable()) return;
+    drag_up_ = up;
+    const auto kind = static_cast<BallField>(i);
+    const auto room = drag_room(vp_);
+    const double low = i == X ? room.x_min : i == Y ? room.y_min : -kMaxThrowSpeed;
+    const double high = i == X ? room.x_max : i == Y ? room.y_max : kMaxThrowSpeed;
+    double v = field_value(kind, drag_from_, up, speed ? scale_[i - Vx] : 1.0);
+    if (placed) v = std::clamp(v, low, high);
+    caught_ = {};
+    if (!free) {
+      caught_ = snapper_.snap(view_.edit_setup_, index_, kind, v, view_.playGravity(), beatsPerSecond());
+      if (placed && (caught_.value < low || caught_.value > high)) caught_.found = false;
+      if (caught_.found) v = caught_.value;
+    }
+    auto& b = ball();
+    switch (i) {
+    case Gravity: b.motion.gravity = v; break;
+    case Shift: b.motion.shift_beats = v; break;
+    case X: b.init.x0 = v; break;
+    case Y: b.init.y0 = v; break;
+    case Vx: b.init.vx = v; break;
+    default: b.init.vy = v; break;
+    }
+    // As a drag on the paper: drawn now, handed over at most once a frame.
+    view_.setup_pending_ = true;
+    view_.refreshPaths();
+    view_.repaint(view_.canvasBounds());
+    sync();
+  }
+
+  void fieldDropped() {
+    given_up_ = false;
+    if (dragged_ < 0) return;
+    dragged_ = -1;
+    const auto words = caught_.found ? juce::String(caught_.words) : juce::String();
+    caught_ = {};
+    if (words.isNotEmpty()) warn(words); // what it was let go on, a little longer
+    view_.ballsEdited();
+  }
+
   void warn(const juce::String& text) {
     warning_ = text;
     warning_until_ = juce::Time::getMillisecondCounterHiRes() + 3500;
@@ -605,7 +724,13 @@ private:
   bool playing_ = false, globalGravity_ = true;
   juce::String status_, warning_;
   double warning_until_ = 0.0;
-  std::array<juce::Label, 6> fields_;
+  std::array<Number, 6> fields_;
+  int dragged_ = -1;       // the field dragged now (-1: none)
+  bool given_up_ = false;  // this press drags nothing
+  double drag_from_ = 0.0; // its value at the press
+  float drag_up_ = 0.0f;   // the last move
+  FieldSnapper snapper_;
+  FieldSnap caught_{};
   std::array<double, 2> scale_{1.0, 1.0};
   juce::ComboBox units_;
   juce::TextButton global_{"Use global"}, half_{"Half cycle"}, close_{"Close"};
@@ -3876,7 +4001,13 @@ void BounceView::modifierKeysChanged(const juce::ModifierKeys& mods) {
   if (drag_.valid() && drag_moved_ && last_drag_.valid && !proc_.isPlaying()) {
     dragTo(last_drag_, mods.isCommandDown());
   }
+  if (ball_panel_->dragging()) {
+    ball_panel_->dragAgain(mods.isCommandDown());
+  }
 }
+
+juce::String BounceView::ballPanelStatus() const { return ball_panel_->status(); }
+const FieldSnap& BounceView::fieldSnap() const { return ball_panel_->caught(); }
 
 void BounceView::dragTo(const DragInput& in, bool free) {
   // B7.6: a pinned point is not snatched onto the paper by a click that wobbles. Since the
@@ -4131,6 +4262,9 @@ void BounceView::timerCallback() {
   if (loop_snap_.more && drag_.ball >= 0 && drag_moved_ && last_drag_.valid && !proc_.isPlaying()) {
     // The loop search left leads for later (a still hand sends no mouse move): go on with it.
     dragTo(last_drag_, juce::ModifierKeys::currentModifiers.isCommandDown());
+  }
+  if (ball_panel_->searching()) {
+    ball_panel_->dragAgain(juce::ModifierKeys::currentModifiers.isCommandDown());
   }
   refreshPaths(); // gravity, the Fall, a typed value or the notes may have changed
   // B5.2: the overlays are repainted when what they show changes (the handles come and go

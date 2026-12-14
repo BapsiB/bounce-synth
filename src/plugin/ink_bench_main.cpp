@@ -17,6 +17,8 @@
 //                    [--drag t:I:VX,VY | b:I:X,Y]  (the loop snap: single ball I's throw head
 //                    dragged, a pixel a move, to where the throw (VX, VY) puts it, or the ball
 //                    to world (X, Y), and held there; each move timed)
+//                    [--drag f:I:F,PX]  (the ball panel: ball I's field F, 0 gravity, 1 x, 2 y,
+//                    3 speed x, 4 speed y, 5 time shift, dragged PX pixels up, a pixel a move)
 //                    [--cmd]  (B7.8: that drag with ⌘ held: no snap)
 //                    [--octaves N]  (the Range parameter, 1 … 4 octaves)
 //   bounce-ink-bench --only-drag [--drag-events N]
@@ -104,11 +106,63 @@ std::vector<std::string> g_offs;   // B7.9: "I:X,Y": ball I of the ball line tak
 std::vector<std::string> g_throws; // B7.9: "I:VX,VY": single ball I thrown at (VX, VY)
 int g_flight = -1;                 // B7.9: the first flight drawn for ball I
 
+// --drag f: the chosen ball's field in the ball panel, dragged through its own mouse events.
+void dragField(bounce::plugin::BounceView& view, int field, double px) {
+  view.selectBall(g_drag_index);
+  view.refreshParts();
+  const char* names[] = {"Ball gravity", "Position X", "Position Y", "Speed X", "Speed Y", "Time shift"};
+  juce::Label* label = nullptr;
+  const std::function<void(juce::Component&)> look = [&](juce::Component& c) {
+    for (auto* child : c.getChildren()) {
+      if (auto* l = dynamic_cast<juce::Label*>(child);
+          l != nullptr && l->getTitle() == names[std::clamp(field, 0, 5)]) {
+        label = l;
+      }
+      look(*child);
+    }
+  };
+  look(view);
+  if (label == nullptr) {
+    std::printf("ink_bench: window: no such field\n");
+    return;
+  }
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const juce::Point<float> down(20.0f, 11.0f);
+  const auto event = [&](float up) {
+    const juce::ModifierKeys mods(juce::ModifierKeys::leftButtonModifier |
+                                  (g_drag_cmd ? juce::ModifierKeys::commandModifier : 0));
+    return juce::MouseEvent(source, down.translated(0.0f, -up), mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                            label, label, juce::Time::getCurrentTime(), down,
+                            juce::Time::getCurrentTime(), 1, std::abs(up) > 0.0f);
+  };
+  const auto before = label->getText();
+  label->mouseDown(event(0.0f));
+  const int moves = std::max(1, static_cast<int>(std::abs(px)));
+  std::vector<double> ms;
+  int caught = 0;
+  for (int i = 1; i <= moves; ++i) {
+    const auto t0 = Clock::now();
+    label->mouseDrag(event(static_cast<float>(px * i / moves)));
+    ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+    caught += view.fieldSnap().found ? 1 : 0;
+  }
+  std::sort(ms.begin(), ms.end());
+  double sum = 0.0;
+  for (const double m : ms) {
+    sum += m;
+  }
+  std::printf("ink_bench: window: %s dragged %.0f px up, %s to %s: %d mouse moves: mean %.2f ms, "
+              "p99 %.2f, worst %.2f ms a move; %d caught; the panel says \"%s\", the paper \"%s\"\n",
+              names[std::clamp(field, 0, 5)], px, before.toRawUTF8(), label->getText().toRawUTF8(),
+              moves, sum / moves, ms[ms.size() * 99 / 100], ms.back(), caught,
+              view.ballPanelStatus().toRawUTF8(), view.loopLabel().toRawUTF8());
+}
+
 bool parse_drag(const char* v) {
   char kind = 0;
   int index = -1;
   double x = 0.0, y = 0.0;
-  if (std::sscanf(v, "%c:%d:%lf,%lf", &kind, &index, &x, &y) != 4 || (kind != 'p' && kind != 'm' && kind != 't' && kind != 'b')) {
+  if (std::sscanf(v, "%c:%d:%lf,%lf", &kind, &index, &x, &y) != 4 || (kind != 'p' && kind != 'm' && kind != 't' && kind != 'b' && kind != 'f')) {
     return false;
   }
   g_drag_kind = kind;
@@ -702,6 +756,10 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
                               juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(),
                               1, at != down);
     };
+    if (g_drag_kind == 'f') {
+      dragField(view, static_cast<int>(g_drag_x), g_drag_y);
+      return;
+    }
     const juce::Point<float> down(dx, dy), to(tx, ty);
     const auto mods = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier |
                                          (g_drag_cmd ? juce::ModifierKeys::commandModifier : 0));
@@ -877,7 +935,7 @@ int main(int argc, char** argv) {
         parse_guide(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--drag") == 0) {
         if (!parse_drag(argv[i + 1])) {
-          std::fprintf(stderr, "ink_bench: --drag wants p:I:X,Y, m:I:X,Y, t:I:VX,VY or b:I:X,Y\n");
+          std::fprintf(stderr, "ink_bench: --drag wants p:I:X,Y, m:I:X,Y, t:I:VX,VY, b:I:X,Y or f:I:F,PX\n");
           return 2;
         }
       } else if (std::strcmp(argv[i], "--octaves") == 0) {

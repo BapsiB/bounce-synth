@@ -3648,6 +3648,212 @@ void resting_loop_snaps() {
         "let go on the line: the setup holds a place that loops; the snap ends with the drag");
 }
 
+// The ball panel's fields dragged (field_snap.hpp), through each field's own mouse events, as
+// JUCE sends them.
+void field_drags() {
+  std::printf("-- the ball panel's fields, dragged\n");
+  using namespace bounce::plugin;
+  const auto factory = [](const char* name) {
+    LiveSetup s;
+    for (const auto& e : factory_presets()) {
+      if (e.name == name) {
+        SetupLoadReport report;
+        load_preset(e, s, report);
+      }
+    }
+    return s;
+  };
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const juce::Point<float> press(30.0f, 11.0f);
+  const auto ev = [&](juce::Component& c, float up, bool cmd = false) {
+    const juce::ModifierKeys mods(juce::ModifierKeys::leftButtonModifier |
+                                  (cmd ? juce::ModifierKeys::commandModifier : 0));
+    return juce::MouseEvent(source, press.translated(0.0f, -up), mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                            &c, &c, juce::Time::getCurrentTime(), press, juce::Time::getCurrentTime(),
+                            1, std::abs(up) >= 4.0f);
+  };
+  // (A juce::Component's, where these are public.)
+  const auto mouseDown = [&](juce::Component& c, float up) { c.mouseDown(ev(c, up)); };
+  const auto mouseDrag = [&](juce::Component& c, float up, bool cmd = false) { c.mouseDrag(ev(c, up, cmd)); };
+  const auto mouseUp = [&](juce::Component& c, float up) { c.mouseUp(ev(c, up)); };
+  const auto bits = [](double x, double y) {
+    return std::bit_cast<std::uint64_t>(x) == std::bit_cast<std::uint64_t>(y);
+  };
+  {
+    // Sunflower's ball 6, its speed typed off its arch, then Speed X alone dragged back.
+    const auto preset = factory("Sunflower");
+    const int b = 5;
+    const double want = preset.balls[static_cast<std::size_t>(b)].init.vx;
+    BounceAudioProcessor proc;
+    proc.loadPreset(preset);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    view.refreshParts();
+    view.selectBall(b);
+    auto* panel = find_titled<juce::Component>(view, "Ball information");
+    auto* speed = find_titled<juce::Label>(*panel, "Speed X");
+    auto* units = find_titled<juce::ComboBox>(*panel, "Speed units");
+    auto* shift = find_titled<juce::Label>(*panel, "Time shift");
+    auto* gravity = find_titled<juce::Label>(*panel, "Ball gravity");
+    check(panel && speed && units && shift && gravity, "the panel's fields are there");
+    if (!(panel && speed && units && shift && gravity)) return;
+    const auto ball = [&] {
+      view.handOverSetup();
+      return proc.getSetup().balls[static_cast<std::size_t>(b)];
+    };
+    const double rate = field_rate(BallField::Vx);
+    view.throwBall(b, want - 30.0 * rate, 0.0);
+    const auto typed = ball().init.vx;
+    mouseDown(*speed, 0.0f);
+    mouseDrag(*speed, 3.0f);
+    check(bits(ball().init.vx, typed), "a press that wobbles 3 px changes nothing");
+    mouseDrag(*speed, 15.0f);
+    const auto open = ball().init;
+    check(!view.fieldSnap().found && std::abs(open.vx - (typed + 15.0 * rate)) < rate &&
+              view.loopLabel().isEmpty() && view.ballPanelStatus() == "Single",
+          "dragged 15 px up: the speed follows the hand, nothing is caught");
+    mouseDrag(*speed, 27.0f);
+    const auto got = ball().init;
+    std::printf("editor_check: Speed X dragged to 3 px off the arch: vx %.12g (the preset's %.12g); "
+                "the panel says \"%s\", the field \"%s\", the paper \"%s\"\n",
+                got.vx, want, view.ballPanelStatus().toRawUTF8(), speed->getText().toRawUTF8(),
+                view.loopLabel().toRawUTF8());
+    check(view.fieldSnap().found && std::abs(got.vx - want) < 1e-9 && bits(got.vy, 0.0),
+          "Speed X alone, dragged near Sunflower's throw, lands on it");
+    check(view.ballPanelStatus() == "loop of 2 hits" &&
+              view.loopLabel() == "a loop of 2 hits, every 8 beats" && !view.pathsShown().empty() &&
+              view.pathsShown().front().path.closed(),
+          "the panel names the loop, and the paper's path closes");
+    mouseDrag(*speed, 37.0f);
+    check(view.fieldSnap().held && bits(ball().init.vx, got.vx), "held as the hand moves on, 7 px past it");
+    mouseDrag(*speed, 37.0f, true);
+    check(!view.fieldSnap().found && std::abs(ball().init.vx - (want + 7.0 * rate)) < rate &&
+              view.loopLabel().isEmpty(),
+          "with the command key the speed is the hand's: nothing caught, an open path");
+    view.modifierKeysChanged(juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier));
+    mouseDrag(*speed, 32.0f);
+    check(view.fieldSnap().found && std::abs(ball().init.vx - want) < 1e-9, "let go of the key: caught again");
+    mouseUp(*speed, 32.0f);
+    check(!view.setupPending() && std::abs(proc.getSetup().balls[static_cast<std::size_t>(b)].init.vx - want) < 1e-9 &&
+              !view.fieldSnap().found && !speed->isBeingEdited(),
+          "let go on it: the setup holds the throw, and no text editor opens");
+    // Typing never snaps. (A click that types: through the window, below.)
+    units->setSelectedId(2, juce::sendNotificationSync);
+    const double near = std::round((want + 0.03) / 15.0 * 1000.0) / 1000.0;
+    speed->setText(juce::String(near), juce::sendNotificationSync);
+    check(std::abs(ball().init.vx - want) > 1e-3, "a typed speed beside the throw stays as typed");
+    // The ball back on its arch, then its time shift: a third of its loop of 8 beats.
+    view.throwBall(b, want, 0.0);
+    const auto start = ball().motion.shift_beats;
+    const auto up = static_cast<float>((8.0 / 3.0 - start) / field_rate(BallField::Shift));
+    mouseDown(*shift, 0.0f);
+    mouseDrag(*shift, 10.0f);
+    mouseDrag(*shift, up + 3.0f);
+    const double third = ball().motion.shift_beats;
+    std::printf("editor_check: Time shift dragged from %.6g to %.15g; the panel says \"%s\"\n", start,
+                third, view.ballPanelStatus().toRawUTF8());
+    check(std::abs(third - 8.0 / 3.0) < 1e-9 && view.ballPanelStatus() == "1/3 loop later",
+          "Time shift catches a third of the ball's loop, and says so");
+    mouseUp(*shift, up + 3.0f);
+    // Its gravity, off and back: the path closes where it was.
+    mouseDown(*gravity, 0.0f);
+    mouseDrag(*gravity, 25.0f);
+    const auto heavy = ball().motion.gravity;
+    check(heavy > view.playGravity() * 1.2 && view.loopLabel().isEmpty(), "Ball gravity alone opens a thrown loop");
+    mouseDrag(*gravity, 4.0f);
+    check(std::abs(ball().motion.gravity - view.playGravity()) < 1e-9 &&
+              view.ballPanelStatus() == "loop of 2 hits",
+          "and catches the gravity at which it closes");
+    // Play while a field is held: the drag ends there.
+    proc.play();
+    view.refreshParts();
+    const auto before = proc.getSetup().balls[static_cast<std::size_t>(b)].motion.gravity;
+    mouseDrag(*gravity, 60.0f);
+    check(bits(proc.getSetup().balls[static_cast<std::size_t>(b)].motion.gravity, before) &&
+              !view.setupPending(),
+          "Play ends a field's drag: nothing can be dragged in play");
+    mouseUp(*gravity, 60.0f);
+  }
+  {
+    // Pendulum's first ball hangs over the centre: 3 : 2 with the main pulse at 9/4 of its
+    // gravity, still on its ball line; Position Y takes it off.
+    BounceAudioProcessor proc;
+    proc.loadPreset(factory("Pendulum"));
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    view.refreshParts();
+    view.selectBall(0);
+    auto* panel = find_titled<juce::Component>(view, "Ball information");
+    auto* gravity = find_titled<juce::Label>(*panel, "Ball gravity");
+    auto* y = find_titled<juce::Label>(*panel, "Position Y");
+    const double g = view.playGravity();
+    const auto up = static_cast<float>(std::log(2.25) / std::log(1.01));
+    mouseDown(*gravity, 0.0f);
+    mouseDrag(*gravity, 30.0f);
+    const auto none = view.ballPanelStatus();
+    mouseDrag(*gravity, up - 4.0f);
+    const auto words = view.ballPanelStatus();
+    mouseUp(*gravity, up - 4.0f);
+    const auto s = proc.getSetup();
+    std::printf("editor_check: Ball gravity dragged from %.6g to %.12g; the panel says \"%s\", then \"%s\"; "
+                "the paper \"%s\"\n", g, s.balls[0].motion.gravity, none.toRawUTF8(), words.toRawUTF8(),
+                view.loopLabel().toRawUTF8());
+    check(none == "On line" && words == "3 : 2 with the main pulse" && !s.balls[0].single &&
+              std::abs(s.balls[0].motion.gravity / (2.25 * g) - 1.0) < 1e-12,
+          "Ball gravity catches 3 : 2 with the main pulse; the ball stays on its line");
+    const auto at = panel->getPosition();
+    const int others = s.line_count;
+    const double y0 = s.balls[0].init.y0;
+    mouseDown(*y, 0.0f);
+    mouseDrag(*y, 40.0f);
+    const int b = view.selectedBall();
+    view.handOverSetup();
+    auto moved = proc.getSetup();
+    check(b >= 0 && moved.balls[static_cast<std::size_t>(b)].single && moved.line_count == others - 1 &&
+              std::abs(moved.balls[static_cast<std::size_t>(b)].init.y0 - (y0 + 0.5)) < 0.011,
+          "Position Y dragged takes the ball off its line, and moves it");
+    mouseDrag(*y, 80.0f);
+    view.handOverSetup();
+    moved = proc.getSetup();
+    check(view.selectedBall() == b && panel->getPosition() == at && moved.line_count == others - 1 &&
+              std::abs(moved.balls[static_cast<std::size_t>(b)].init.y0 - (y0 + 1.0)) < 0.011,
+          "the same drag goes on with the freed ball, the panel still under the hand");
+    mouseUp(*y, 80.0f);
+  }
+  {
+    // The same through the window, as the mouse's events come from macOS: Speed X dragged onto
+    // Sunflower's throw and let go, then clicked: typed.
+    const auto preset = factory("Sunflower");
+    const int b = 5;
+    const double want = preset.balls[static_cast<std::size_t>(b)].init.vx;
+    BounceAudioProcessor proc;
+    proc.loadPreset(preset);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    TopWindow window(*ed);
+    if (!window.onScreen()) {
+      std::printf("editor_check: the window is not on screen: no field dragged through it\n");
+      return;
+    }
+    view.refreshParts();
+    view.throwBall(b, want - 30.0 * field_rate(BallField::Vx), 0.0);
+    view.selectBall(b);
+    view.refreshParts();
+    auto* panel = find_titled<juce::Component>(view, "Ball information");
+    auto* speed = find_titled<juce::Label>(*panel, "Speed X");
+    const auto at = view.getLocalPoint(speed, juce::Point<float>(30.5f, 11.5f));
+    window.drag(at, at.translated(0.0f, -32.0f));
+    const double vx = proc.getSetup().balls[static_cast<std::size_t>(b)].init.vx;
+    std::printf("editor_check: through the window, Speed X dragged 32 px up: vx %.12g; the panel says \"%s\"\n",
+                vx, view.ballPanelStatus().toRawUTF8());
+    check(std::abs(vx - want) < 1e-9 && !speed->isBeingEdited() && panel->isVisible(),
+          "through the window: Speed X dragged lands on Sunflower's throw");
+    window.clicks(at, 1);
+    check(speed->isBeingEdited(), "through the window: a click on the field types");
+    speed->hideEditor(true);
+  }
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   ball_information();
@@ -3674,6 +3880,7 @@ int main() {
   single_balls();
   loop_snaps();
   resting_loop_snaps();
+  field_drags();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

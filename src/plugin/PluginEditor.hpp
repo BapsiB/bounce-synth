@@ -8,6 +8,7 @@
 #include "ink_parts.hpp"
 #include "line_edit.hpp"
 #include "line_shapes.hpp"
+#include "field_snap.hpp"
 #include "loop_snap.hpp"
 #include "note_guide.hpp"
 #include "paper_room.hpp"
@@ -249,6 +250,10 @@ public:
   // The loop snap of the ball drag under way (loop_snap.hpp): found when the throw or the
   // place under the hand was drawn to a value that closes the ball's path.
   const LoopSnap& loopSnap() const noexcept { return loop_snap_; }
+  // What the ball panel says beside the ball's name, and what the field being dragged caught
+  // (field_snap.hpp).
+  juce::String ballPanelStatus() const;
+  const FieldSnap& fieldSnap() const;
   // The first flight of the path shown (`hit` false when none is shown, or it meets no line).
   FirstFlight flightShown() const;
   int flightBall() const noexcept { return path_ball_; }
