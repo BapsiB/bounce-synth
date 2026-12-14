@@ -22,11 +22,9 @@ And pure chaos, with the Glass preset:
 
 ## Listen
 
-Bounce sends MIDI and makes no sound itself. These recordings use it to play other instruments.
+Bounce sends MIDI and makes no sound itself. In this video it plays another instrument. Click the picture to watch it with sound (35 seconds).
 
-- [Sample 1](assets/audio/sample-1.mp3?raw=true) (0:28)
-- [Sample 2](assets/audio/sample-2.mp3?raw=true) (0:28)
-- [Sample 3](assets/audio/sample-3.mp3?raw=true) (0:36)
+[![Play the demo: four balls bouncing in a bowl](assets/video/demo.webp)](assets/video/demo.mp4)
 
 ## Build
 
