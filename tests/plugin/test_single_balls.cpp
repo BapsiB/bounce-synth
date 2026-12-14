@@ -493,3 +493,49 @@ TEST_CASE("Independent ball lines keep their placement through edits, saves and 
   place_balls(want, 3);
   CHECK(same_balls(s.balls, want.balls));
 }
+
+TEST_CASE("Ball gravity and shift follow the ball through line edits and saved state") {
+  auto s = test::make_bowl(3, 10.0);
+  const BallMotion motion{-0.375, 12.5};
+  s.balls[1].motion = motion;
+  s.setLineEnd(0, 0, {-4, 6});
+  CHECK(s.balls[1].motion == motion);
+  int b = -1;
+  REQUIRE(take_off_line(s, 1, {1, 5}, b) == BallEditResult::Done);
+  CHECK(s.balls[0].motion == BallMotion{});
+  CHECK(s.balls[1].motion == BallMotion{});
+  CHECK(s.balls[b].motion == motion);
+  REQUIRE(add_ball_line(s, {-3, 4}, {3, 4}) == BallEditResult::Done);
+  s.balls[2].motion.shift_beats = 0.25;
+  REQUIRE(change_line_balls(s, 0, 1) == BallEditResult::Done);
+  CHECK(s.balls[3].motion.shift_beats == 0.25);
+  CHECK(s.balls[4].motion == motion);
+  LiveSetup back;
+  SetupLoadReport report;
+  REQUIRE(parse_setup_json(setup_to_json(s), back, report));
+  CHECK(report.notes.empty());
+  CHECK(back.balls[3].motion.shift_beats == 0.25);
+  CHECK(back.balls[4].motion == motion);
+  REQUIRE(return_to_line(back, 4, 0) == BallEditResult::Done);
+  CHECK(back.balls[3].motion == motion);
+  CHECK(back.balls[4].motion.shift_beats == 0.25);
+  reset_balls(back);
+  for (const auto& ball : back.balls) CHECK(ball.motion == BallMotion{});
+}
+
+TEST_CASE("Automated ball counts restore motion on each line") {
+  auto s = test::make_bowl(2, 10.0);
+  REQUIRE(add_ball_line(s, {-3, 5}, {3, 5}) == BallEditResult::Done);
+  s.balls[0].motion.gravity = 7.0;
+  s.balls[1].motion.gravity = 8.0;
+  s.balls[2].motion.gravity = 9.0;
+  LivePlayback pb;
+  pb.reset(s);
+  pb.restart_with(11.0, 1);
+  CHECK(pb.motion(0, 0).gravity == 9.0);
+  pb.restart_with(11.0, 4);
+  CHECK(pb.motion(0, 0).gravity == 7.0);
+  CHECK(pb.motion(1, 0).gravity == 8.0);
+  CHECK(pb.motion(2, 0).gravity == 11.0);
+  CHECK(pb.motion(3, 0).gravity == 9.0);
+}

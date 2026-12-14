@@ -157,6 +157,10 @@ inline double lock_gravity(double height, double fall_beats) {
 // Physics seconds per second while locked at `bpm`.
 inline double lock_time_scale(double bpm) { return bpm / kLockReferenceBpm; }
 
+inline double beats_per_physics_second(bool locked, double bpm) {
+  return (locked ? kLockReferenceBpm : bpm) / 60.0;
+}
+
 // Physics time ↔ the host's beats (quarter notes): ppq = ppq0 + (t − t0) × beats_per_t.
 // Moved on (rebase) when beats_per_t changes, so it stays continuous.
 struct BeatClock {

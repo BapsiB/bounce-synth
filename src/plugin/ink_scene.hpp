@@ -57,6 +57,7 @@ struct BallSpot {
   double x = 0.0;
   double y = 0.0;
   bool settled = false; // drawn paler
+  double gravity = 0.0; // zero uses Motion's gravity for the trace
 };
 
 // Cuicui's seeded generator (drawings.js, mulberry32): the same grains at every open.

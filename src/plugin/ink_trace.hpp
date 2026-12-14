@@ -76,12 +76,13 @@ private:
   };
   struct Span {
     Point a, b;
+    double gravity;
   };
 
   void pop(InkBuffer& buffer) noexcept;
   void lift_old(InkBuffer& buffer) noexcept;
-  void reach(int ball, double t, double x, double y);
-  void lay(InkBuffer& buffer, const View& view, double gravity);
+  void reach(int ball, double t, double x, double y, double gravity);
+  void lay(InkBuffer& buffer, const View& view);
 
   std::vector<float> x_, y_; // the ring, canvas px
   int head_ = 0;

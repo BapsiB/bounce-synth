@@ -216,7 +216,8 @@ void RtEngine::start_from_params(const RtParamValues& v, int sample, double ppq,
     staged_ = nullptr;
   }
   RtProgram& p = *live_;
-  p.playback.restart_with(gravity_for(p, v.gravity), v.ball_count);
+  p.playback.restart_with(gravity_for(p, v.gravity), v.ball_count,
+                          beats_per_physics_second(lock_active(p), bpm_));
   p.notes.reset();
   p.rewind(ppq);
   running_ = true;
@@ -269,7 +270,7 @@ void RtEngine::apply_param_values() noexcept {
     pb.set_gravity(g);
   } else if (pb.at_start() && live_->play_time == 0.0 &&
              (g != pb.start_gravity() || clamp_line_count(v.ball_count) != pb.ball_count())) {
-    pb.restart_with(g, v.ball_count);
+    pb.restart_with(g, v.ball_count, beats_per_physics_second(lock_active(*live_), bpm_));
   }
 }
 
@@ -283,7 +284,7 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   const TempoSettings tempo = tempo_settings();
   const bool locked = lock_active(p);
   const double scale = locked ? lock_time_scale(bpm_) : 1.0;
-  const double beats_per_t = locked ? kLockReferenceBpm / 60.0 : bpm_ / 60.0;
+  const double beats_per_t = beats_per_physics_second(locked, bpm_);
   if (p.rate != sample_rate || p.scale != scale) {
     // A new sample rate or clock speed: count from here (play_time keeps its value).
     p.base_time = p.play_time;
@@ -450,6 +451,7 @@ void RtEngine::write_display() noexcept {
   d.ball_count = p.playback.ball_count();
   for (int i = 0; i < d.ball_count; ++i) {
     d.poses[static_cast<std::size_t>(i)] = p.playback.pose(i, p.play_time);
+    d.motion[static_cast<std::size_t>(i)] = p.playback.motion(i, p.play_time);
   }
   display_.publish();
 }

@@ -212,7 +212,7 @@ public:
   // drawn dotted down to its first hit. Double-click a single ball: removed (Balls one fewer);
   // its head: at rest. Alt-double-click (or Enter): x and y, or the throw's vx and vy. On the
   // keyboard: "The balls" on the Tab path (after the line's points): Left / Right choose a
-  // single ball, Shift the throw too; Enter types; Delete removes the ball or stops the throw;
+  // ball, Shift the throw too; Enter types; Delete removes a single ball or stops the throw;
   // + takes the line's last ball off. Tools call these as the mouse and keys do; true when
   // the setup changed.
   bool takeBallOff(int ball, double wx, double wy);
@@ -375,10 +375,12 @@ private:
   class LinePoints;
   LinePoints* line_points_ = nullptr;
   int selected_middle_ = -1; // B7.7: a piece's middle handle chosen (−1: none)
-  int selected_ball_ = -1;     // B7.9: a single ball chosen (−1: none)
+  int selected_ball_ = -1;     // line ball or single ball (−1: none)
   bool selected_throw_ = false; // B7.9: its throw (the arrow's head) rather than its place
   class BallKeys;
   BallKeys* ball_keys_ = nullptr;
+  class BallPanel;
+  BallPanel* ball_panel_ = nullptr;
   FirstFlight flight_{};  // B7.9: drawn while a throw is dragged
   int flight_ball_ = -1;
   int drop_line_ = -1;

@@ -119,6 +119,7 @@ struct DisplaySnapshot {
   int collision_count = 0;
   int ball_count = 0;
   std::array<LiveBallPose, kMaxLiveBalls> poses{};
+  std::array<LiveMotion, kMaxLiveBalls> motion{};
   // B1.4: who drives the transport, and where the host is.
   bool host_in_charge = false;
   bool host_playing = false;

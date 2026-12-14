@@ -200,7 +200,10 @@ void fill_lines(LiveSetup& s) {
   int id = 0;
   auto fill = [&](BallLine line) {
     for (int i = 0; i < line.count; ++i) {
-      s.balls[static_cast<std::size_t>(id)] = placed_ball(line, i, id, s.gravity);
+      auto& slot = s.balls[static_cast<std::size_t>(id)];
+      const auto motion = slot.single ? BallMotion{} : slot.motion;
+      slot = placed_ball(line, i, id, s.gravity);
+      slot.motion = motion;
       ++id;
     }
   };
@@ -221,7 +224,6 @@ namespace {
 // renumbered on from the line's). The same arithmetic as LivePlayback::restart_with.
 void build_balls(LiveSetup& setup, int line, const LiveBallSpec* singles, int k) {
   setup.line_count = line;
-  setup.balls.clear();
   setup.balls.reserve(static_cast<std::size_t>(line + k));
   setup.balls.resize(static_cast<std::size_t>(line));
   fill_lines(setup);
@@ -244,6 +246,33 @@ std::vector<LiveBallSpec> all_singles(const LiveSetup& setup) {
   }
   out.insert(out.end(), setup.spare_singles.begin(), setup.spare_singles.end());
   return out;
+}
+
+// Extra lines have priority when the host lowers Balls. In this order the
+// surviving slots are always a prefix, even as the primary line changes size.
+using LineMotion = std::array<BallMotion, kMaxLiveBalls>;
+
+LineMotion line_motion(const LiveSetup& s) {
+  LineMotion result{};
+  const int primary = s.ballLine(0).count;
+  const int n = std::min({s.line_count, static_cast<int>(s.balls.size()), kMaxLiveBalls});
+  for (int j = 0; j < n; ++j) {
+    const auto& b = s.balls[static_cast<std::size_t>((j + primary) % n)];
+    if (!b.single) result[static_cast<std::size_t>(j)] = b.motion;
+  }
+  return result;
+}
+
+void place_count(LiveSetup& s, int n, const std::vector<LiveBallSpec>& singles,
+                 const LineMotion& motion) {
+  const int k = std::min(static_cast<int>(singles.size()), n);
+  build_balls(s, n - k, singles.data(), k);
+  const int primary = s.ballLine(0).count;
+  for (int j = 0; j < s.line_count; ++j) {
+    s.balls[static_cast<std::size_t>((j + primary) % s.line_count)].motion =
+        motion[static_cast<std::size_t>(j)];
+  }
+  s.spare_singles.assign(singles.begin() + k, singles.end());
 }
 } // namespace
 
@@ -279,10 +308,7 @@ void place_balls(LiveSetup& setup, int total) {
   if (n == static_cast<int>(setup.balls.size())) {
     return;
   }
-  const auto singles = all_singles(setup);
-  const int k = std::min(static_cast<int>(singles.size()), n);
-  build_balls(setup, n - k, singles.data(), k);
-  setup.spare_singles.assign(singles.begin() + k, singles.end());
+  place_count(setup, n, all_singles(setup), line_motion(setup));
 }
 
 void sync_shared_controls(LiveSetup& setup) {
@@ -493,13 +519,23 @@ std::string setup_to_json(const LiveSetup& setup) {
   }
   out << "    ]\n";
   out << "  },\n";
+  auto write_motion = [&](const BallMotion& motion) {
+    if (motion.shift_beats != 0.0) {
+      out << ", \"shift_beats\": " << fmt_num(motion.shift_beats);
+    }
+    if (motion.gravity > 0.0) {
+      out << ", \"gravity\": " << fmt_num(motion.gravity);
+    }
+  };
   out << "  \"balls\": [\n";
   for (std::size_t i = 0; i < setup.balls.size(); ++i) {
     const auto& b = setup.balls[i];
     out << "    {\"ball_id\": " << b.ball_id << ", \"x\": " << fmt_num(b.init.x0)
         << ", \"y\": " << fmt_num(b.init.y0) << ", \"vx\": " << fmt_num(b.init.vx)
         << ", \"vy\": " << fmt_num(b.init.vy) << ", \"restitution\": " << fmt_num(b.restitution)
-        << (b.single ? ", \"single\": true" : "") << "}";
+        << (b.single ? ", \"single\": true" : "");
+    write_motion(b.motion);
+    out << "}";
     if (i + 1 < setup.balls.size()) {
       out << ",";
     }
@@ -513,8 +549,9 @@ std::string setup_to_json(const LiveSetup& setup) {
       const auto& b = setup.spare_singles[i];
       out << "    {\"x\": " << fmt_num(b.init.x0) << ", \"y\": " << fmt_num(b.init.y0)
           << ", \"vx\": " << fmt_num(b.init.vx) << ", \"vy\": " << fmt_num(b.init.vy)
-          << ", \"restitution\": " << fmt_num(b.restitution) << "}"
-          << (i + 1 < setup.spare_singles.size() ? "," : "") << "\n";
+          << ", \"restitution\": " << fmt_num(b.restitution);
+      write_motion(b.motion);
+      out << "}" << (i + 1 < setup.spare_singles.size() ? "," : "") << "\n";
     }
     out << "  ]";
   }
@@ -1164,7 +1201,7 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
   }
 
   // One ball of "balls" or "spare_singles"; false when unusable.
-  const auto read_ball = [](const JsonValue& bv, LiveBallSpec& ball) {
+  const auto read_ball = [&](const JsonValue& bv, LiveBallSpec& ball) {
     if (!finite_number(bv.get("x"), ball.init.x0) || !finite_number(bv.get("y"), ball.init.y0)) {
       return false;
     }
@@ -1186,6 +1223,22 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     }
     if (const JsonValue* v = bv.get("single"); v != nullptr && v->kind == JsonValue::Kind::Bool) {
       ball.single = v->boolean; // B7.9
+    }
+    if (const auto* v = bv.get("shift_beats")) {
+      double beats = 0.0;
+      if (finite_number(v, beats) && std::abs(beats) <= kMaxShiftBeats) {
+        ball.motion.shift_beats = beats;
+      } else {
+        note("invalid ball time shift, using zero");
+      }
+    }
+    if (const auto* v = bv.get("gravity")) {
+      double g = 0.0;
+      if (finite_number(v, g) && g >= kMinBallGravity && g <= kMaxBallGravity) {
+        ball.motion.gravity = g;
+      } else {
+        note("invalid ball gravity, following Motion");
+      }
     }
     return true;
   };
@@ -1303,65 +1356,302 @@ bool load_setup_json(const std::string& path, LiveSetup& setup, std::string& err
   return true;
 }
 
-std::span<const bounce::live::LiveBallSpec> LivePlayback::collect_launches() {
-  const auto count = std::min(setup_.balls.size(), launches_.size());
-  for (std::size_t i = 0; i < count; ++i) {
-    const auto& ball = setup_.balls[i];
-    launches_[i] = {ball.ball_id, ball.init, ball.restitution};
+// A vertical elastic bounce on a horizontal surface repeats forever. Check the
+// actual reflection (an initially vertical drop onto a slope is not periodic).
+// The supplied clock contains just this ball and is rewound on return.
+static double vertical_period(bounce::live::LivePlayback& clock) {
+  const auto initial = clock.state(0);
+  if (initial.init.vx != 0.0 || initial.restitution != 1.0 || !(initial.init.g > 0.0)) {
+    return 0.0;
   }
-  return {launches_.data(), count};
+  clock.advance_to(0.0);
+  double first = 0.0;
+  if (!clock.peek_next_event_time(first)) {
+    return 0.0;
+  }
+  clock.advance_to(first);
+  const auto after = clock.state(0);
+  const bool repeats = clock.event_count() == 1 && !after.settled &&
+                       after.init.vx == 0.0 && after.init.vy > 0.0;
+  clock.restart();
+  return repeats ? 2.0 * after.init.vy / initial.init.g : 0.0;
+}
+
+double vertical_bounce_period(const LiveSetup& setup, int index, double global_gravity) {
+  if (index < 0 || index >= static_cast<int>(setup.balls.size())) {
+    return 0.0;
+  }
+  const auto& b = setup.balls[static_cast<std::size_t>(index)];
+  bounce::live::LivePlayback clock;
+  clock.reset({setup.curve, b.motion.gravity_for(global_gravity),
+               {{b.ball_id, b.init, b.restitution}}});
+  return vertical_period(clock);
+}
+
+void LivePlayback::launch() {
+  individual_count_ = 0;
+  total_ = recorded_ = dropped_ = 0;
+  time_ = 0.0;
+  std::size_t shared = 0;
+  for (std::size_t i = 0; i < std::min(setup_.balls.size(), launches_.size()); ++i) {
+    const auto& b = setup_.balls[i];
+    const bounce::live::LiveBallSpec spec{b.ball_id, b.init, b.restitution};
+    if (b.motion == BallMotion{}) {
+      route_[i] = static_cast<int>(shared);
+      launches_[shared++] = spec;
+      continue;
+    }
+    auto& track = individual_[static_cast<std::size_t>(individual_count_++)];
+    route_[i] = -individual_count_;
+    track.gravity = b.motion.gravity;
+    track.clock.restart_with(b.motion.gravity_for(setup_.gravity), {&spec, 1});
+    track.offset = -b.motion.shift_beats / beats_per_second_;
+    if (track.offset == 0.0) {
+      continue;
+    }
+    const double period = vertical_period(track.clock);
+    if (period > 0.0) {
+      track.offset = std::fmod(track.offset, period);
+      if (track.offset < 0.0) {
+        track.offset += period;
+      }
+    }
+    // A non-repeating flight can wait at its launch point. For an advance,
+    // consume earlier contacts silently, keeping a downbeat hit for sample zero.
+    if (track.offset > 0.0) {
+      track.clock.advance_to(std::max(0.0, track.offset - 1e-12));
+      track.clock.clear_diag_events();
+    }
+  }
+  physics_.restart_with(setup_.gravity, {launches_.data(), shared});
 }
 
 void LivePlayback::reset(const LiveSetup& setup) {
   setup_ = setup;
+  singles_ = all_singles(setup_);
+  line_motion_ = line_motion(setup_);
   setup_.balls.reserve(kMaxLiveBalls);
-  setup_.spare_singles.reserve(kMaxLiveBalls);
+  setup_.spare_singles.reserve(singles_.size());
   sync_shared_controls(setup_);
   pitch_map_ = sanitized(setup_.pitch);
   note_shape_ = sanitized(setup_.notes);
   lock_ref_ = tempo_lock_reference(setup_);
-  const auto launches = collect_launches();
-  physics_.reset({setup_.curve, setup_.gravity, {launches.begin(), launches.end()}});
+  beats_per_second_ = beats_per_physics_second(setup.tempo.lock && lock_ref_.ok(),
+                                               sanitized(setup.tempo).bpm);
+  const auto custom = [](const LiveBallSpec& b) { return b.motion != BallMotion{}; };
+  const auto count = std::count_if(setup.balls.begin(), setup.balls.end(), custom) +
+                     std::count_if(setup.spare_singles.begin(), setup.spare_singles.end(), custom);
+  individual_.resize(static_cast<std::size_t>(count));
+  const bounce::live::LiveSetup empty{setup_.curve, setup_.gravity, {}};
+  physics_.reset(empty);
+  for (auto& track : individual_) {
+    track.clock.reset(empty);
+  }
+  launch();
 }
 
-void LivePlayback::restart_with(double gravity, int ball_total) {
+void LivePlayback::restart_with(double gravity, int ball_total, double beats_per_second) {
   const int n = clamp_line_count(ball_total);
   const bool same_balls = n == static_cast<int>(setup_.balls.size());
-  if (same_balls && gravity == setup_.gravity && at_start() && gravity_now() == gravity) {
+  const bool same_clock = individual_count_ == 0 || beats_per_second == beats_per_second_;
+  beats_per_second_ = beats_per_second;
+  if (same_balls && same_clock && gravity == setup_.gravity && at_start() && gravity_now() == gravity) {
     return; // nothing to change: keep the contacts already solved
   }
   setup_.gravity = gravity;
   if (!same_balls) {
-    // place_balls()'s arithmetic, within the capacity reserved by reset(): no allocation.
-    // B7.9: every single ball, in play first, then those out of play.
-    int singles = 0;
-    for (const auto& b : setup_.balls) {
-      if (b.single && singles < kMaxLiveBalls) {
-        scratch_[static_cast<std::size_t>(singles++)] = b;
-      }
-    }
-    for (const auto& b : setup_.spare_singles) {
-      if (singles < kMaxLiveBalls) {
-        scratch_[static_cast<std::size_t>(singles++)] = b;
-      }
-    }
-    const int k = std::min(singles, n);
-    const int line = n - k;
-    setup_.line_count = line;
-    setup_.balls.resize(static_cast<std::size_t>(n));
-    fill_lines(setup_);
-    for (int j = 0; j < k; ++j) {
-      auto& b = setup_.balls[static_cast<std::size_t>(line + j)];
-      b = scratch_[static_cast<std::size_t>(j)];
-      b.ball_id = line + j;
-      b.single = true;
-    }
-    setup_.spare_singles.resize(static_cast<std::size_t>(singles - k));
-    for (int j = k; j < singles; ++j) {
-      setup_.spare_singles[static_cast<std::size_t>(j - k)] = scratch_[static_cast<std::size_t>(j)];
+    place_count(setup_, n, singles_, line_motion_);
+  }
+  launch();
+}
+
+void LivePlayback::restart() {
+  if (individual_count_ == 0) {
+    physics_.restart();
+  } else {
+    launch();
+  }
+}
+
+void LivePlayback::set_gravity(double g) {
+  physics_.set_gravity(g);
+  for (int i = 0; i < individual_count_; ++i) {
+    auto& track = individual_[static_cast<std::size_t>(i)];
+    if (track.gravity == 0.0) {
+      track.clock.set_gravity(g);
     }
   }
-  physics_.restart_with(gravity, collect_launches());
+}
+
+void LivePlayback::prime() {
+  physics_.prime();
+  for (int i = 0; i < individual_count_; ++i) {
+    individual_[static_cast<std::size_t>(i)].clock.prime();
+  }
+}
+
+int LivePlayback::presolve(int max_solves) {
+  int done = physics_.presolve(max_solves);
+  for (int i = 0; i < individual_count_ && done < max_solves; ++i) {
+    done += individual_[static_cast<std::size_t>(i)].clock.presolve(max_solves - done);
+  }
+  return done;
+}
+
+LiveBallPose LivePlayback::pose(int index, double t) const {
+  if (index < 0 || index >= ball_count()) {
+    return {};
+  }
+  const int route = route_[static_cast<std::size_t>(index)];
+  if (route >= 0) {
+    return physics_.pose(route, t);
+  }
+  const auto& track = individual_[static_cast<std::size_t>(-route - 1)];
+  return track.clock.pose(0, std::max(0.0, t + track.offset));
+}
+
+LiveMotion LivePlayback::motion(int index, double t) const {
+  if (index < 0 || index >= ball_count()) {
+    return {};
+  }
+  const int route = route_[static_cast<std::size_t>(index)];
+  const auto* clock = &physics_;
+  if (route < 0) {
+    const auto& track = individual_[static_cast<std::size_t>(-route - 1)];
+    clock = &track.clock;
+    t += track.offset;
+  }
+  const auto state = clock->state(std::max(0, route));
+  if (t < 0.0 || state.settled) {
+    return {0.0, 0.0, state.init.g, t < 0.0};
+  }
+  return {state.init.vx, state.init.vy - state.init.g * (t - state.abs_time), state.init.g};
+}
+
+bounce::live::LiveBallDebug LivePlayback::debug_ball(int index) const {
+  if (index < 0 || index >= ball_count()) {
+    return {};
+  }
+  const int route = route_[static_cast<std::size_t>(index)];
+  if (route >= 0) {
+    return physics_.debug_ball(route);
+  }
+  const auto& track = individual_[static_cast<std::size_t>(-route - 1)];
+  auto state = track.clock.debug_ball(0);
+  state.abs_time -= track.offset;
+  return state;
+}
+
+int LivePlayback::advance_to(double t) {
+  if (!individual_count_) {
+    return physics_.advance_to(t);
+  }
+  if (t < time_ - 1e-15) {
+    restart();
+  }
+  time_ = t;
+  const int begin = recorded_;
+  // Merge into transport time before the beat grid, next-hit lengths, or display see
+  // a contact. Use the same tie break as the engine, with no audio-thread allocation.
+  auto advance = [&](bounce::live::LivePlayback& clock, double offset) {
+    if (t + offset < 0.0) {
+      return;
+    }
+    clock.clear_diag_events();
+    if (clock.advance_to(t + offset) == 0) {
+      return;
+    }
+    const auto hits = clock.diag_events();
+    const auto points = clock.diag_hit_points();
+    std::array<double, kMaxStepsPerAdvance> next;
+    clock.diag_next_hits(next);
+    for (std::size_t i = 0; i < hits.size(); ++i) {
+      auto hit = hits[i];
+      hit.t -= offset;
+      if (hit.t < -1e-12) {
+        continue;
+      }
+      hit.t = std::max(0.0, hit.t);
+      std::size_t at = static_cast<std::size_t>(recorded_);
+      while (at > static_cast<std::size_t>(begin)) {
+        const auto& prev = events_[at - 1];
+        if (prev.t < hit.t || (prev.t == hit.t && prev.ball_id <= hit.ball_id)) {
+          break;
+        }
+        if (at < events_.size()) {
+          events_[at] = prev;
+          points_[at] = points_[at - 1];
+          next_[at] = next_[at - 1];
+        }
+        --at;
+      }
+      if (at < events_.size()) {
+        events_[at] = hit;
+        points_[at] = points[i];
+        next_[at] = next[i] - offset;
+      }
+      if (recorded_ < kMaxStepsPerAdvance) {
+        ++recorded_;
+      } else {
+        ++dropped_;
+      }
+    }
+  };
+  advance(physics_, 0.0);
+  for (int i = 0; i < individual_count_; ++i) {
+    auto& track = individual_[static_cast<std::size_t>(i)];
+    advance(track.clock, track.offset);
+  }
+  for (int i = begin; i < recorded_; ++i) {
+    auto& hit = events_[static_cast<std::size_t>(i)];
+    hit.seq = total_++;
+    last_ = hit;
+  }
+  return recorded_ - begin;
+}
+
+bool LivePlayback::peek_next_event_time(double& out) const {
+  bool found = physics_.peek_next_event_time(out);
+  for (int i = 0; i < individual_count_; ++i) {
+    const auto& track = individual_[static_cast<std::size_t>(i)];
+    double t = 0.0;
+    if (track.clock.peek_next_event_time(t) && (!found || t - track.offset < out)) {
+      found = true;
+      out = t - track.offset;
+    }
+  }
+  return found;
+}
+
+const bounce::core::events::CollisionEvent* LivePlayback::last_event() const {
+  return individual_count_ ? (total_ ? &last_ : nullptr) : physics_.last_event();
+}
+
+void LivePlayback::clear_diag_events() {
+  physics_.clear_diag_events();
+  recorded_ = dropped_ = 0;
+}
+
+std::span<const bounce::core::events::CollisionEvent> LivePlayback::diag_events() const {
+  if (!individual_count_) {
+    return physics_.diag_events();
+  }
+  return {events_.data(), static_cast<std::size_t>(recorded_)};
+}
+
+std::span<const bounce::live::LiveHitPoint> LivePlayback::diag_hit_points() const {
+  if (!individual_count_) {
+    return physics_.diag_hit_points();
+  }
+  return {points_.data(), static_cast<std::size_t>(recorded_)};
+}
+
+void LivePlayback::diag_next_hits(std::span<double> out) const {
+  if (!individual_count_) {
+    physics_.diag_next_hits(out);
+  } else {
+    std::copy_n(next_.begin(), std::min(out.size(), static_cast<std::size_t>(recorded_)), out.begin());
+  }
 }
 
 } // namespace bounce::plugin

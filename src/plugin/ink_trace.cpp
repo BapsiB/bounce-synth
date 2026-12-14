@@ -74,7 +74,7 @@ void OrbitTrace::lift_old(InkBuffer& buffer) noexcept {
 
 // Ball `ball` was at (x, y) at time t: the flight from its last known place to here is one
 // span to print. A place older than the last one known is ignored.
-void OrbitTrace::reach(int ball, double t, double x, double y) {
+void OrbitTrace::reach(int ball, double t, double x, double y, double gravity) {
   Point& p = last_[static_cast<std::size_t>(ball)];
   if (!finite3(t, x, y)) {
     p.on = false;
@@ -84,7 +84,8 @@ void OrbitTrace::reach(int ball, double t, double x, double y) {
     return;
   }
   if (p.on && t > p.t && n_spans_ < kSpanCap) {
-    spans_[static_cast<std::size_t>(n_spans_++)] = {p, {true, t, x, y}};
+    spans_[static_cast<std::size_t>(n_spans_++)] =
+        {p, {true, t, x, y}, std::isfinite(gravity) ? gravity : 0.0};
   }
   p = {true, t, x, y};
 }
@@ -131,20 +132,21 @@ void OrbitTrace::update(InkBuffer& buffer, const View& view, const Motion& motio
     for (int i = 0; i < n_strikes; ++i) {
       const Strike& h = strikes[i];
       if (h.ball >= 0 && h.ball < count && h.t <= motion.t) {
-        reach(h.ball, h.t, h.x, h.y);
+        reach(h.ball, h.t, h.x, h.y, h.gravity);
       }
     }
     for (int i = 0; i < count; ++i) {
       if (balls[i].settled) {
         last_[static_cast<std::size_t>(i)].on = false; // at rest: no flight to print
       } else {
-        reach(i, motion.t, balls[i].x, balls[i].y);
+        reach(i, motion.t, balls[i].x, balls[i].y,
+              balls[i].gravity > 0.0 ? balls[i].gravity : motion.gravity);
       }
     }
     for (int i = 0; i < n_strikes; ++i) {
       const Strike& h = strikes[i];
       if (h.ball >= 0 && h.ball < count && h.t > motion.t) {
-        reach(h.ball, h.t, h.x, h.y);
+        reach(h.ball, h.t, h.x, h.y, h.gravity);
       }
     }
     for (std::size_t i = static_cast<std::size_t>(count); i < last_.size(); ++i) {
@@ -159,19 +161,18 @@ void OrbitTrace::update(InkBuffer& buffer, const View& view, const Motion& motio
 
   lift_old(buffer);
   if (n_spans_ > 0) {
-    lay(buffer, view, motion.gravity);
+    lay(buffer, view);
   }
 }
 
 // Each span is one free flight: the parabola through its two places in the time between
 // them. Grains are laid along it about kTraceStep px apart (further when the frame has more
 // arc than kTraceGrainsPerFrame grains cover), each at a random point of its stretch.
-void OrbitTrace::lay(InkBuffer& buffer, const View& view, double gravity) {
+void OrbitTrace::lay(InkBuffer& buffer, const View& view) {
   if (!(view.width > 0.0) || !(view.height > 0.0) || !(view.x_max > view.x_min) ||
       !(view.y_max > view.y_min)) {
     return;
   }
-  const double g = std::isfinite(gravity) ? gravity : 0.0;
   const double kx = view.width / (view.x_max - view.x_min);
   const double ky = view.height / (view.y_max - view.y_min);
   const double k = buffer.density();
@@ -181,7 +182,7 @@ void OrbitTrace::lay(InkBuffer& buffer, const View& view, double gravity) {
   auto length = [&](const Span& s) {
     const double d = s.b.t - s.a.t;
     return std::hypot((s.b.x - s.a.x) * kx, (s.b.y - s.a.y) * ky) +
-           std::abs(g) * ky * d * d / 4.0;
+           std::abs(s.gravity) * ky * d * d / 4.0;
   };
   double total = 0.0;
   for (int i = 0; i < n_spans_; ++i) {
@@ -193,6 +194,7 @@ void OrbitTrace::lay(InkBuffer& buffer, const View& view, double gravity) {
 
   for (int i = 0; i < n_spans_; ++i) {
     const Span& s = spans_[static_cast<std::size_t>(i)];
+    const double g = s.gravity;
     const double l = length(s);
     if (!std::isfinite(l)) {
       continue;

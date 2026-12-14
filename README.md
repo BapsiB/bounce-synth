@@ -3,6 +3,29 @@
 Bounce turns simulated impacts into MIDI. The synth owns setup and preset files,
 editable ball placement, host transport, sample scheduling, and the editor.
 
+## Ball controls
+
+Click a ball to see its gravity, position, speed and time shift. Click a value
+while stopped to edit it. During playback the panel shows live values. Click
+empty space or press Escape to close it.
+
+- Gravity follows Motion until you enter a value for that ball. **Use global**
+  restores the link.
+- Editing position or speed frees the ball from its launch line. Changing
+  gravity or timing keeps it on the line.
+- **Notes / beat** measures travel in pitch-zone widths per quarter-note beat
+  on both axes. **Normalised** measures canvas widths (X) and heights (Y) per
+  second. Switching units preserves the throw.
+- **Time shift** accepts fractional beats from −16 to +16. Negative starts
+  ahead and positive plays later. Vertical elastic bounces on a flat surface
+  wrap around their period. Other delayed balls wait at the launch point.
+  Free mode uses the tempo at launch. Tempo lock follows tempo changes.
+
+For two balls in phase opposition, choose **Shapes → Box**, set **Balls** to
+2 and leave both at rest at the same height. Select one ball and click
+**Half cycle**. In Tempo mode with a two-beat fall, that sets a +2 beat shift.
+One ball hits the floor as the other reaches the top.
+
 ## Clean builds
 
 Use CMake 3.27 or newer and a C++20 toolchain. On Windows select clang-cl

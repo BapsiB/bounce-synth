@@ -21,6 +21,17 @@ namespace bounce::plugin {
 using bounce::live::kMaxLiveBalls;
 constexpr int kMinLiveBalls = 1;
 
+// A shift moves the whole trajectory, including its MIDI. A positive value plays later.
+inline constexpr double kMaxShiftBeats = 16.0;
+inline constexpr double kMinBallGravity = 0.01;
+inline constexpr double kMaxBallGravity = 10000.0;
+struct BallMotion {
+  double shift_beats = 0.0;
+  double gravity = 0.0; // zero follows Motion, including Tempo lock
+  double gravity_for(double global) const { return gravity > 0.0 ? gravity : global; }
+  bool operator==(const BallMotion&) const = default;
+};
+
 struct LiveBallSpec {
   int ball_id = 0;
   bounce::core::engine::BallisticInit init{};
@@ -28,6 +39,7 @@ struct LiveBallSpec {
   // B7.9: a single ball, placed (and thrown) by hand; false: one of the ball line's, placed
   // evenly on it at rest (line_ball()).
   bool single = false;
+  BallMotion motion{};
 };
 
 // B5.7: how the editor shows a setup: the orbit trace (B5.5) and the editor's size (white
@@ -103,43 +115,53 @@ struct LiveSetup {
 using bounce::live::kMaxStepsPerAdvance;
 using bounce::live::LiveBallPose;
 
+// Zero unless this ball repeats on a horizontal surface. Editor only, in physics seconds.
+double vertical_bounce_period(const LiveSetup& setup, int index, double global_gravity);
+
+struct LiveMotion {
+  double vx = 0.0, vy = 0.0, gravity = 0.0;
+  bool waiting = false;
+};
+
 // Keeps the synth's launch layout and music settings alongside the physics playback.
 // Reset may allocate. After reset, host automation rebuilds launches in reserved storage.
 class LivePlayback {
 public:
   void reset(const LiveSetup& setup);
-  void restart_with(double gravity, int ball_total);
+  void restart_with(double gravity, int ball_total, double beats_per_second);
+  void restart_with(double gravity, int ball_total) {
+    restart_with(gravity, ball_total, beats_per_second_);
+  }
 
   const PitchMap& pitch_map() const { return pitch_map_; }
   const NoteShape& note_shape() const { return note_shape_; }
   const LockReference& lock_reference() const { return lock_ref_; }
 
-  void restart() { physics_.restart(); }
-  void set_gravity(double g) { physics_.set_gravity(g); }
+  void restart();
+  void set_gravity(double g);
   double gravity_now() const { return physics_.gravity_now(); }
   double start_gravity() const { return physics_.start_gravity(); }
-  bool at_start() const { return physics_.at_start(); }
-  void prime() { physics_.prime(); }
-  void seek(double t_abs) { physics_.seek(t_abs); }
-  int advance_to(double t_abs) { return physics_.advance_to(t_abs); }
-  int presolve(int max_solves) { return physics_.presolve(max_solves); }
+  bool at_start() const { return sim_time() == 0.0 && event_count() == 0; }
+  void prime();
+  void seek(double t_abs) { advance_to(t_abs); }
+  int advance_to(double t_abs);
+  int presolve(int max_solves);
   long presolve_hits() const { return physics_.presolve_hits(); }
   long inline_solves() const { return physics_.inline_solves(); }
-  LiveBallPose pose(int ball_index, double t_abs) const { return physics_.pose(ball_index, t_abs); }
-  bounce::live::LiveBallDebug debug_ball(int ball_index) const {
-    return physics_.debug_ball(ball_index);
-  }
-  int ball_count() const { return physics_.ball_count(); }
-  int event_count() const { return physics_.event_count(); }
-  double sim_time() const { return physics_.sim_time(); }
-  bool ready() const { return physics_.ready(); }
-  const bounce::core::events::CollisionEvent* last_event() const { return physics_.last_event(); }
-  bool peek_next_event_time(double& out) const { return physics_.peek_next_event_time(out); }
-  void clear_diag_events() { physics_.clear_diag_events(); }
-  auto diag_events() const { return physics_.diag_events(); }
-  auto diag_hit_points() const { return physics_.diag_hit_points(); }
-  int diag_dropped() const { return physics_.diag_dropped(); }
-  void diag_next_hits(std::span<double> out) const { physics_.diag_next_hits(out); }
+  LiveBallPose pose(int ball_index, double t_abs) const;
+  LiveMotion motion(int ball_index, double t_abs) const;
+  bounce::live::LiveBallDebug debug_ball(int ball_index) const;
+  int ball_count() const { return physics_.ball_count() + individual_count_; }
+  int event_count() const { return individual_count_ ? total_ : physics_.event_count(); }
+  double sim_time() const { return individual_count_ ? time_ : physics_.sim_time(); }
+  bool ready() const { return physics_.ready() || (individual_count_ && individual_[0].clock.ready()); }
+  const bounce::core::events::CollisionEvent* last_event() const;
+  bool peek_next_event_time(double& out) const;
+  void clear_diag_events();
+  std::span<const bounce::core::events::CollisionEvent> diag_events() const;
+  std::span<const bounce::live::LiveHitPoint> diag_hit_points() const;
+  int diag_dropped() const { return individual_count_ ? dropped_ : physics_.diag_dropped(); }
+  void diag_next_hits(std::span<double> out) const;
 
   // Differential test controls.
   void set_collision_search(bounce::live::CollisionSearchFn fn) {
@@ -148,14 +170,33 @@ public:
   void set_cache_steps(bool on) { physics_.set_cache_steps(on); }
 
 private:
-  std::span<const bounce::live::LiveBallSpec> collect_launches();
+  void launch();
+  // The engine has one clock and one gravity per simulation. Only balls that need
+  // independent settings get another clock. All storage is provisioned in reset().
+  struct Individual {
+    bounce::live::LivePlayback clock;
+    double offset = 0.0; // local physics time = transport time + offset
+    double gravity = 0.0;
+  };
+  std::vector<Individual> individual_;
+  int individual_count_ = 0;
+  std::array<int, kMaxLiveBalls> route_{}; // shared index, or -(individual index + 1)
+  double beats_per_second_ = kDefaultTempoBpm / 60.0;
+  double time_ = 0.0;
+  int total_ = 0, recorded_ = 0, dropped_ = 0;
+  bounce::core::events::CollisionEvent last_{};
+  std::array<bounce::core::events::CollisionEvent, kMaxStepsPerAdvance> events_{};
+  std::array<bounce::live::LiveHitPoint, kMaxStepsPerAdvance> points_{};
+  std::array<double, kMaxStepsPerAdvance> next_{};
 
   LiveSetup setup_{};
   PitchMap pitch_map_{};
   NoteShape note_shape_{};
   LockReference lock_ref_{};
   bounce::live::LivePlayback physics_{};
-  std::array<LiveBallSpec, kMaxLiveBalls> scratch_{}; // single balls during count changes
+  // Original slots survive temporary changes to the host's ball count.
+  std::vector<LiveBallSpec> singles_;
+  std::array<BallMotion, kMaxLiveBalls> line_motion_{};
   std::array<bounce::live::LiveBallSpec, kMaxLiveBalls> launches_{};
 };
 
@@ -225,6 +266,7 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      (factory presets Mirrored run and Figures before B7.9).
 //      Optional "extra_lines": [{p0, p1, count}, ...] splits the existing line total.
 //      The explicit balls still give older readers the same starting positions.
+//      Optional shift_beats and gravity on each ball default to zero shift and shared gravity.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all

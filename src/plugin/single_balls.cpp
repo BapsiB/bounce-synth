@@ -19,6 +19,15 @@ void renumber(LiveSetup& s) {
   }
 }
 
+// Keep per-ball motion with its line slot when an earlier line changes size.
+int line_end(const LiveSetup& s, int index) {
+  int end = 0;
+  for (int i = 0; i <= index; ++i) {
+    end += s.ballLine(i).count;
+  }
+  return end;
+}
+
 // Explicit edits start with the counts currently visible, even after automation.
 void adjust_line(LiveSetup& s, int index, int delta) {
   int left = s.line_count;
@@ -70,6 +79,12 @@ BallEditResult change_line_balls(LiveSetup& s, int line, int delta, bool remove_
   if (delta == 0 && !erase) {
     return count > 0 && total == 1 ? BallEditResult::LastBall : BallEditResult::Unchanged;
   }
+  const auto end = s.balls.begin() + line_end(s, line);
+  if (delta > 0) {
+    s.balls.insert(end, static_cast<std::size_t>(delta), LiveBallSpec{});
+  } else {
+    s.balls.erase(end + delta, end);
+  }
   adjust_line(s, line, delta);
   if (erase) {
     s.extra_lines.erase(s.extra_lines.begin() + (line - 1));
@@ -101,6 +116,7 @@ BallEditResult take_off_line(LiveSetup& s, int ball, Vec2 at, int& out_ball) {
   b.init.vx = 0.0;
   b.init.vy = 0.0;
   b.init.g = s.gravity;
+  s.balls.erase(s.balls.begin() + ball);
   s.balls.push_back(b);
   int line = 0;
   while (ball >= s.ballLine(line).count && line + 1 < s.lineCount()) {
@@ -122,7 +138,11 @@ BallEditResult return_to_line(LiveSetup& s, int ball, int line) {
   if (!s.spare_singles.empty()) {
     return BallEditResult::SparesWait;
   }
+  const auto motion = s.balls[static_cast<std::size_t>(ball)].motion;
   s.balls.erase(s.balls.begin() + ball);
+  LiveBallSpec slot;
+  slot.motion = motion;
+  s.balls.insert(s.balls.begin() + line_end(s, line), slot);
   adjust_line(s, line, 1);
   regenerate_line_balls(s);
   return BallEditResult::Done;
@@ -179,6 +199,7 @@ FirstFlight first_flight(const LiveSetup& s, int ball, double g) {
     return {};
   }
   const auto& launch = s.balls[static_cast<std::size_t>(ball)];
+  g = launch.motion.gravity_for(g);
   return bounce::live::first_flight(
       {s.curve, g, {{launch.ball_id, launch.init, launch.restitution}}}, 0, g);
 }

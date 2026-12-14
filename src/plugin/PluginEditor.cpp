@@ -326,13 +326,297 @@ namespace {
 juce::String speed_text(double v) { return juce::String(format_coordinate(v)); }
 } // namespace
 
+// Ball values are launch settings while stopped and live measurements in play.
+// Changing the speed display never converts the stored throw.
+class BounceView::BallPanel final : public juce::Component {
+public:
+  explicit BallPanel(BounceView& view) : view_(view) {
+    setTitle("Ball information");
+    setOpaque(true);
+    setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+    const char* names[] = {"Ball gravity", "Position X", "Position Y", "Speed X", "Speed Y",
+                           "Time shift"};
+    int order = 1;
+    for (std::size_t i = 0; i < fields_.size(); ++i) {
+      auto& f = fields_[i];
+      addAndMakeVisible(f);
+      f.setTitle(names[i]);
+      f.setFont(InkLookAndFeel::type(14.5f));
+      f.setJustificationType(juce::Justification::centredRight);
+      f.setEditable(true);
+      f.setExplicitFocusOrder(order++);
+      f.onTextChange = [this, i] { commit(i); };
+    }
+    fields_[Gravity].setTooltip("Gravity for this ball in world units per second squared. "
+                                "Choose Use global to follow Motion again.");
+    fields_[X].setTooltip("Starting x, positive to the right. Editing a position or speed frees the ball from its line.");
+    fields_[Y].setTooltip("Starting y, positive upwards. Editing a position or speed frees the ball from its line.");
+    fields_[Shift].setTooltip("Quarter-note beats from -16 to +16. Negative plays earlier, positive later.");
+    addAndMakeVisible(units_);
+    units_.setTitle("Speed units");
+    units_.addItem("Notes / beat", 1);
+    units_.addItem("Normalised", 2);
+    units_.setSelectedId(1, juce::dontSendNotification);
+    units_.onChange = [this] { sync(); };
+    addAndMakeVisible(global_);
+    global_.setTitle("Use global gravity");
+    global_.onClick = [this] {
+      if (editable()) {
+        ball().motion.gravity = 0.0;
+        view_.ballsEdited();
+      }
+    };
+    addAndMakeVisible(half_);
+    half_.setTitle("Half cycle");
+    half_.setTooltip("Shift by half the period of a vertical bounce on a flat surface.");
+    half_.onClick = [this] {
+      if (!editable()) return;
+      const double beats = 0.5 * vertical_bounce_period(view_.edit_setup_, index_, view_.playGravity())
+                           * beatsPerSecond();
+      if (!(beats > 0.0)) {
+        warn("Needs a flat bounce");
+      } else if (beats > kMaxShiftBeats) {
+        warn("Over 16 beats");
+      } else {
+        warning_.clear();
+        ball().motion.shift_beats = beats;
+        view_.ballsEdited();
+      }
+    };
+    addAndMakeVisible(close_);
+    close_.setTitle("Close ball information");
+    close_.onClick = [this] { view_.selectBall(-1); };
+    setSize(290, 194);
+  }
+
+  void sync() {
+    const auto& shown = view_.proc_.display();
+    const int chosen = view_.selected_ball_;
+    const bool playing = view_.proc_.isPlaying();
+    if (chosen != index_ || playing != playing_) {
+      for (auto& f : fields_) {
+        f.hideEditor(true);
+        f.setEditable(!playing);
+      }
+      index_ = chosen;
+      playing_ = playing;
+      warning_.clear();
+      repaint();
+    }
+    const bool valid = index_ >= 0 && index_ < static_cast<int>(view_.edit_setup_.balls.size());
+    setVisible(valid);
+    if (!valid) return;
+
+    const auto i = static_cast<std::size_t>(index_);
+    const bool live = playing && view_.proc_.displayIsCurrent() && index_ < shown.ball_count;
+    const auto& b = ball();
+    const auto& start = b.init;
+    const auto& v = shown.motion[i];
+    const auto& p = shown.poses[i].pos;
+    place(start.x0 > 0);
+    const bool musical = units_.getSelectedId() == 1;
+    const double bpm = view_.ctx_.bpm;
+    const auto& pitch = view_.ctx_.pitch;
+    const double step = pitch.field_half_width / zone_count(pitch) * beatsPerSecond();
+    const double rate = locked() ? lock_time_scale(bpm) : 1.0;
+    const double sx = musical ? step : (vp_.x_max - vp_.x_min) / rate;
+    const double sy = musical ? step : (vp_.y_max - vp_.y_min) / rate;
+    const auto tip = musical ? "One note is one pitch zone of travel per quarter-note beat."
+                             : "One unit is one canvas width (X) or height (Y) per second.";
+    units_.setTooltip(tip);
+    fields_[Vx].setTooltip(tip);
+    fields_[Vy].setTooltip(tip);
+    const std::array<double, 6> values{live ? v.gravity : b.motion.gravity_for(view_.playGravity()),
+                                       live ? p.x : start.x0, live ? p.y : start.y0,
+                                       (live ? v.vx : start.vx) / sx, (live ? v.vy : start.vy) / sy,
+                                       b.motion.shift_beats};
+    for (std::size_t j = 0; j < fields_.size(); ++j) {
+      auto& field = fields_[j];
+      if (field.isBeingEdited()) continue;
+      if (j == Vx || j == Vy) scale_[j - Vx] = j == Vx ? sx : sy;
+      auto text = juce::String(format_coordinate(values[j]));
+      if (j == Shift && values[j] > 0) text = "+" + text;
+      field.setText(text, juce::dontSendNotification);
+    }
+    global_.setVisible(b.motion.gravity != 0.0 && !playing);
+    half_.setEnabled(!playing);
+    if (juce::Time::getMillisecondCounterHiRes() >= warning_until_) warning_.clear();
+    const juce::String status = warning_.isNotEmpty() ? warning_ :
+        playing ? (live && v.waiting ? "Waiting" : "Live") : b.single ? "Single" : "On line";
+    if (status_ != status || globalGravity_ != (b.motion.gravity == 0.0)) {
+      status_ = status;
+      globalGravity_ = b.motion.gravity == 0.0;
+      repaint();
+    }
+  }
+
+  void resized() override {
+    close_.setBounds(225, 5, 54, 22);
+    fields_[Gravity].setBounds(96, 36, 76, 22);
+    global_.setBounds(183, 36, 94, 22);
+    fields_[X].setBounds(96, 65, 76, 22);
+    fields_[Y].setBounds(199, 65, 76, 22);
+    units_.setBounds(91, 93, 184, 23);
+    fields_[Vx].setBounds(96, 119, 76, 22);
+    fields_[Vy].setBounds(199, 119, 76, 22);
+    fields_[Shift].setBounds(82, 159, 68, 23);
+    half_.setBounds(200, 159, 80, 23);
+  }
+
+  void paint(juce::Graphics& g) override {
+    const auto& look = view_.look_;
+    g.fillAll(look.paperColour());
+    g.setColour(look.inkColour(0.24f));
+    g.drawRect(getLocalBounds());
+    g.setColour(look.inkColour(0.15f));
+    for (int y : {30, 151}) g.fillRect(14, y, getWidth() - 28, 1);
+    if (!playing_) {
+      for (const auto& f : fields_) {
+        g.setColour(look.inkColour(0.055f));
+        g.fillRect(f.getBounds());
+        g.setColour(look.inkColour(0.28f));
+        g.fillRect(f.getX(), f.getBottom() - 1, f.getWidth(), 1);
+      }
+    }
+    auto title = InkLookAndFeel::type(12.5f, juce::Font::bold);
+    title.setExtraKerningFactor(0.1f);
+    g.setFont(title);
+    g.setColour(look.accentColour());
+    g.drawText("BALL " + juce::String(index_ + 1), 14, 5, 78, 22, juce::Justification::centredLeft);
+    g.setFont(InkLookAndFeel::type(13.5f));
+    const auto label = [&](const juce::String& text, int x, int y, int w = 70) {
+      g.drawText(text, x, y, w, 22, juce::Justification::centredLeft);
+    };
+    g.setColour(look.inkColour(0.65f));
+    label(status_, 90, 5, 135);
+    if (globalGravity_ || playing_) label(globalGravity_ ? "From Motion" : "Custom", 192, 36, 88);
+    label("beats", 157, 159);
+    for (int y : {65, 119}) {
+      label("X", 80, y, 14);
+      label("Y", 183, y, 14);
+    }
+    g.setColour(look.inkColour());
+    label("Gravity", 14, 36);
+    label("Position", 14, 65);
+    label("Speed", 14, 93);
+    label("Time shift", 14, 159);
+  }
+
+private:
+  enum Field : std::size_t { Gravity, X, Y, Vx, Vy, Shift };
+  void warn(const juce::String& text) {
+    warning_ = text;
+    warning_until_ = juce::Time::getMillisecondCounterHiRes() + 3500;
+    sync();
+  }
+
+  // Prefer a gap between the launch positions so both vertical paths remain visible.
+  void place(bool left) {
+    const auto area = view_.canvasBounds().reduced(14);
+    const int edge = left ? area.getX() : area.getRight() - getWidth();
+    const int centre = area.getCentreX() - getWidth() / 2;
+    int best = edge, least = kMaxLiveBalls + 2;
+    for (int x : {edge, (edge + centre) / 2, centre}) {
+      int covered = 0;
+      for (int j = 0; j < static_cast<int>(view_.edit_setup_.balls.size()); ++j) {
+        const auto cx = view_.ballCentre(j).x;
+        if (cx >= x - 18 && cx <= x + getWidth() + 18) {
+          covered += j == index_ ? kMaxLiveBalls + 1 : 1;
+        }
+      }
+      if (covered < least) {
+        best = x;
+        least = covered;
+      }
+      if (least == 0) break;
+    }
+    setTopLeftPosition(best, area.getY() + 72);
+  }
+
+  LiveBallSpec& ball() { return view_.edit_setup_.balls[static_cast<std::size_t>(index_)]; }
+  bool editable() const {
+    return !view_.proc_.isPlaying() && index_ >= 0 && index_ == view_.selected_ball_ &&
+           index_ < static_cast<int>(view_.edit_setup_.balls.size()) &&
+           view_.proc_.setupSerial() == view_.seen_setup_serial_;
+  }
+  bool locked() const {
+    return playing_ ? view_.proc_.display().lock_active :
+        view_.ctx_.fall.ok() && view_.proc_.parameters().getParameter(param_id::kTempoLock)->getValue() > 0.5f;
+  }
+  double beatsPerSecond() const { return beats_per_physics_second(locked(), view_.ctx_.bpm); }
+
+  void commit(std::size_t field) {
+    if (!editable()) return;
+    warning_.clear();
+    double v = 0.0;
+    if (!parse_coordinate(fields_[field].getText().toStdString(), v)) {
+      warn("Enter a number");
+      return;
+    }
+    if (field == Shift) {
+      if (std::abs(v) > kMaxShiftBeats) {
+        warn("Use -16 to +16 beats");
+        return;
+      }
+      ball().motion.shift_beats = v;
+    } else if (field == Gravity) {
+      if (v < kMinBallGravity || v > kMaxBallGravity) {
+        warn("Use 0.01 to 10000");
+        return;
+      }
+      ball().motion.gravity = v;
+    } else {
+      const bool speed = field == Vx || field == Vy;
+      if (speed) v *= scale_[field - Vx];
+      if (!std::isfinite(v)) {
+        warn("Speed out of range");
+        return;
+      }
+      const auto init = ball().init;
+      double x = speed ? init.vx : init.x0;
+      double y = speed ? init.vy : init.y0;
+      double& axis = field == X || field == Vx ? x : y;
+      if (axis == v) {
+        sync();
+        return;
+      }
+      axis = v;
+      HandleRef h;
+      h.ball = index_;
+      h.throw_v = speed;
+      if (!ball().single) {
+        // Position and velocity belong to a free ball. Timing and gravity alone
+        // leave line spacing (and the identity of every other ball) unchanged.
+        if (take_off_line(view_.edit_setup_, index_, {init.x0, init.y0}, h.ball) != BallEditResult::Done) return;
+        view_.selectBall(h.ball, speed);
+      }
+      const auto room = drag_room(vp_);
+      if (set_handle(view_.edit_setup_, h, x, y, room.x_min, room.x_max, room.y_min, room.y_max)
+          == ValuesResult::Clamped) {
+        warn("Value limited");
+      }
+    }
+    view_.ballsEdited();
+  }
+
+  BounceView& view_;
+  int index_ = -1;
+  bool playing_ = false, globalGravity_ = true;
+  juce::String status_, warning_;
+  double warning_until_ = 0.0;
+  std::array<juce::Label, 6> fields_;
+  std::array<double, 2> scale_{1.0, 1.0};
+  juce::ComboBox units_;
+  juce::TextButton global_{"Use global"}, half_{"Half cycle"}, close_{"Close"};
+};
+
 // The balls as one stop on the Tab path, after the line's points. Like LinePoints it lies
 // over the paper, takes no click and draws nothing itself (the view marks the chosen ball).
 class BounceView::BallKeys : public juce::Component {
 public:
   explicit BallKeys(BounceView& view) : view_(view) {
     setTitle("The balls");
-    setDescription("Left and Right choose a single ball (Shift: its throw too); Enter types "
+    setDescription("Left and Right choose a ball (Shift includes throws). Enter types "
                    "its x and y, or its throw's vx and vy; Delete removes the ball or stops "
                    "its throw; + takes a ball off the ball line");
     setWantsKeyboardFocus(true);
@@ -344,24 +628,21 @@ public:
   bool keyPressed(const juce::KeyPress& k) override {
     const auto& s = view_.edit_setup_;
     const int first = s.line_count;
-    const int singles = single_count(s);
+    const int count = static_cast<int>(s.balls.size());
     const int code = k.getKeyCode();
     const int b = view_.selected_ball_;
     const bool t = view_.selected_throw_;
     if (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey) {
-      if (singles == 0) {
-        view_.say("no single ball yet: + takes one off the ball line, or drag one off it");
-        return true;
-      }
+      if (count == 0) return true;
       const int dir = code == juce::KeyPress::rightKey ? 1 : -1;
       if (k.getModifiers().isShiftDown()) {
-        // Each ball, then its throw: ball 0, throw 0, ball 1, throw 1 …
-        const int at = b >= first ? 2 * (b - first) + (t ? 1 : 0) : -dir;
-        const int next = std::clamp(at + dir, 0, 2 * singles - 1);
-        view_.selectBall(first + next / 2, next % 2 == 1);
+        // Each line ball, then each single ball and its throw.
+        const int at = b < first ? b : first + 2 * (b - first) + (t ? 1 : 0);
+        const int next = std::clamp(at + dir, 0, 2 * count - first - 1);
+        view_.selectBall(next < first ? next : first + (next - first) / 2,
+                         next >= first && (next - first) % 2 == 1);
       } else {
-        const int at = b >= first ? b - first : (dir > 0 ? -1 : singles);
-        view_.selectBall(first + std::clamp(at + dir, 0, singles - 1));
+        view_.selectBall(std::clamp(b + dir, 0, count - 1));
       }
       return true;
     }
@@ -399,8 +680,8 @@ public:
   }
 
   void focusGained(FocusChangeType) override {
-    if (view_.selected_ball_ < 0 && single_count(view_.edit_setup_) > 0) {
-      view_.selectBall(view_.edit_setup_.line_count);
+    if (view_.selected_ball_ < 0 && !view_.edit_setup_.balls.empty()) {
+      view_.selectBall(single_count(view_.edit_setup_) ? view_.edit_setup_.line_count : 0);
     } else {
       describe();
     }
@@ -427,7 +708,7 @@ public:
              << (thrown ? ", thrown" : ", at rest");
       }
     } else {
-      what << "no single ball chosen; " << s.line_count << " on the ball line";
+      what << (is_line_ball(s, b) ? "Line ball " + juce::String(b + 1) : juce::String("No ball selected"));
     }
     setHelpText(what);
     if (auto* h = getAccessibilityHandler()) {
@@ -442,11 +723,12 @@ private:
 juce::Component* BounceView::ballKeys() const { return ball_keys_; }
 
 void BounceView::selectBall(int ball, bool throw_head) {
-  const int b = is_single(edit_setup_, ball) ? ball : -1;
-  const bool t = b >= 0 && throw_head;
+  const int b = ball >= 0 && ball < static_cast<int>(edit_setup_.balls.size()) ? ball : -1;
+  const bool t = is_single(edit_setup_, b) && throw_head;
   if (b != selected_ball_ || t != selected_throw_) {
     selected_ball_ = b;
     selected_throw_ = t;
+    ball_panel_->sync();
     repaint(canvasBounds());
   }
   if (b >= 0 && (selected_point_ >= 0 || selected_middle_ >= 0)) {
@@ -554,9 +836,8 @@ void BounceView::ballNotice(BallEditResult why) {
 void BounceView::ballsEdited() {
   setup_pending_ = true;
   handOverSetup();
-  if (selected_ball_ >= 0 && !is_single(edit_setup_, selected_ball_)) {
-    selected_ball_ = -1;
-    selected_throw_ = false;
+  if (selected_ball_ >= static_cast<int>(edit_setup_.balls.size())) {
+    selectBall(-1);
   }
   if (ball_keys_ != nullptr) {
     ball_keys_->describe();
@@ -952,7 +1233,7 @@ void BounceView::paintBalls(juce::Graphics& g) const {
   // The first flight, dotted: from the ball to its first hit (or off the paper).
   if (flight_ball_ >= 0 && flight_ball_ < static_cast<int>(balls.size())) {
     auto init = balls[static_cast<std::size_t>(flight_ball_)].init;
-    init.g = playGravity();
+    init.g = balls[static_cast<std::size_t>(flight_ball_)].motion.gravity_for(playGravity());
     const double t_end = flight_.hit ? flight_.t : 20.0;
     const auto c0 = ballCentre(flight_ball_);
     float px0 = 0.0f, py0 = 0.0f;
@@ -1007,13 +1288,16 @@ void BounceView::paintBalls(juce::Graphics& g) const {
     } else {
       head(h, dir, 9.0f, rest, ink);
     }
-    if (selected_ball_ == i && !selected_throw_) {
+  }
+  if (selected_ball_ >= 0 && selected_ball_ < static_cast<int>(balls.size())) {
+    const auto c = ballCentre(selected_ball_);
+    if (!selected_throw_) {
       const float rr = static_cast<float>(ink::kPebbleRadius) + 4.0f;
       g.setColour(overlayInk(0.9f));
       g.drawEllipse(c.x - rr, c.y - rr, 2.0f * rr, 2.0f * rr, 1.4f);
     }
-    if (selected_ball_ == i && ball_keys_ != nullptr && ball_keys_->hasKeyboardFocus(false)) {
-      const auto at = selected_throw_ ? h : c;
+    if (ball_keys_ != nullptr && ball_keys_->hasKeyboardFocus(false)) {
+      const auto at = selected_throw_ ? throwHead(selected_ball_) : c;
       g.setColour(overlayInk(0.7f));
       g.drawRect(juce::Rectangle<float>(at.x - 14.0f, at.y - 14.0f, 28.0f, 28.0f), 1.0f);
     }
@@ -1460,6 +1744,7 @@ bool BounceView::applyShape(LineShape shape, int steps) {
     return false;
   }
   edit_setup_ = std::move(s);
+  selectBall(-1);
   selected_point_ = -1;
   lineEdited();
   juce::String what(std::string(line_shape_name(shape)));
@@ -1735,6 +2020,8 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   }
   line_points_ = &keep(std::make_unique<LinePoints>(*this)); // B7.4
   ball_keys_ = &keep(std::make_unique<BallKeys>(*this));     // B7.9
+  ball_panel_ = &keep(std::make_unique<BallPanel>(*this));
+  ball_panel_->setVisible(false);
   point_values_ = &keep(std::make_unique<PointValues>(*this)); // B7.7: over the paper, hidden
   point_values_->setVisible(false);
 
@@ -1936,7 +2223,13 @@ void BounceView::syncFromParameters() {
   if (const int n = proc_.ballCount(); n != static_cast<int>(edit_setup_.balls.size())) {
     // The audio thread places the same balls (restart_with) at the next start, or at once
     // while stopped at t = 0. B7.9 (D60): Balls is every ball; the single balls stay.
-    place_balls(edit_setup_, n);
+    selectBall(-1);
+    if (setup_pending_) {
+      place_balls(edit_setup_, n);
+    } else {
+      // Read the processor's original slots when a lowered count comes back up.
+      edit_setup_ = proc_.getSetup();
+    }
     repaint(canvasBounds());
   }
 }
@@ -2153,6 +2446,9 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
   }
   const juce::Graphics::ScopedSaveState saved(g);
   g.reduceClipRegion(canvas);
+  if (ball_panel_->isVisible()) {
+    g.excludeClipRegion(ball_panel_->getBounds());
+  }
   if (line_count_->isVisible()) {
     g.excludeClipRegion(line_count_->getBounds());
   }
@@ -2218,6 +2514,14 @@ void BounceView::paintOverChildren(juce::Graphics& g) {
     }
   }
 
+  if (proc_.isPlaying() && selected_ball_ >= 0 && selected_ball_ < proc_.display().ball_count) {
+    const auto p = proc_.display().poses[static_cast<std::size_t>(selected_ball_)].pos;
+    float x, y;
+    worldToScreen(p.x, p.y, x, y);
+    const auto r = static_cast<float>(ink::kPebbleRadius) + 4.0f;
+    g.setColour(accent);
+    g.drawEllipse(x - r, y - static_cast<float>(ink::kPebbleRadius) - r, 2*r, 2*r, 1.4f);
+  }
   // Handles (edit mode): paper-filled rings, as in the style studies. The ball line and its
   // ends in the accent and larger; the line's points in ink. B7.12 (D59): the pieces' handles
   // drawn apart from the points by shape, not by colour: diamonds (the user's choice, from
@@ -2709,7 +3013,8 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
     auto& spot = spots_[static_cast<std::size_t>(i)];
     if (live) {
       const auto& pose = shown.poses[static_cast<std::size_t>(i)];
-      spot = {pose.pos.x, pose.pos.y, pose.settled};
+      const auto& v = shown.motion[static_cast<std::size_t>(i)];
+      spot = {pose.pos.x, pose.pos.y, pose.settled || v.waiting, v.gravity};
     } else {
       const auto& init = edit_setup_.balls[static_cast<std::size_t>(i)].init;
       spot = {init.x0, init.y0, false};
@@ -2732,8 +3037,10 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
       const auto seed = static_cast<std::uint32_t>(h.seq) * 2654435761u ^
                         static_cast<std::uint32_t>(h.ball) * 40503u ^
                         static_cast<std::uint32_t>(h.serial);
+      const double g = h.ball >= 0 && h.ball < n
+                           ? shown.motion[static_cast<std::size_t>(h.ball)].gravity : shown.gravity;
       strikes_[static_cast<std::size_t>(n_strikes++)] = {
-          h.x, h.y, h.nx, h.ny, h.speed, shown.gravity, seed, h.ball, h.t};
+          h.x, h.y, h.nx, h.ny, h.speed, g, seed, h.ball, h.t};
       PartHit part;
       part.wall = now;
       part.ball = h.ball;
@@ -3174,6 +3481,20 @@ void BounceView::resized() {
 
 void BounceView::mouseDown(const juce::MouseEvent& e) {
   if (proc_.isPlaying()) {
+    int nearest = -1;
+    float distance = static_cast<float>(ink::kPebbleRadius) + 5.0f;
+    const auto& shown = proc_.display();
+    for (int i = 0; i < shown.ball_count; ++i) {
+      const auto p = shown.poses[static_cast<std::size_t>(i)].pos;
+      float x, y;
+      worldToScreen(p.x, p.y, x, y);
+      const float d = e.position.getDistanceFrom({x, y - static_cast<float>(ink::kPebbleRadius)});
+      if (d < distance) {
+        distance = d;
+        nearest = i;
+      }
+    }
+    selectBall(nearest);
     return;
   }
   drawing_line_ = false;
@@ -3191,23 +3512,18 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
                     !e.mods.isPopupMenu() && e.getNumberOfClicks() == 1;
   }
   if (drag_.ball >= 0) {
-    // B7.9: a ball, or a single ball's throw. A single ball is chosen; one of the line's comes
-    // off once dragged 4 px.
+    // Selection leaves a ball on its line. Only a drag of at least 4 px frees it.
     const auto& init = edit_setup_.balls[static_cast<std::size_t>(drag_.ball)].init;
     drag_from_x_ = init.x0;
     drag_from_y_ = init.y0;
     time_snap_label_ = {};
     selectPoint(-1);
-    if (is_single(edit_setup_, drag_.ball)) {
-      selectBall(drag_.ball, drag_.throw_head);
-      if (drag_.throw_head) {
-        showFlight(drag_.ball); // the throw's first flight, as it stands
-      }
-      if (isShowing()) {
-        ball_keys_->grabKeyboardFocus();
-      }
-    } else {
-      selectBall(-1);
+    selectBall(drag_.ball, drag_.throw_head);
+    if (drag_.throw_head) {
+      showFlight(drag_.ball);
+    }
+    if (isShowing()) {
+      ball_keys_->grabKeyboardFocus();
     }
     return;
   }
@@ -3520,7 +3836,7 @@ void BounceView::timerCallback() {
     drawing_line_ = false;
     drop_line_ = -1;
     flight_ball_ = -1;
-    selected_ball_ = -1;
+    selectBall(-1);
     selected_point_ = -1; // B7.4
     selected_middle_ = -1;
     point_values_->hide(); // B7.7: the box's handle may be gone
@@ -3607,6 +3923,7 @@ void BounceView::updateParts() {
   notes_ = sanitized(notes_);
 
   // Which parts apply now. What does not apply keeps its value, greyed or put away.
+  ball_panel_->sync();
   const bool locked = value(param_id::kTempoLock) > 0.5f;
   g_caption_->setVisible(!locked);
   gravity_num_->setVisible(!locked);
@@ -3742,9 +4059,13 @@ bool BounceView::keyPressed(const juce::KeyPress& k) {
     buttonClicked(&play_btn_);
     return true;
   }
+  if (selected_ball_ >= 0 && k.getKeyCode() == juce::KeyPress::escapeKey) {
+    selectBall(-1);
+    return true;
+  }
   // B7.9: Delete removes the single ball chosen by a click (or stops its throw); Enter types
   // its values.
-  if (selected_ball_ >= 0 && (k.getKeyCode() == juce::KeyPress::deleteKey ||
+  if (is_single(edit_setup_, selected_ball_) && (k.getKeyCode() == juce::KeyPress::deleteKey ||
                               k.getKeyCode() == juce::KeyPress::backspaceKey)) {
     if (selected_throw_) {
       throwBall(selected_ball_, 0.0, 0.0);
@@ -3753,7 +4074,7 @@ bool BounceView::keyPressed(const juce::KeyPress& k) {
     }
     return true;
   }
-  if (selected_ball_ >= 0 && k.getKeyCode() == juce::KeyPress::returnKey) {
+  if (is_single(edit_setup_, selected_ball_) && k.getKeyCode() == juce::KeyPress::returnKey) {
     HandleRef h;
     h.ball = selected_ball_;
     h.throw_v = selected_throw_;

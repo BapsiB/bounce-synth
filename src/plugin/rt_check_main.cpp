@@ -228,7 +228,10 @@ AutomationRun singles_run() {
   bounce::plugin::BounceAudioProcessor proc;
   proc.setRateAndBufferSizeDetails(kSr, kBlock);
   proc.prepareToPlay(kSr, kBlock);
-  proc.setSetup(with_singles(bowl_setup(proc.getSetup(), 30), 4));
+  auto setup = with_singles(bowl_setup(proc.getSetup(), 30), 4);
+  setup.balls.front().motion.shift_beats = 0.5;
+  setup.balls.back().motion = {-1.25, 8.5};
+  proc.setSetup(setup);
   auto& params = proc.parameters();
   auto* balls = params.getParameter(bounce::plugin::param_id::kBalls);
   auto* run = params.getParameter(bounce::plugin::param_id::kRun);

@@ -647,3 +647,77 @@ TEST_CASE("B2.6 setup: tempo settings saved (version 6) and read back; older set
   CHECK(back.tempo.quantize == 0);
   CHECK(back.tempo.bpm == 133.25);
 }
+
+TEST_CASE("A half-cycle shift puts level drops in opposition at the first sample and across tempo changes") {
+  auto s = setup_with(2);
+  for (auto& piece : s.curve.segments) {
+    for (auto& p : piece.control) p.y = 0.5;
+  }
+  Params params;
+  params.balls = 2;
+  params.tempo.lock = true;
+  params.tempo.fall_beats = 2.0;
+  params.tempo.quantize = 2;
+  for (double shift : {-2.0, 2.0}) {
+    s.balls[1].motion.shift_beats = shift;
+    auto engine = std::make_unique<RtEngine>(s);
+    engine->bind_params(&params);
+    Host host;
+    host.playing = true;
+    host.bpm = 90;
+    Driver run{*engine, host};
+    run.run(32000, 127);
+    CHECK(run.shown.poses[0].pos.y == doctest::Approx(run.shown.poses[1].pos.y));
+    CHECK(run.shown.motion[0].vy == doctest::Approx(-run.shown.motion[1].vy));
+    run.run(32000, 512);
+    CHECK(run.shown.poses[0].pos.y == doctest::Approx(0.5));
+    CHECK(run.shown.poses[1].pos.y == doctest::Approx(7));
+    host.set_bpm(120);
+    run.run(192000, 32, {17, 512, 101});
+    const auto ons = run.ons();
+    REQUIRE(ons.size() == 5);
+    for (int i = 0; i < 5; ++i) {
+      CHECK(ons[i].e.ball_id == 1 - i % 2);
+      CHECK(ons[i].ppq == doctest::Approx(2.0 * i));
+    }
+    host.locate(0);
+    run.run(64, 64);
+    REQUIRE(run.ons().size() == 6);
+    CHECK(run.ons().back().e.ball_id == 1);
+    CHECK(run.ons().back().ppq == doctest::Approx(0.0));
+  }
+}
+
+TEST_CASE("Free shifts use host beats and per-ball gravity, with no change to the other ball") {
+  auto s = setup_with(2);
+  s.balls[1].motion.gravity = 13;
+  s.balls[1].init.vx = -0.5; // a non-periodic trajectory
+  Params params;
+  params.balls = 2;
+  params.tempo.bpm = 150;
+  std::vector<AbsEmit> original;
+  for (double shift : {0.0, 0.25, -0.25}) {
+    s.balls[1].motion.shift_beats = shift;
+    auto engine = std::make_unique<RtEngine>(s);
+    engine->bind_params(&params);
+    Host host;
+    host.playing = true;
+    host.bpm = 60;
+    Driver run{*engine, host};
+    run.run(4800, 64);
+    CHECK(run.shown.motion[1].gravity == 13.0);
+    CHECK(run.shown.motion[0].gravity == params.gravity);
+    CHECK(run.shown.poses[1].pos.x == doctest::Approx(5.0 - 0.5 * std::max(0.0, 0.1 - shift)));
+    run.run(144000, 128);
+    const auto ons = run.ons();
+    if (shift == 0) original = ons;
+    for (int ball : {0, 1}) {
+      const auto match = [=](const auto& hit) { return hit.e.ball_id == ball; };
+      const auto a = std::find_if(original.begin(), original.end(), match);
+      const auto b = std::find_if(ons.begin(), ons.end(), match);
+      REQUIRE(a != original.end());
+      REQUIRE(b != ons.end());
+      CHECK(b->sample - a->sample == (ball == 1 ? shift * 48000 : 0));
+    }
+  }
+}

@@ -3274,6 +3274,69 @@ void single_balls() {
         "Mirrored run rebuilt by hand with the values gives its preset's setup and MIDI");
 }
 
+void ball_information() {
+  using namespace bounce::plugin;
+  BounceAudioProcessor proc;
+  proc.setBallCount(2);
+  set_value(proc, param_id::kTempoLock, 1.0f);
+  auto editor = open_editor(proc);
+  auto& view = editor->view();
+  view.applyShape(LineShape::Box, 0);
+  view.refreshParts();
+  auto* panel = find_titled<juce::Component>(view, "Ball information");
+  check(panel && !panel->isVisible(), "the ball panel starts hidden");
+  if (!panel) return;
+  const Mouse mouse{view};
+  const auto pos = view.ballCentre(1);
+  view.mouseDown(mouse.at(pos, pos));
+  view.mouseUp(mouse.at(pos, pos));
+  check(panel->isVisible() && view.selectedBall() == 1, "clicking a line ball opens its panel");
+  auto* shift = find_titled<juce::Label>(*panel, "Time shift");
+  auto* half = find_titled<juce::TextButton>(*panel, "Half cycle");
+  auto* gravity = find_titled<juce::Label>(*panel, "Ball gravity");
+  auto* speed = find_titled<juce::Label>(*panel, "Speed X");
+  auto* y = find_titled<juce::Label>(*panel, "Position Y");
+  auto* units = find_titled<juce::ComboBox>(*panel, "Speed units");
+  check(shift && half && gravity && speed && y && units, "ball motion controls are present");
+  if (!(shift && half && gravity && speed && y && units)) return;
+  half->onClick();
+  const auto s = proc.getSetup();
+  check(s.line_count == 2 && s.balls[0].motion.shift_beats == 0 &&
+            std::abs(s.balls[1].motion.shift_beats - 2) < 1e-10 && shift->getText() == "+2",
+        "Half cycle offsets the chosen ball only, preserving both line positions");
+  shift->setText("-0.375", juce::sendNotificationSync);
+  gravity->setText("9.25", juce::sendNotificationSync);
+  shift->setText("nan", juce::sendNotificationSync);
+  check(shift->getText() == "-0.375", "invalid shift leaves the previous value intact");
+  const auto state = saved(proc);
+  BounceAudioProcessor back;
+  back.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+  check(back.getSetup().balls[1].motion == BallMotion{-0.375, 9.25},
+        "ball gravity and shift survive the host state");
+  speed->setText("2", juce::sendNotificationSync);
+  const auto thrown = proc.getSetup();
+  const auto vx = thrown.balls[1].init.vx;
+  check(thrown.balls[1].single && thrown.balls[1].motion == BallMotion{-0.375, 9.25} &&
+            std::abs(vx - 4.0 * thrown.pitch.field_half_width / zone_count(thrown.pitch)) < 1e-10,
+        "typing notes per beat frees the ball and preserves its timing");
+  units->setSelectedId(2, juce::sendNotificationSync);
+  check(proc.getSetup().balls[1].init.vx == vx && speed->getText() != "2",
+        "changing units leaves the throw unchanged");
+  speed->setText("0.1", juce::sendNotificationSync);
+  y->setText("5.125", juce::sendNotificationSync);
+  check(proc.getSetup().balls[1].init.vx == 1.5 && proc.getSetup().balls[1].init.y0 == 5.125,
+        "normalised speed uses the canvas width and position is in world units");
+  proc.play();
+  juce::AudioBuffer<float> audio(0, 512);
+  juce::MidiBuffer midi;
+  proc.processBlock(audio, midi);
+  view.refreshParts();
+  check(panel->isVisible() && !shift->isEditableOnSingleClick() && y->getText() != "5.125",
+        "the panel shows live motion and locks edits during playback");
+  view.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+  check(!panel->isVisible(), "Escape closes the ball panel");
+}
+
 void ball_lines() {
   std::printf("-- multiple ball lines and Motion reset\n");
   BounceAudioProcessor proc;
@@ -3389,6 +3452,7 @@ void ball_lines() {
 
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
+  ball_information();
   ball_lines();
   sizes();
   controls();
