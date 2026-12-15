@@ -367,12 +367,14 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
                                                               static_cast<std::size_t>(due)),
         p.notes, segment_out_, pitch, shape,
         std::span<const double>(p.due_next.data(), static_cast<std::size_t>(due)),
-        std::span<const NextStrike>(p.due_strikes.data(), static_cast<std::size_t>(due)));
+        std::span<const NextStrike>(p.due_strikes.data(), static_cast<std::size_t>(due)),
+        p.playback.velocity_caps());
   } else {
     emit_midi_for_span(origin_t, lo_t, hi_t, n, rate, events, p.notes, segment_out_,
                        pitch, shape,
                        std::span<const double>(p.next_hits.data(), events.size()),
-                       std::span<const NextStrike>(p.next_strikes.data(), events.size()));
+                       std::span<const NextStrike>(p.next_strikes.data(), events.size()),
+                       p.playback.velocity_caps());
   }
   const double t1 = p.base_time + last / rate;
   for (const MidiEmit& e : segment_out_) {

@@ -196,7 +196,8 @@ inline void reset_midi_note_state(MidiNoteState& state) { state.reset(); }
 // `collisions` come in time order (as LivePlayback reports them). `next_hits`, when given,
 // holds for each collision the time of the same ball's next hit (kNoNextHit when unknown);
 // without it every note plays the Fixed length. `next_strikes`, when given, holds for each
-// collision where that next hit lands and how hard, when it is close.
+// collision where that next hit lands and how hard, when it is close. `velocity_caps`, when
+// given, holds each ball's loudest velocity by ball id (note_shape.hpp, ball_velocity()).
 // No allocation, no locks, no exceptions.
 // B1.4: the general form. `origin_t` is the time of the block's sample 0; the block takes
 // the collisions and note-offs with times in [block_start_t, block_end_t] (the window), each
@@ -214,7 +215,8 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
                                const PitchMap& pitch_map = kClassicPitchMap,
                                const NoteShape& shape = kClassicNoteShape,
                                std::span<const double> next_hits = {},
-                               std::span<const NextStrike> next_strikes = {}) {
+                               std::span<const NextStrike> next_strikes = {},
+                               std::span<const int> velocity_caps = {}) {
   out.clear();
   if (sample_rate <= 0.0 || n_samples <= 0) {
     return;
@@ -353,6 +355,9 @@ inline void emit_midi_for_span(double origin_t, double block_start_t, double blo
     on.velocity = shape_velocity(shape, ev.impact_speed);
     if (repeats_next) {
       on.velocity = std::max(on.velocity, shape_velocity(shape, strike.impact_speed));
+    }
+    if (ev.ball_id >= 0 && static_cast<std::size_t>(ev.ball_id) < velocity_caps.size()) {
+      on.velocity = ball_velocity(on.velocity, velocity_caps[static_cast<std::size_t>(ev.ball_id)]);
     }
     on.channel = kDefaultMidiChannel;
     on.sample_offset = sample;

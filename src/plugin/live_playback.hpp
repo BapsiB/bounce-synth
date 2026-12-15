@@ -28,7 +28,13 @@ inline constexpr double kMaxBallGravity = 10000.0;
 struct BallMotion {
   double shift_beats = 0.0;
   double gravity = 0.0; // zero follows Motion, including Tempo lock
+  // The loudest this ball plays: the velocity rule's 1 … 127 (note_shape.hpp) is brought
+  // down to 1 … velocity_max (ball_velocity()). 127: as loud as the rule says. Not physics:
+  // it gives the ball no clock of its own (own_clock()).
+  int velocity_max = kDefaultVelocityMax;
   double gravity_for(double global) const { return gravity > 0.0 ? gravity : global; }
+  // A time shift or a gravity of its own: the ball needs a clock of its own (LivePlayback).
+  bool own_clock() const { return shift_beats != 0.0 || gravity != 0.0; }
   bool operator==(const BallMotion&) const = default;
 };
 
@@ -168,6 +174,10 @@ public:
   // the event it will be. Call before the next advance_to(). Allocation-free.
   void diag_next_strikes(std::span<const double> next_hits, double within,
                          std::span<NextStrike> out) const;
+  // Each ball's velocity_max (BallMotion), by ball id; the emitter's (collision_midi.hpp).
+  std::span<const int> velocity_caps() const {
+    return {velocity_caps_.data(), static_cast<std::size_t>(cap_count_)};
+  }
 
   // Differential test controls.
   void set_collision_search(bounce::live::CollisionSearchFn fn) {
@@ -204,6 +214,8 @@ private:
   std::vector<LiveBallSpec> singles_;
   std::array<BallMotion, kMaxLiveBalls> line_motion_{};
   std::array<bounce::live::LiveBallSpec, kMaxLiveBalls> launches_{};
+  std::array<int, kMaxLiveBalls> velocity_caps_{};
+  int cap_count_ = 0;
 };
 
 LiveSetup make_default_live_setup();

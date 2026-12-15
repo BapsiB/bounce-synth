@@ -186,6 +186,87 @@ TEST_CASE("B2.3 velocity: the C-003-T1 rule, min, max and curve") {
   CHECK(fixed.length == LengthMode::Fixed);
 }
 
+TEST_CASE("a ball's max velocity brings the rule's 1 … 127 down to 1 … max") {
+  using bounce::plugin::ball_velocity;
+  for (int v = 1; v <= 127; ++v) CHECK(ball_velocity(v, 127) == v); // 127: unchanged
+  CHECK(ball_velocity(127, 64) == 64);
+  CHECK(ball_velocity(1, 64) == 1);
+  CHECK(ball_velocity(64, 64) == 33);
+  for (int v = 1; v <= 127; ++v) CHECK(ball_velocity(v, 1) == 1);
+  int last = 0;
+  for (int v = 1; v <= 127; ++v) { // still louder with speed, never past the max
+    const int c = ball_velocity(v, 40);
+    CHECK(c >= last);
+    CHECK(c <= 40);
+    last = c;
+  }
+  CHECK(last == 40);
+}
+
+TEST_CASE("a ball's max velocity: the emitter caps that ball's notes only") {
+  const std::vector<CollisionEvent> hits{hit(0.010, 0, 20.0), hit(0.010, 1, 20.0),
+                                         hit(0.300, 0, 8.0), hit(0.300, 1, 8.0)};
+  const std::vector<double> next(hits.size(), kNoNextHit);
+  NoteShape shape{};
+  const auto plain = emit_alone(hits, next, shape, 1.0);
+  // The same hits with ball 1 capped at 50 (caps by ball id).
+  static MidiNoteState st;
+  st.reset();
+  static MidiEmitBuffer out;
+  const std::array<int, 2> caps{127, 50};
+  std::vector<At> capped;
+  constexpr int n = 64;
+  for (long long b = 0; b < static_cast<long long>(kSr / n); ++b) {
+    const double t0 = static_cast<double>(b * n) / kSr;
+    bounce::plugin::emit_midi_for_span(t0, (b * n - 0.5) / kSr, (b * n + n - 0.5) / kSr, n, kSr,
+                                       hits, st, out, bounce::plugin::kClassicPitchMap, shape,
+                                       next, {}, caps);
+    for (const auto& e : out) capped.push_back({b * n + e.sample_offset, e});
+  }
+  REQUIRE(plain.size() == capped.size());
+  int ons = 0;
+  for (std::size_t i = 0; i < plain.size(); ++i) {
+    const auto& a = plain[i];
+    const auto& c = capped[i];
+    CHECK(a.sample == c.sample);
+    CHECK(a.e.pitch == c.e.pitch);
+    if (a.e.kind != MidiEmitKind::NoteOn) continue;
+    ++ons;
+    CHECK(c.e.velocity == (a.e.ball_id == 1 ? bounce::plugin::ball_velocity(a.e.velocity, 50)
+                                            : a.e.velocity));
+  }
+  CHECK(ons == 4);
+}
+
+TEST_CASE("a ball's max velocity through RtEngine: the same notes at the same samples, softer") {
+  auto run = [](int cap) {
+    auto setup = make_bowl(4, 9.0);
+    setup.balls[2].motion.velocity_max = cap;
+    RtEngine engine(setup);
+    Params p;
+    p.v.ball_count = 4;
+    p.v.run = true;
+    engine.bind_params(&p);
+    Driver d{engine};
+    d.run(static_cast<long long>(4.0 * kSr), 256);
+    return d.got;
+  };
+  const auto loud = run(127);
+  const auto soft = run(20);
+  REQUIRE(loud.size() == soft.size());
+  int capped = 0;
+  for (std::size_t i = 0; i < loud.size(); ++i) {
+    CHECK(loud[i].sample == soft[i].sample);
+    CHECK(loud[i].e.pitch == soft[i].e.pitch);
+    if (loud[i].e.kind != MidiEmitKind::NoteOn) continue;
+    const bool ball2 = loud[i].e.ball_id == 2;
+    capped += ball2 ? 1 : 0;
+    CHECK(soft[i].e.velocity ==
+          (ball2 ? bounce::plugin::ball_velocity(loud[i].e.velocity, 20) : loud[i].e.velocity));
+  }
+  CHECK(capped > 0);
+}
+
 TEST_CASE("B2.3 length: Fixed, Until next hit, Air time, each at its sample") {
   // Ball 0 hits at 0.1, 0.4 and 0.5 s, then nothing is known (it leaves the line).
   const std::vector<CollisionEvent> hits{hit(0.1, 0, 5.0), hit(0.4, 0, 5.0), hit(0.5, 0, 5.0)};

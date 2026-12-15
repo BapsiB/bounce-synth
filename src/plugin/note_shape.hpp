@@ -25,6 +25,9 @@
 //   curve c:   v = min + (max − min) × u^(4^−c)       (c > 0: loud sooner, c < 0: later)
 //   velocity = round(v), clamped between min and max, and into 1 … 127.
 // min > max is allowed: harder hits then play softer.
+// Each ball then has its own loudest velocity, `cap` (BallMotion::velocity_max): the rule's
+// 1 … 127 is brought down to 1 … cap, v' = round(1 + (v − 1) × (cap − 1) / 126), so its hits
+// still grow louder with speed, only up to the cap (ball_velocity()).
 //
 // Repeats. In a corner a ball strikes both sides a few milliseconds apart, on one key: heard as
 // a glitch, not as two notes. A ball back on the key of its own note within `repeat_ms` of
@@ -141,6 +144,16 @@ inline int shape_velocity(const NoteShape& s, double impact_speed) {
   out = std::clamp(out, std::min(s.velocity_min, s.velocity_max),
                    std::max(s.velocity_min, s.velocity_max));
   return std::clamp(out, 1, 127);
+}
+
+// A velocity of the rule (1 … 127) brought into 1 … cap (see the rule at the top).
+inline int ball_velocity(int velocity, int cap) {
+  cap = std::clamp(cap, kMinVelocityParam, 127);
+  if (cap == 127) {
+    return velocity;
+  }
+  const double v = 1.0 + (std::clamp(velocity, 1, 127) - 1.0) * (cap - 1.0) / 126.0;
+  return std::clamp(static_cast<int>(std::round(v)), 1, cap);
 }
 
 // How long the note of a hit at t_on lasts, in seconds. `next_hit_t`: the time of the

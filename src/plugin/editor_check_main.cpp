@@ -3304,6 +3304,36 @@ void ball_information() {
   view.mouseDown(mouse.at(pos, pos));
   view.mouseUp(mouse.at(pos, pos));
   check(panel->isVisible() && view.selectedBall() == 1, "clicking a line ball opens its panel");
+  {
+    // Beside the ball: off it, its nearest edge within reach, on the paper.
+    const auto r = panel->getBounds();
+    const auto c = pos.toInt();
+    const int gap = std::max({r.getX() - c.x, c.x - r.getRight(), r.getY() - c.y, c.y - r.getBottom()});
+    std::printf("editor_check: ball panel at %d,%d %dx%d, ball at %d,%d, %d px from it\n",
+                r.getX(), r.getY(), r.getWidth(), r.getHeight(), c.x, c.y, gap);
+    check(!r.expanded(10).contains(c) && gap <= 40 && view.getLocalBounds().contains(r),
+          "the ball panel opens next to the ball clicked, on the paper");
+    const auto pos0 = view.ballCentre(0);
+    view.mouseDown(mouse.at(pos0, pos0));
+    view.mouseUp(mouse.at(pos0, pos0));
+    const auto r0 = panel->getBounds();
+    check(view.selectedBall() == 0 && !r0.expanded(10).contains(pos0.toInt()) &&
+              r0.getCentre().getDistanceFrom(pos0.toInt()) < r.getCentre().getDistanceFrom(pos0.toInt()),
+          "choosing another ball brings the panel next to it");
+    auto* vel = find_titled<juce::Label>(*panel, "Max velocity");
+    check(vel != nullptr && vel->getText() == "127", "the panel shows the ball's max velocity, 127");
+    if (vel != nullptr) {
+      vel->setText("45", juce::sendNotificationSync);
+      vel->setText("300", juce::sendNotificationSync);
+      const auto v = proc.getSetup();
+      check(v.balls[0].motion.velocity_max == 45 && v.balls[1].motion.velocity_max == 127 &&
+                !v.balls[0].single && vel->getText() == "45",
+            "typing a max velocity sets the chosen ball's only, keeps it on its line; 300 refused");
+      vel->setText("127", juce::sendNotificationSync);
+    }
+    view.mouseDown(mouse.at(pos, pos));
+    view.mouseUp(mouse.at(pos, pos));
+  }
   auto* shift = find_titled<juce::Label>(*panel, "Time shift");
   auto* half = find_titled<juce::TextButton>(*panel, "Half cycle");
   auto* gravity = find_titled<juce::Label>(*panel, "Ball gravity");

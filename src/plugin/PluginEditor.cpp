@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace bounce::plugin {
@@ -361,6 +362,17 @@ public:
     fields_[X].setTooltip("Starting x, positive to the right. Editing a position or speed frees the ball from its line." + drag_tip);
     fields_[Y].setTooltip("Starting y, positive upwards. Editing a position or speed frees the ball from its line." + drag_tip);
     fields_[Shift].setTooltip("Quarter-note beats from -16 to +16. Negative plays earlier, positive later." + drag_tip);
+    addAndMakeVisible(vel_);
+    vel_.setTitle("Max velocity");
+    vel_.setFont(InkLookAndFeel::type(14.5f));
+    vel_.setJustificationType(juce::Justification::centredRight);
+    vel_.setEditable(true);
+    vel_.setExplicitFocusOrder(order++);
+    vel_.setTooltip("The loudest this ball plays, 1 to 127. Its hits still grow louder with "
+                    "their speed, from 1 up to this." + drag_tip);
+    vel_.onTextChange = [this] { commitVelocity(); };
+    vel_.onDrag = [this](float up, bool) { velocityDragged(up); };
+    vel_.onDrop = [this] { velocityDropped(); };
     addAndMakeVisible(units_);
     units_.setTitle("Speed units");
     units_.addItem("Notes / beat", 1);
@@ -395,21 +407,23 @@ public:
     addAndMakeVisible(close_);
     close_.setTitle("Close ball information");
     close_.onClick = [this] { view_.selectBall(-1); };
-    setSize(290, 194);
+    setSize(290, 223);
   }
 
   void sync() {
     const auto& shown = view_.proc_.display();
     const int chosen = view_.selected_ball_;
     const bool playing = view_.proc_.isPlaying();
-    if (chosen != index_ || playing != playing_) {
+    const bool another = chosen != index_;
+    if (another || playing != playing_) {
       given_up_ = given_up_ || dragged_ >= 0; // another ball, or Play: a field's drag ends there
       dragged_ = -1;
       caught_ = {};
-      for (auto& f : fields_) {
-        f.hideEditor(true);
-        f.setEditable(!playing);
-        f.setMouseCursor(playing ? juce::MouseCursor::NormalCursor : juce::MouseCursor::UpDownResizeCursor);
+      vel_drag_ = false;
+      for (auto* f : allNumbers()) {
+        f->hideEditor(true);
+        f->setEditable(!playing);
+        f->setMouseCursor(playing ? juce::MouseCursor::NormalCursor : juce::MouseCursor::UpDownResizeCursor);
       }
       index_ = chosen;
       playing_ = playing;
@@ -417,6 +431,7 @@ public:
       repaint();
     }
     const bool valid = index_ >= 0 && index_ < static_cast<int>(view_.edit_setup_.balls.size());
+    const bool was_shown = isVisible();
     setVisible(valid);
     if (!valid) return;
 
@@ -426,7 +441,9 @@ public:
     const auto& start = b.init;
     const auto& v = shown.motion[i];
     const auto& p = shown.poses[i].pos;
-    if (dragged_ < 0) place(start.x0 > 0); // (it stays under the hand while a field is dragged)
+    // Beside the ball: it follows the ball while stopped (moved by hand), stays put while
+    // playing, and stays under the hand while one of its fields is dragged.
+    if (dragged_ < 0 && (!playing || another || !was_shown)) place();
     const bool musical = units_.getSelectedId() == 1;
     const double bpm = view_.ctx_.bpm;
     const auto& pitch = view_.ctx_.pitch;
@@ -451,6 +468,9 @@ public:
       auto text = juce::String(format_coordinate(values[j]));
       if (j == Shift && values[j] > 0) text = "+" + text;
       field.setText(text, juce::dontSendNotification);
+    }
+    if (!vel_.isBeingEdited()) {
+      vel_.setText(juce::String(b.motion.velocity_max), juce::dontSendNotification);
     }
     global_.setVisible(b.motion.gravity != 0.0 && !playing);
     half_.setEnabled(!playing);
@@ -485,6 +505,7 @@ public:
     fields_[Vy].setBounds(199, 119, 76, 22);
     fields_[Shift].setBounds(82, 159, 68, 23);
     half_.setBounds(200, 159, 80, 23);
+    vel_.setBounds(110, 190, 52, 23);
   }
 
   void paint(juce::Graphics& g) override {
@@ -494,12 +515,13 @@ public:
     g.drawRect(getLocalBounds());
     g.setColour(look.inkColour(0.15f));
     for (int y : {30, 151}) g.fillRect(14, y, getWidth() - 28, 1);
+    g.fillRect(14, 185, getWidth() - 28, 1);
     if (!playing_) {
-      for (const auto& f : fields_) {
+      for (const auto* f : allNumbers()) {
         g.setColour(look.inkColour(0.055f));
-        g.fillRect(f.getBounds());
+        g.fillRect(f->getBounds());
         g.setColour(look.inkColour(0.28f));
-        g.fillRect(f.getX(), f.getBottom() - 1, f.getWidth(), 1);
+        g.fillRect(f->getX(), f->getBottom() - 1, f->getWidth(), 1);
       }
     }
     auto title = InkLookAndFeel::type(12.5f, juce::Font::bold);
@@ -515,6 +537,7 @@ public:
     label(status_, 90, 5, 135);
     if (globalGravity_ || playing_) label(globalGravity_ ? "From Motion" : "Custom", 192, 36, 88);
     label("beats", 157, 159);
+    label("of 127", 168, 190);
     for (int y : {65, 119}) {
       label("X", 80, y, 14);
       label("Y", 183, y, 14);
@@ -524,6 +547,7 @@ public:
     label("Position", 14, 65);
     label("Speed", 14, 93);
     label("Time shift", 14, 159);
+    label("Max velocity", 14, 190, 92);
   }
 
 private:
@@ -627,33 +651,96 @@ private:
     view_.ballsEdited();
   }
 
+  std::array<Number*, 7> allNumbers() {
+    return {&fields_[0], &fields_[1], &fields_[2], &fields_[3], &fields_[4], &fields_[5], &vel_};
+  }
+  std::array<const Number*, 7> allNumbers() const {
+    return {&fields_[0], &fields_[1], &fields_[2], &fields_[3], &fields_[4], &fields_[5], &vel_};
+  }
+
+  // Max velocity: typed, or dragged (4 px a step; nothing to catch). Not physics: the ball
+  // stays on its line.
+  void commitVelocity() {
+    if (!editable()) return;
+    warning_.clear();
+    double v = 0.0;
+    if (!parse_coordinate(vel_.getText().toStdString(), v) || !std::isfinite(v)) {
+      warn("Enter a number");
+      return;
+    }
+    const int cap = static_cast<int>(std::lround(v));
+    if (cap < kMinVelocityParam || cap > 127) {
+      warn("Use 1 to 127");
+      return;
+    }
+    ball().motion.velocity_max = cap;
+    view_.ballsEdited();
+  }
+  void velocityDragged(float up) {
+    if (!vel_drag_) {
+      if (given_up_ || !editable()) {
+        given_up_ = true;
+        return;
+      }
+      warning_.clear();
+      vel_drag_ = true;
+      vel_from_ = ball().motion.velocity_max;
+    }
+    if (!editable()) return;
+    const int cap = std::clamp(vel_from_ + static_cast<int>(std::lround(up / 4.0f)), kMinVelocityParam, 127);
+    if (ball().motion.velocity_max != cap) {
+      ball().motion.velocity_max = cap;
+      view_.setup_pending_ = true;
+      sync();
+    }
+  }
+  void velocityDropped() {
+    given_up_ = false;
+    if (std::exchange(vel_drag_, false)) view_.ballsEdited();
+  }
+
   void warn(const juce::String& text) {
     warning_ = text;
     warning_until_ = juce::Time::getMillisecondCounterHiRes() + 3500;
     sync();
   }
 
-  // Prefer a gap between the launch positions so both vertical paths remain visible.
-  void place(bool left) {
-    const auto area = view_.canvasBounds().reduced(14);
-    const int edge = left ? area.getX() : area.getRight() - getWidth();
-    const int centre = area.getCentreX() - getWidth() / 2;
-    int best = edge, least = kMaxLiveBalls + 2;
-    for (int x : {edge, (edge + centre) / 2, centre}) {
-      int covered = 0;
+  // Next to the chosen ball, at its launch place: on the side away from its throw (so the
+  // throw's head and the path ahead stay in view), else the other side, below or above; kept
+  // on the paper, and off the ball, its throw's head and as many other balls as it can.
+  void place() {
+    const auto area = view_.canvasBounds().reduced(8);
+    const auto c = view_.ballCentre(index_).toInt();
+    const auto& b = ball();
+    const bool thrown = b.single && (b.init.vx != 0.0 || b.init.vy != 0.0);
+    const auto head = thrown ? view_.throwHead(index_).toInt() : c;
+    const int w = getWidth(), h = getHeight();
+    constexpr int gap = 22; // from the ball's centre to the panel
+    const bool left_first = thrown ? head.x > c.x : c.x > area.getCentreX();
+    const juce::Rectangle<int> right{c.x + gap, c.y - h / 2, w, h};
+    const juce::Rectangle<int> left{c.x - gap - w, c.y - h / 2, w, h};
+    const juce::Rectangle<int> below{c.x - w / 2, c.y + gap, w, h};
+    const juce::Rectangle<int> above{c.x - w / 2, c.y - gap - h, w, h};
+    const std::array<juce::Rectangle<int>, 4> tries{left_first ? left : right,
+                                                    left_first ? right : left, below, above};
+    juce::Rectangle<int> best;
+    int least = std::numeric_limits<int>::max();
+    for (const auto& t : tries) {
+      const auto r = t.constrainedWithin(area);
+      int cost = r.getPosition().getDistanceFrom(t.getPosition()); // pushed back on the paper
+      const auto near = [&](juce::Point<int> p, int margin) { return r.expanded(margin).contains(p); };
+      if (near(c, 12)) cost += 100000;
+      if (thrown && near(head, 10)) cost += 10000;
       for (int j = 0; j < static_cast<int>(view_.edit_setup_.balls.size()); ++j) {
-        const auto cx = view_.ballCentre(j).x;
-        if (cx >= x - 18 && cx <= x + getWidth() + 18) {
-          covered += j == index_ ? kMaxLiveBalls + 1 : 1;
-        }
+        if (j != index_ && near(view_.ballCentre(j).toInt(), 6)) cost += 40;
       }
-      if (covered < least) {
-        best = x;
-        least = covered;
+      if (cost < least) {
+        least = cost;
+        best = r;
       }
       if (least == 0) break;
     }
-    setTopLeftPosition(best, area.getY() + 72);
+    setTopLeftPosition(best.getPosition());
   }
 
   LiveBallSpec& ball() { return view_.edit_setup_.balls[static_cast<std::size_t>(index_)]; }
@@ -728,6 +815,9 @@ private:
   juce::String status_, warning_;
   double warning_until_ = 0.0;
   std::array<Number, 6> fields_;
+  Number vel_;             // Max velocity (BallMotion::velocity_max)
+  bool vel_drag_ = false;  // it is dragged now
+  int vel_from_ = 127;     // its value at the press
   int dragged_ = -1;       // the field dragged now (-1: none)
   bool given_up_ = false;  // this press drags nothing
   double drag_from_ = 0.0; // its value at the press
@@ -3404,6 +3494,10 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
                       ? default_map_pitch(h.ball)
                       : zone_pitch(pitch, zone_of_x(h.x, pitch.field_half_width, zones));
       part.velocity = shape_velocity(notes_, h.speed);
+      if (h.ball >= 0 && h.ball < static_cast<int>(edit_setup_.balls.size())) {
+        part.velocity = ball_velocity(
+            part.velocity, edit_setup_.balls[static_cast<std::size_t>(h.ball)].motion.velocity_max);
+      }
       part.strength = std::clamp(8.0f * h.speed / 127.0f, 0.0f, 1.0f);
       // Tempo lock: physics seconds are half-beats (L-61); free: the tempo in use.
       part.beat = shown.lock_active ? h.t * 2.0 : h.t * shown.bpm / 60.0;

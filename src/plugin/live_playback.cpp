@@ -526,6 +526,9 @@ std::string setup_to_json(const LiveSetup& setup) {
     if (motion.gravity > 0.0) {
       out << ", \"gravity\": " << fmt_num(motion.gravity);
     }
+    if (motion.velocity_max != kDefaultVelocityMax) {
+      out << ", \"velocity_max\": " << motion.velocity_max;
+    }
   };
   out << "  \"balls\": [\n";
   for (std::size_t i = 0; i < setup.balls.size(); ++i) {
@@ -1240,6 +1243,10 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
         note("invalid ball gravity, following Motion");
       }
     }
+    if (const auto* v = bv.get("velocity_max");
+        v != nullptr && !int_number(v, kMinVelocityParam, 127, ball.motion.velocity_max)) {
+      note("invalid ball velocity max (1 to 127), using 127");
+    }
     return true;
   };
 
@@ -1392,11 +1399,17 @@ void LivePlayback::launch() {
   individual_count_ = 0;
   total_ = recorded_ = dropped_ = 0;
   time_ = 0.0;
+  velocity_caps_.fill(kDefaultVelocityMax);
+  cap_count_ = 0;
   std::size_t shared = 0;
   for (std::size_t i = 0; i < std::min(setup_.balls.size(), launches_.size()); ++i) {
     const auto& b = setup_.balls[i];
     const bounce::live::LiveBallSpec spec{b.ball_id, b.init, b.restitution};
-    if (b.motion == BallMotion{}) {
+    if (b.ball_id >= 0 && b.ball_id < kMaxLiveBalls) {
+      velocity_caps_[static_cast<std::size_t>(b.ball_id)] = b.motion.velocity_max;
+      cap_count_ = std::max(cap_count_, b.ball_id + 1);
+    }
+    if (!b.motion.own_clock()) {
       route_[i] = static_cast<int>(shared);
       launches_[shared++] = spec;
       continue;
@@ -1438,7 +1451,7 @@ void LivePlayback::reset(const LiveSetup& setup) {
   lock_ref_ = tempo_lock_reference(setup_);
   beats_per_second_ = beats_per_physics_second(setup.tempo.lock && lock_ref_.ok(),
                                                sanitized(setup.tempo).bpm);
-  const auto custom = [](const LiveBallSpec& b) { return b.motion != BallMotion{}; };
+  const auto custom = [](const LiveBallSpec& b) { return b.motion.own_clock(); };
   const auto count = std::count_if(setup.balls.begin(), setup.balls.end(), custom) +
                      std::count_if(setup.spare_singles.begin(), setup.spare_singles.end(), custom);
   individual_.resize(static_cast<std::size_t>(count));

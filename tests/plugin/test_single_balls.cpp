@@ -539,6 +539,48 @@ TEST_CASE("Ball gravity and shift follow the ball through line edits and saved s
   for (const auto& ball : back.balls) CHECK(ball.motion == BallMotion{});
 }
 
+TEST_CASE("Ball max velocity follows the ball through line edits and saved state, no own clock") {
+  auto s = test::make_bowl(3, 10.0);
+  s.balls[1].motion.velocity_max = 40;
+  CHECK_FALSE(s.balls[1].motion.own_clock());
+  s.setLineEnd(0, 0, {-4, 6});
+  CHECK(s.balls[1].motion.velocity_max == 40);
+  LiveSetup back;
+  SetupLoadReport report;
+  REQUIRE(parse_setup_json(setup_to_json(s), back, report));
+  CHECK(report.notes.empty());
+  CHECK(back.balls[1].motion.velocity_max == 40);
+  CHECK(back.balls[0].motion.velocity_max == 127);
+  int b = -1;
+  REQUIRE(take_off_line(back, 1, {1, 5}, b) == BallEditResult::Done);
+  CHECK(back.balls[b].motion.velocity_max == 40);
+  LivePlayback pb;
+  pb.reset(back);
+  const auto caps = pb.velocity_caps();
+  REQUIRE(static_cast<int>(caps.size()) == static_cast<int>(back.balls.size()));
+  for (const auto& ball : back.balls) {
+    CHECK(caps[static_cast<std::size_t>(ball.ball_id)] == ball.motion.velocity_max);
+  }
+  // A saved value out of range is brought into it (as notes.velocity_max); one that is not a
+  // whole number is refused with a note.
+  const auto with = [&](const std::string& value, LiveSetup& out, SetupLoadReport& rep) {
+    auto json = setup_to_json(s);
+    const auto at = json.find("\"velocity_max\": 40");
+    REQUIRE(at != std::string::npos);
+    json.replace(at, 18, "\"velocity_max\": " + value);
+    REQUIRE(parse_setup_json(json, out, rep));
+  };
+  LiveSetup bad;
+  SetupLoadReport bad_report;
+  with("400", bad, bad_report);
+  CHECK(bad.balls[1].motion.velocity_max == 127);
+  with("0", bad, bad_report);
+  CHECK(bad.balls[1].motion.velocity_max == 1);
+  with("12.5", bad, bad_report);
+  CHECK(bad.balls[1].motion.velocity_max == 127);
+  CHECK_FALSE(bad_report.notes.empty());
+}
+
 TEST_CASE("Automated ball counts restore motion on each line") {
   auto s = test::make_bowl(2, 10.0);
   REQUIRE(add_ball_line(s, {-3, 5}, {3, 5}) == BallEditResult::Done);
