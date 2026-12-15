@@ -83,8 +83,6 @@ public:
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.
   void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
-  // B5.6: the struck zone lit on the line (on; off only for the bench's A/B).
-  void setZoneGlow(bool on) { zone_glow_ = on; }
   // B1.7: the cached overlay blitted only where it has ink (on; off only for the bench's A/B,
   // which paints the same pixels the slower way).
   void setOverlayClip(bool on) { overlay_clip_ = on; }
@@ -502,7 +500,6 @@ private:
   bool peer_snap_show_x_ = false;
   double peer_snap_guide_y_ = 0.0;
   double peer_snap_guide_x_ = 0.0;
-  bool zone_glow_ = true; // B5.6
   // B7.2: the note guide, what it was built for, its lines ready to fill, and when each
   // zone's key was last struck (the editor's frame clock).
   guide::Look guide_look_ = guide::Look::Keys;
@@ -526,7 +523,8 @@ private:
   juce::RectangleList<int> guideLinesInk() const;
   void redrawOverlayLines(std::uint64_t serial, double k);
   std::array<juce::RectangleList<float>, 2> guide_rules_; // Keys: plain lines, octave lines
-  std::array<double, ink::kGlowMaxZones> key_struck_{};
+  static constexpr int kMaxStruckZones = 64; // more zones than the widest Range has keys
+  std::array<double, kMaxStruckZones> key_struck_{};
   double guide_now_ = 0.0;
   bool overlay_clip_ = true; // B1.7
   // B5.9: what the parts show (hits, tempo, the mapping) and their parameters.
@@ -621,7 +619,6 @@ public:
   InkCanvas::FrameStats inkFrame(double now) { return view_.inkFrame(now); }
   InkCanvas& inkCanvas() noexcept { return view_.inkCanvas(); }
   void setOrbitTrace(bool on) { view_.setOrbitTrace(on); }
-  void setZoneGlow(bool on) { view_.setZoneGlow(on); }
   void setOverlayClip(bool on) { view_.setOverlayClip(on); }
 
 private:

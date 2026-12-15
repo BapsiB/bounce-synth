@@ -28,8 +28,6 @@
 //                                              taken away before the editor sees them)
 //   bounce-ink-bench --trace-ab 1 [...]       (B5.5: each play scenario also run with the
 //                                              orbit trace off)
-//   bounce-ink-bench --glow-ab 1 [...]        (B5.6: each play scenario also run with the
-//                                              struck zones not lit)
 //   bounce-ink-bench --guide off|a [...]      (B7.2: the note guide off or on (look A, the
 //                                              default); also with --window)
 //   bounce-ink-bench --frames <prefix> [...]  (B1.7: every frame of each scenario written to
@@ -45,7 +43,6 @@
 // second, the dust in flight and the resting grains are reported.
 // B5.5: every flight prints the orbit trace; its grains on the paper and laid a frame are
 // reported.
-// B5.6: every hit lights its zone's stretches of the line; the grains lit are reported.
 // --window puts the editor in a real window for 3 s, with a thread calling processBlock as an
 // audio thread would, and nothing else driving it: the canvas must be built at the display's
 // density by its vertical-blank frames alone. Then the editor is drawn at that density into
@@ -223,7 +220,6 @@ struct Options {
   bool drag_only = false; // --only-drag: the drag scenario alone, for 60 s (to profile it)
   bool hits_ab = false;   // --hits-ab 1: the play scenarios again without hits (B5.4)
   bool trace_ab = false;  // --trace-ab 1: the play scenarios again without the trace (B5.5)
-  bool glow_ab = false;   // --glow-ab 1: the play scenarios again without the lit zones (B5.6)
   bool overlay_ab = false; // --overlay-ab 1: B1.7, frames alternate the clipped and the full
                            // overlay blit (same pixels), reported apart
   std::string frames;     // --frames <prefix>: every frame to <prefix><scenario>.csv (B1.7)
@@ -235,8 +231,7 @@ struct Series {
   std::vector<double> stamps, patches, tiles, image, cpu, rake;
   std::vector<double> strikes, dust, resting; // B5.4
   std::vector<double> trace, traced;          // B5.5
-  std::vector<double> glow;                   // B5.6
-  std::vector<double> scene, glow_ms, trace_ms, inst, cycles; // B1.7
+  std::vector<double> scene, trace_ms, inst, cycles; // B1.7
   int idle = 0; // frames with nothing to do
 
   void add_counts(const Counters& before) {
@@ -256,9 +251,7 @@ struct Series {
     resting.push_back(static_cast<double>(st.resting));
     trace.push_back(static_cast<double>(st.trace));
     traced.push_back(static_cast<double>(st.traced));
-    glow.push_back(static_cast<double>(st.glow));
     scene.push_back(st.scene_ms);
-    glow_ms.push_back(st.glow_ms);
     trace_ms.push_back(st.trace_ms);
     if (!st.changed) {
       ++idle;
@@ -301,13 +294,13 @@ void dump(const char* name, const Series& s, const Options& o) {
     std::printf("ink_bench: could not write %s\n", path.c_str());
     return;
   }
-  std::fprintf(f, "frame,cpu_ms,wall_ms,update_ms,scene_ms,glow_ms,trace_ms,flush_ms,paint_ms,"
+  std::fprintf(f, "frame,cpu_ms,wall_ms,update_ms,scene_ms,trace_ms,flush_ms,paint_ms,"
                   "image_ms,instructions,cycles,stamps,patches,tiles,rake,strikes,dust,resting,"
                   "traced\n");
   for (std::size_t i = 0; i < s.cpu.size(); ++i) {
-    std::fprintf(f, "%zu,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.0f,%.0f,%.0f,%.0f,%.0f,"
+    std::fprintf(f, "%zu,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.0f,%.0f,%.0f,%.0f,%.0f,"
                     "%.0f,%.0f,%.0f,%.0f,%.0f\n",
-                 i, s.cpu[i], s.total[i], s.update[i], s.scene[i], s.glow_ms[i], s.trace_ms[i],
+                 i, s.cpu[i], s.total[i], s.update[i], s.scene[i], s.trace_ms[i],
                  s.flush[i], s.paint[i], s.image[i], s.inst[i], s.cycles[i], s.stamps[i],
                  s.patches[i], s.tiles[i], s.rake[i], s.strikes[i], s.dust[i], s.resting[i],
                  s.traced[i]);
@@ -351,10 +344,6 @@ void report(const char* name, const Series& s, const Options& o) {
                 "a frame mean %.0f max %.0f\n",
                 name, mean(s.trace), pct(s.trace, 1.0), mean(s.traced), pct(s.traced, 1.0));
   }
-  if (pct(s.glow, 1.0) > 0.0) { // B5.6
-    std::printf("ink_bench: %-10s   lit zones: grains on the paper mean %.0f max %.0f\n", name,
-                mean(s.glow), pct(s.glow, 1.0));
-  }
 }
 
 // The editor painted into `target` (the editor at `k` device px per px), clipped to the
@@ -390,7 +379,7 @@ LiveSetup with_balls(LiveSetup s, int balls, bool bowl) {
 // 100 balls playing for `o.seconds`.
 // B1.7: with `full`, every other frame blits the cached overlay whole (as before B1.7) and is
 // recorded there; the frames between clip it to its ink and go to the returned series.
-Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bool glow = true,
+Series play(const Options& o, bool bowl, bool hits = true, bool trace = true,
             Series* full = nullptr) {
   constexpr double kSr = 48000.0;
   constexpr int kBlock = 32;
@@ -405,7 +394,6 @@ Series play(const Options& o, bool bowl, bool hits = true, bool trace = true, bo
              static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
   ed.inkCanvas().setFixedDensity(o.density);
   ed.setOrbitTrace(trace);
-  ed.setZoneGlow(glow);
   juce::Image target(juce::Image::ARGB, static_cast<int>(std::lround(ed.getWidth() * o.density)),
                      static_cast<int>(std::lround(ed.getHeight() * o.density)), true,
                      juce::NativeImageType());
@@ -995,8 +983,6 @@ int main(int argc, char** argv) {
       o.hits_ab = v != 0.0;
     } else if (std::strcmp(argv[i], "--trace-ab") == 0) {
       o.trace_ab = v != 0.0;
-    } else if (std::strcmp(argv[i], "--glow-ab") == 0) {
-      o.glow_ab = v != 0.0;
     } else if (std::strcmp(argv[i], "--overlay-ab") == 0) {
       o.overlay_ab = v != 0.0;
     } else if (std::strcmp(argv[i], "--drag-events") == 0) {
@@ -1022,7 +1008,7 @@ int main(int argc, char** argv) {
   if (o.overlay_ab) { // B1.7: only the A/B, the play scenarios
     for (const bool bowl : {false, true}) {
       Series full;
-      const Series clip = play(o, bowl, true, true, true, &full);
+      const Series clip = play(o, bowl, true, true, &full);
       report(bowl ? "bowl-clip" : "play-clip", clip, o);
       report(bowl ? "bowl-full" : "play-full", full, o);
     }
@@ -1036,9 +1022,6 @@ int main(int argc, char** argv) {
   if (o.trace_ab) {
     report("play-0trc", play(o, false, true, false), o);
   }
-  if (o.glow_ab) {
-    report("play-0glw", play(o, false, true, true, false), o);
-  }
   const Series bowl = play(o, true);
   report("play-bowl", bowl, o);
   if (o.hits_ab) {
@@ -1046,9 +1029,6 @@ int main(int argc, char** argv) {
   }
   if (o.trace_ab) {
     report("bowl-0trc", play(o, true, true, false), o);
-  }
-  if (o.glow_ab) {
-    report("bowl-0glw", play(o, true, true, true, false), o);
   }
   // The B5.2 drag (up to 6 px a frame), then a fast one (up to 70 px a frame).
   const EditRun slow = edit(o, 120.0f, 0.05f);

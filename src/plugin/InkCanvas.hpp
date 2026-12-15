@@ -9,7 +9,6 @@
 // it (paintOverChildren); clicks go through to the editor.
 
 #include "ink_buffer.hpp"
-#include "ink_glow.hpp"
 #include "ink_scene.hpp"
 #include "ink_trace.hpp"
 
@@ -39,10 +38,6 @@ public:
   // scale that wobbles in its last digits does not rebuild the paper), 1 to kMaxDensity.
   static double densityFor(double scale);
 
-  // B5.6: how the line is cut into notes (count 0: no zones, nothing lights). A hit lights
-  // its zone's stretches of the line from the next frame.
-  void setZones(const ink::Zones& zones) noexcept { zones_ = zones; }
-
   struct FrameStats {
     bool changed = false; // anything stamped or flushed
     long stamps = 0;      // grains stamped or lifted
@@ -55,10 +50,8 @@ public:
     int resting = 0;      // B5.4: grains resting from hits (spots, landed dust)
     int trace = 0;        // B5.5: grains of the orbit trace on the paper
     int traced = 0;       // B5.5: grains of it laid this frame
-    int glow = 0;         // B5.6: grains of the lit zones on the paper
     double update_ms = 0.0; // lifting and stamping
     double scene_ms = 0.0;  // B1.7: of update_ms, the scene (pebbles, bank, dust, spots)
-    double glow_ms = 0.0;   // B1.7: of update_ms, the lit zones
     double trace_ms = 0.0;  // B1.7: of update_ms, the orbit trace
     double flush_ms = 0.0;  // tiles through the lookup table into the image, repaint asked
   };
@@ -68,7 +61,6 @@ public:
   // asks to repaint the changed tiles. After an edit of the line, its grains are raked to
   // their new places over the next frames (B5.3); `calm` (reduced motion) makes them jump.
   // B5.4: `strikes`, the hits since the last frame, throw dust and darken their spots.
-  // B5.6: each strike also lights its zone's stretches of the line (setZones).
   // B5.5: with `motion` (how the balls run), each flight prints the orbit trace; without
   // it the trace stays as it is.
   FrameStats frame(const ink::View& world, const bounce::core::curve::CompiledPiecewiseBezier& line,
@@ -93,8 +85,6 @@ private:
   ink::InkBuffer buffer_;
   ink::Scene scene_;
   ink::OrbitTrace trace_; // B5.5
-  ink::ZoneGlow glow_;    // B5.6
-  ink::Zones zones_{};
   ink::View trace_view_{}; // the view the trace's grains were laid in
   juce::Image image_;
   ink::Paper paper_ = ink::Paper::White;

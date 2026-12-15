@@ -38,7 +38,7 @@ constexpr int kTitleInset = 8;
 constexpr int kPanelPad = 16;
 constexpr int kRowH = 24;
 constexpr int kNoteNameH = 16; // the note names' band along the paper's foot
-// B7.2: how long a struck key stays lit (as the line's stretch, ink_glow.hpp: ≈ 0.48 s), and
+// B7.2: how long a struck key stays lit, and
 // the guide's ink: its plain lines, octave lines, and a lit line at full.
 constexpr double kKeyLitSeconds = 0.5;
 constexpr float kRuleAlpha = 0.12f;
@@ -3851,17 +3851,10 @@ InkCanvas::FrameStats BounceView::inkFrame(double now) {
   motion.t = shown.play_time;
   motion.gravity = shown.gravity;
   motion.trace = trace_btn_.getToggleState();
-  // B5.6: a hit lights its zone's stretches of the line (Position source only: in Classic
-  // the note follows the ball, not the place).
   {
     const PitchMap m = sanitized(edit_setup_.pitch);
-    ink::Zones z;
-    if (zone_glow_ && m.source == PitchSource::Position) {
-      z.count = zone_count(m);
-      z.half_width = m.field_half_width;
-    }
-    ink_canvas_.setZones(z);
-    // B7.2: a hit lights its zone's key and lines too, fading with the line's stretch.
+    // B7.2: a hit lights its zone's key and lines (Position source only: in Classic the note
+    // follows the ball, not the place).
     guide_now_ = now;
     if (guide_.look != guide::Look::Off && m.source == PitchSource::Position) {
       const int n = zone_count(m);
@@ -3920,8 +3913,7 @@ void BounceView::placeRing(int balls) {
 // B2.2: the Position zones (PITCH_MAP.md), mirrored about x = 0, zone z from
 // zone_lower_bound(z) to zone_lower_bound(z + 1) on each side (the same edges the audio
 // thread uses); the top zone runs on past the field's edge, as it sounds. B5.6 (D33): no
-// bands on the paper any more; a hit lights its zone's stretches of the line itself
-// (ink_glow.hpp). What stays is each zone's note name along the bottom: every octave of the
+// bands on the paper any more. What stays is each zone's note name along the bottom: every octave of the
 // Root, and between them every `stride`-th zone, so names never crowd (B5.9: the zones are
 // narrower on the wider paper). The top zone sounds on past the field's edge; its name sits
 // over one zone's width beyond its start, not out at the paper's edge.
