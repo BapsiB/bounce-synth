@@ -983,6 +983,7 @@ constexpr float kRestHeadPx = 24.0f; // a ball at rest: its throw's head this fa
 constexpr float kHeadHitPx = 9.0f;
 constexpr float kRestSnapPx = 10.0f; // a head brought within this of the ball: at rest
 constexpr float kDropOnLinePx = 8.0f; // a single ball this near the ball line goes back on it
+constexpr float kSlotSnapPx = 8.0f;   // a ball on a ball line this near its arranged slot: in it
 } // namespace
 
 juce::Point<float> BounceView::throwHead(int ball) const {
@@ -1298,13 +1299,17 @@ bool BounceView::takeBallOff(int ball, double wx, double wy) {
   return true;
 }
 
-bool BounceView::returnBall(int ball, int line) {
+bool BounceView::returnBall(int ball, int line, double t) {
   if (proc_.isPlaying()) {
     say("pause to place the balls");
     return false;
   }
   handOverSetup();
-  const auto r = return_to_line(edit_setup_, ball, line);
+  if (t < 0.0 && is_single(edit_setup_, ball) && line >= 0 && line < edit_setup_.lineCount()) {
+    const auto& b = edit_setup_.balls[static_cast<std::size_t>(ball)].init;
+    t = return_arranged_spot(edit_setup_, line, edit_setup_.ballLine(line).nearest_t({b.x0, b.y0}));
+  }
+  const auto r = return_to_line(edit_setup_, ball, line, t);
   ballNotice(r);
   if (r != BallEditResult::Done) {
     return false;
@@ -1622,8 +1627,8 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
   wx = std::clamp(drag_from_x_ + (wx - down_x), room.x_min, room.x_max);
   wy = std::clamp(drag_from_y_ + (wy - down_y), room.y_min, room.y_max);
   if (!is_single(edit_setup_, drag_.ball)) {
-    // D61: a ball of the ball line dragged off it: single from now on, the line's others
-    // closing up.
+    // D61: a ball of the ball line dragged: single while it is held (the line's others stay
+    // where they are); let go on a ball line, it is the line's again, where it lies.
     int out = -1;
     if (take_off_line(edit_setup_, drag_.ball, {wx, wy}, out) != BallEditResult::Done) {
       return;
@@ -1668,6 +1673,28 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
         drop_line_ = i;
       }
     }
+    if (drop_line_ >= 0) {
+      // On the line: the ball sits on it, anywhere along it; near the slot the line's others
+      // leave it (where it was, when it came off this line), in it.
+      const auto line = edit_setup_.ballLine(drop_line_);
+      drop_t_ = line.nearest_t({wx, wy});
+      drop_slot_t_ = return_arranged_spot(edit_setup_, drop_line_, drop_t_);
+      const auto spot = line.at(drop_t_);
+      const auto slot = line.at(drop_slot_t_);
+      float sx = 0.0f, sy = 0.0f, ax = 0.0f, ay = 0.0f;
+      worldToScreen(spot.x, spot.y, sx, sy);
+      worldToScreen(slot.x, slot.y, ax, ay);
+      drop_in_slot_ = juce::Point<float>(sx, sy).getDistanceFrom({ax, ay}) <= kSlotSnapPx;
+      if (drop_in_slot_) {
+        drop_t_ = drop_slot_t_;
+      }
+      const auto on = line.at(drop_t_);
+      wx = on.x;
+      wy = on.y;
+      peer_snap_active_ = false; // the line holds the ball: no peer's guide
+      peer_snap_show_x_ = false;
+      peer_snap_show_y_ = false;
+    }
   }
   loop_snap_ = {};
   if (!free && drop_line_ < 0) {
@@ -1705,8 +1732,19 @@ void BounceView::paintBalls(juce::Graphics& g) const {
     }
   };
   if (drop_line_ >= 0) {
+    const auto line = edit_setup_.ballLine(drop_line_);
     g.setColour(accent.withAlpha(0.85f));
-    g.drawLine(screenLine(edit_setup_.ballLine(drop_line_)), 3.0f);
+    g.drawLine(screenLine(line), 3.0f);
+    if (!drop_in_slot_) {
+      // The ball's arranged slot on it, where it snaps.
+      const auto slot = line.at(drop_slot_t_);
+      float sx = 0.0f, sy = 0.0f;
+      worldToScreen(slot.x, slot.y, sx, sy);
+      g.setColour(paper_colour(paper));
+      g.fillEllipse(sx - 4.0f, sy - 4.0f, 8.0f, 8.0f);
+      g.setColour(accent);
+      g.drawEllipse(sx - 4.0f, sy - 4.0f, 8.0f, 8.0f, 1.5f);
+    }
   }
   paintPath(g); // under the balls' arrows and rings
   for (int i = edit_setup_.line_count; i < static_cast<int>(balls.size()); ++i) {
@@ -4302,8 +4340,9 @@ void BounceView::mouseUp(const juce::MouseEvent&) {
   drawing_line_ = false;
   handOverSetup(); // B1.8: the last edit, at release
   if (target >= 0 && drag_.ball >= 0 && !drag_.throw_head && drag_moved_) {
-    returnBall(drag_.ball, target);
+    returnBall(drag_.ball, target, drop_t_);
   }
+  drop_in_slot_ = false;
   drag_ = {};
   drag_moved_ = false;
   drag_pinned_ = false;
@@ -4511,11 +4550,12 @@ juce::String BounceView::statusText() const {
 #endif
     }
   } else if (!proc_.isPlaying() && drag_.ball >= 0 && drag_moved_ && drop_line_ >= 0) {
+    why.add(drop_in_slot_ ? "let go to put it back in its place on the ball line"
+                          : "let go to leave it here on the ball line; near the ring, in its place");
 #if JUCE_MAC
-    why.add(juce::String::fromUTF8(
-        "let go to put it back on the ball line; hold \xe2\x8c\x98 to keep it single"));
+    why.add(juce::String::fromUTF8("hold \xe2\x8c\x98 to keep it single"));
 #else
-    why.add("let go to put it back on the ball line; hold Ctrl to keep it single");
+    why.add("hold Ctrl to keep it single");
 #endif
   } else if (!proc_.isPlaying() && drag_.valid() && drag_moved_) {
     if (drag_.ball >= 0 && loop_snap_.found && loopLabel().isNotEmpty()) {

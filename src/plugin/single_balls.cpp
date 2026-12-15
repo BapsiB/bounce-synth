@@ -42,6 +42,50 @@ void adjust_line(LiveSetup& s, int index, int delta) {
   s.line_count += delta;
 }
 
+// The balls of line `line`: [first, first + count).
+struct LineRange {
+  int first = 0;
+  int count = 0;
+};
+LineRange line_range(const LiveSetup& s, int line) {
+  const int end = line_end(s, line);
+  const int count = s.ballLine(line).count;
+  return {end - count, count};
+}
+
+// The line holding line ball `ball` (0 when there is none).
+int line_holding(const LiveSetup& s, int ball) {
+  int line = 0;
+  while (ball >= s.ballLine(line).count && line + 1 < s.lineCount()) {
+    ball -= s.ballLine(line++).count;
+  }
+  return line;
+}
+
+// Every ball of the line given the spot it sits at, so that the line's count can change
+// without moving it.
+void hold_line(LiveSetup& s, int line) {
+  const auto r = line_range(s, line);
+  for (int i = 0; i < r.count; ++i) {
+    auto& m = s.balls[static_cast<std::size_t>(r.first + i)].motion;
+    if (m.line_t < 0.0) {
+      m.line_t = BallLine::arranged_t(i, r.count);
+    }
+  }
+}
+
+// A spot that is the ball's arranged slot is no spot of its own: the line, arranged again,
+// spreads as before when its count changes.
+void settle_line(LiveSetup& s, int line) {
+  const auto r = line_range(s, line);
+  for (int i = 0; i < r.count; ++i) {
+    auto& m = s.balls[static_cast<std::size_t>(r.first + i)].motion;
+    if (m.line_t >= 0.0 && same(m.line_t, BallLine::arranged_t(i, r.count))) {
+      m.line_t = kArrangedOnLine;
+    }
+  }
+}
+
 BallEditResult can_add(const LiveSetup& s) {
   if (!s.spare_singles.empty()) {
     return BallEditResult::SparesWait;
@@ -109,6 +153,8 @@ BallEditResult take_off_line(LiveSetup& s, int ball, Vec2 at, int& out_ball) {
   if (!is_line_ball(s, ball)) {
     return BallEditResult::NotOnLine;
   }
+  const int line = line_holding(s, ball);
+  hold_line(s, line); // the others stay where they are
   LiveBallSpec b = s.balls[static_cast<std::size_t>(ball)];
   b.single = true;
   b.init.x0 = at.x;
@@ -116,19 +162,49 @@ BallEditResult take_off_line(LiveSetup& s, int ball, Vec2 at, int& out_ball) {
   b.init.vx = 0.0;
   b.init.vy = 0.0;
   b.init.g = s.gravity;
+  b.motion.line_t = kArrangedOnLine;
   s.balls.erase(s.balls.begin() + ball);
   s.balls.push_back(b);
-  int line = 0;
-  while (ball >= s.ballLine(line).count && line + 1 < s.lineCount()) {
-    ball -= s.ballLine(line++).count;
-  }
   adjust_line(s, line, -1);
+  settle_line(s, line);
   regenerate_line_balls(s); // the single balls kept in order, the new one last
   out_ball = static_cast<int>(s.balls.size()) - 1;
   return BallEditResult::Done;
 }
 
-BallEditResult return_to_line(LiveSetup& s, int ball, int line) {
+double line_spot(const LiveSetup& s, int ball) {
+  if (!is_line_ball(s, ball)) {
+    return kArrangedOnLine;
+  }
+  const double own = s.balls[static_cast<std::size_t>(ball)].motion.line_t;
+  if (own >= 0.0) {
+    return std::min(own, 1.0);
+  }
+  const int line = line_holding(s, ball);
+  const auto r = line_range(s, line);
+  return BallLine::arranged_t(ball - r.first, r.count);
+}
+
+int return_slot(const LiveSetup& s, int line, double t) {
+  if (line < 0 || line >= s.lineCount()) {
+    return 0;
+  }
+  const auto r = line_range(s, line);
+  int k = 0;
+  for (int i = 0; i < r.count; ++i) {
+    k += line_spot(s, r.first + i) <= t ? 1 : 0; // after a ball at the same spot
+  }
+  return k;
+}
+
+double return_arranged_spot(const LiveSetup& s, int line, double t) {
+  if (line < 0 || line >= s.lineCount()) {
+    return 0.5;
+  }
+  return BallLine::arranged_t(return_slot(s, line, t), s.ballLine(line).count + 1);
+}
+
+BallEditResult return_to_line(LiveSetup& s, int ball, int line, double t) {
   if (line < 0 || line >= s.lineCount()) {
     return BallEditResult::NotOnLine;
   }
@@ -138,12 +214,17 @@ BallEditResult return_to_line(LiveSetup& s, int ball, int line) {
   if (!s.spare_singles.empty()) {
     return BallEditResult::SparesWait;
   }
+  t = std::isfinite(t) ? std::clamp(t, 0.0, 1.0) : 0.5;
+  const int k = return_slot(s, line, t); // among the line's balls, in the order of their spots
+  hold_line(s, line); // the others stay where they are
   const auto motion = s.balls[static_cast<std::size_t>(ball)].motion;
-  s.balls.erase(s.balls.begin() + ball);
+  s.balls.erase(s.balls.begin() + ball); // a single ball: after every line's
   LiveBallSpec slot;
   slot.motion = motion;
-  s.balls.insert(s.balls.begin() + line_end(s, line), slot);
+  slot.motion.line_t = t;
+  s.balls.insert(s.balls.begin() + line_range(s, line).first + k, slot);
   adjust_line(s, line, 1);
+  settle_line(s, line);
   regenerate_line_balls(s);
   return BallEditResult::Done;
 }

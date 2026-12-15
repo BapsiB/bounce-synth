@@ -99,9 +99,22 @@ bool same_balls(const std::vector<LiveBallSpec>& a, const std::vector<LiveBallSp
   return true;
 }
 
+// Line ball i of the (one) ball line where the line puts it: at its own spot, else in its
+// arranged slot.
+LiveBallSpec expected_line_ball(const LiveSetup& s, int i) {
+  auto e = line_ball(s, i, s.line_count);
+  const double t = s.balls[static_cast<std::size_t>(i)].motion.line_t;
+  if (t >= 0.0) {
+    const auto p = BallLine{s.line_p0, s.line_p1, s.line_count}.at(t);
+    e.init.x0 = p.x;
+    e.init.y0 = p.y;
+  }
+  return e;
+}
+
 // What every setup holds: the line's balls first, where the line puts them (bit for bit:
-// placed afresh after every edit that changes their number), then the single balls; ids in
-// order; 1 … 100 in play; spare single balls only with the line empty.
+// each at its spot or in its slot), then the single balls; ids in order; 1 … 100 in play;
+// spare single balls only with the line empty.
 void check_shape(const LiveSetup& s) {
   const int n = static_cast<int>(s.balls.size());
   REQUIRE(n >= kMinLiveBalls);
@@ -112,9 +125,10 @@ void check_shape(const LiveSetup& s) {
     REQUIRE(b.ball_id == i);
     if (i < s.line_count) {
       REQUIRE_FALSE(b.single);
-      REQUIRE(same_ball(b, line_ball(s, i, s.line_count)));
+      REQUIRE(same_ball(b, expected_line_ball(s, i)));
     } else {
       REQUIRE(b.single);
+      REQUIRE(b.motion.line_t < 0.0);
     }
   }
   if (!s.spare_singles.empty()) {
@@ -153,6 +167,9 @@ TEST_CASE("B7.9 a ball off the line and back: Balls the same, every other ball b
   check_shape(s);
   CHECK(s.balls.size() == 5);
   CHECK(s.line_count == 4);
+  for (int i : {0, 1, 3, 4}) {
+    CHECK(same_place(s.balls[i < 2 ? i : i - 1], before.balls[i])); // the others stay put
+  }
   CHECK(a == 4);
   CHECK(same_bits(s.balls[4].init.x0, 1.25));
   CHECK(same_bits(s.balls[4].init.y0, 6.0));
@@ -172,14 +189,17 @@ TEST_CASE("B7.9 a ball off the line and back: Balls the same, every other ball b
   CHECK(throw_single(s, 1, {1.0, 0.0}) == BallEditResult::NotSingle);
   int c = -1;
   CHECK(take_off_line(s, 3, {0.0, 7.0}, c) == BallEditResult::NotOnLine);
-  // Back on the line: the line holds 4 again, the thrown one keeps its place and throw.
-  REQUIRE(return_to_line(s, 4) == BallEditResult::Done);
+  // Back on the line where it came from: the line holds 4 again, the others where they were;
+  // the thrown one keeps its place and throw.
+  REQUIRE(return_to_line(s, 4, 0, 0.0) == BallEditResult::Done);
   check_shape(s);
   CHECK(s.line_count == 4);
   CHECK(same_place(s.balls[4], thrown.balls[3]));
-  REQUIRE(return_to_line(s, 4) == BallEditResult::Done);
+  CHECK(return_arranged_spot(s, 0, 0.45) == 0.5); // its slot: where it was
+  REQUIRE(return_to_line(s, 4, 0, 0.5) == BallEditResult::Done);
   check_shape(s);
   CHECK(same_balls(s.balls, before.balls)); // all five on the line, as at first
+  for (const auto& ball : s.balls) CHECK(ball.motion.line_t < 0.0); // arranged again
   // Removing: Balls one fewer; never the last ball.
   REQUIRE(take_off_line(s, 4, {2.0, 7.0}, c) == BallEditResult::Done);
   REQUIRE(remove_single(s, 4) == BallEditResult::Done);
@@ -215,14 +235,23 @@ TEST_CASE("B7.9 a ball off the line and back: Balls the same, every other ball b
           BallEditResult::Done) {
         ++edits;
         CHECK(out == n - 1);
+        for (int j = 0; j < was.line_count; ++j) {
+          if (j != pick) REQUIRE(same_place(r.balls[j < pick ? j : j - 1], was.balls[j]));
+        }
         for (int j = was.line_count; j < n; ++j) {
           REQUIRE(same_place(r.balls[j - 1], was.balls[j])); // the single balls, one rank down
         }
       }
     } else if (what < 0.45) {
-      if (return_to_line(r, pick) == BallEditResult::Done) {
+      const double t = u(rng) < 0.2 ? return_arranged_spot(r, 0, 0.5) : u(rng);
+      if (return_to_line(r, pick, 0, t) == BallEditResult::Done) {
         ++edits;
         REQUIRE(r.line_count == was.line_count + 1);
+        const int k = return_slot(was, 0, t);
+        CHECK(same_bits(line_spot(r, k), t));
+        for (int j = 0; j < was.line_count; ++j) {
+          REQUIRE(same_place(r.balls[j < k ? j : j + 1], was.balls[j])); // the others stay put
+        }
       }
     } else if (what < 0.55) {
       if (remove_single(r, pick) == BallEditResult::Done) {
@@ -281,7 +310,7 @@ TEST_CASE("B7.9 Balls below the single balls takes the newest out of play and br
   check_shape(s);
   CHECK(s.balls.size() == 3);
   CHECK(s.spare_singles.size() == 1);
-  CHECK(return_to_line(s, 0) == BallEditResult::SparesWait);
+  CHECK(return_to_line(s, 0, 0, 0.5) == BallEditResult::SparesWait);
 
   // Path-independent: any run of Balls values ends where the last value alone puts it, here
   // and on the audio thread (restart_with: the same arithmetic, the same MIDI).
@@ -301,7 +330,15 @@ TEST_CASE("B7.9 Balls below the single balls takes the newest out of play and br
     }
     auto direct = start;
     place_balls(direct, last);
-    REQUIRE(same_balls(walked.balls, direct.balls));
+    // The audio thread keeps every line slot's spot and settings from its start (as the
+    // processor's getSetup() places from its whole setup); a walk of place_balls on one setup
+    // forgets those of slots it drops, as it does a ball's gravity.
+    for (int i = 0; i < pb.ball_count(); ++i) {
+      REQUIRE(same_bits(pb.debug_ball(i).init.x0, direct.balls[static_cast<std::size_t>(i)].init.x0));
+      REQUIRE(same_bits(pb.debug_ball(i).init.y0, direct.balls[static_cast<std::size_t>(i)].init.y0));
+    }
+    REQUIRE(walked.balls.size() == direct.balls.size());
+    REQUIRE(walked.line_count == direct.line_count);
     REQUIRE(walked.spare_singles.size() == direct.spare_singles.size());
     LivePlayback ref;
     ref.reset(direct);
@@ -462,25 +499,29 @@ TEST_CASE("Independent ball lines keep their placement through edits, saves and 
   int b = -1;
   REQUIRE(take_off_line(s, 2, {0, 3}, b) == BallEditResult::Done);
   CHECK(s.ballLine(1).count == 1);
-  CHECK(s.balls[1].init.x0 == -1.0);
-  REQUIRE(return_to_line(s, b, 2) == BallEditResult::Done);
+  CHECK(s.balls[1].init.x0 == -3.0); // stays where it was, at line 1's start
+  REQUIRE(return_to_line(s, b, 2, 1.0) == BallEditResult::Done);
   CHECK(s.ballLine(2).count == 2);
-  CHECK(s.balls[2].init.x0 == 2.0);
+  CHECK(s.balls[2].init.x0 == 3.0); // stays in the middle
   CHECK(s.balls[3].init.x0 == 4.0);
   s.setLineEnd(1, 0, {-1, 6});
-  CHECK(s.balls[1].init.y0 == 5.0);
+  CHECK(s.balls[1].init.x0 == -1.0); // moves with the line's end it sits on
+  CHECK(s.balls[1].init.y0 == 6.0);
   CHECK(s.balls[2].init.y0 == 6.0);
 
   LivePlayback pb;
   pb.reset(s);
+  const auto origin = s;
   for (int n : {1, 2, 3, 4, 100, 4}) {
     place_balls(s, n);
     pb.restart_with(s.gravity, n);
     REQUIRE(pb.ball_count() == n);
+    auto at_n = origin; // as the processor places them: from the whole setup
+    place_balls(at_n, n);
     for (int i = 0; i < n; ++i) {
       const auto init = pb.debug_ball(i).init;
-      CHECK(same_bits(init.x0, s.balls[static_cast<std::size_t>(i)].init.x0));
-      CHECK(same_bits(init.y0, s.balls[static_cast<std::size_t>(i)].init.y0));
+      CHECK(same_bits(init.x0, at_n.balls[static_cast<std::size_t>(i)].init.x0));
+      CHECK(same_bits(init.y0, at_n.balls[static_cast<std::size_t>(i)].init.y0));
     }
     const auto text = setup_to_json(s);
     SetupLoadReport report;
@@ -532,7 +573,7 @@ TEST_CASE("Ball gravity and shift follow the ball through line edits and saved s
   CHECK(report.notes.empty());
   CHECK(back.balls[3].motion.shift_beats == 0.25);
   CHECK(back.balls[4].motion == motion);
-  REQUIRE(return_to_line(back, 4, 0) == BallEditResult::Done);
+  REQUIRE(return_to_line(back, 4, 0, 1.0) == BallEditResult::Done);
   CHECK(back.balls[3].motion == motion);
   CHECK(back.balls[4].motion.shift_beats == 0.25);
   reset_balls(back);
@@ -596,4 +637,79 @@ TEST_CASE("Automated ball counts restore motion on each line") {
   CHECK(pb.motion(1, 0).gravity == 8.0);
   CHECK(pb.motion(2, 0).gravity == 11.0);
   CHECK(pb.motion(3, 0).gravity == 9.0);
+}
+
+TEST_CASE("A line ball placed freely on its line: the others stay, the line's ends carry it, it snaps back to its slot") {
+  auto s = test::make_bowl(5, 10.0); // a level line, -5 … 5: arranged at -5, -2.5, 0, 2.5, 5
+  const auto before = s;
+  const BallLine line{s.line_p0, s.line_p1, 5};
+  // Ball 1 slid along its line to 0.4 (off and back on, as the editor's drag does).
+  int b = -1;
+  REQUIRE(take_off_line(s, 1, {0.0, 3.0}, b) == BallEditResult::Done);
+  REQUIRE(return_to_line(s, b, 0, 0.4) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(s.line_count == 5);
+  CHECK(same_bits(s.balls[1].init.x0, line.at(0.4).x)); // its rank kept: between 0 and 0.5
+  for (int i : {0, 2, 3, 4}) CHECK(same_place(s.balls[i], before.balls[i]));
+  CHECK(same_bits(line_spot(s, 1), 0.4));
+  // Moved past a neighbour: it takes its rank by spot, the others still where they were.
+  REQUIRE(take_off_line(s, 1, {0.0, 3.0}, b) == BallEditResult::Done);
+  REQUIRE(return_to_line(s, b, 0, 0.9) == BallEditResult::Done);
+  check_shape(s);
+  CHECK(same_bits(s.balls[3].init.x0, line.at(0.9).x));
+  CHECK(same_place(s.balls[1], before.balls[2]));
+  CHECK(same_place(s.balls[2], before.balls[3]));
+  CHECK(same_place(s.balls[4], before.balls[4]));
+  // The line's end moved: every ball keeps its fraction of the way.
+  s.setLineEnd(0, 1, {7.0, 9.0});
+  check_shape(s);
+  const BallLine moved{s.line_p0, s.line_p1, 5};
+  CHECK(same_bits(s.balls[3].init.x0, moved.at(0.9).x));
+  CHECK(same_bits(s.balls[3].init.y0, moved.at(0.9).y));
+  CHECK(same_bits(s.balls[1].init.x0, moved.at(0.5).x));
+  // Saved and read back: each spot as it was.
+  LiveSetup back;
+  SetupLoadReport report;
+  REQUIRE(parse_setup_json(setup_to_json(s), back, report));
+  CHECK(report.notes.empty());
+  CHECK(same_balls(back.balls, s.balls));
+  for (std::size_t i = 0; i < s.balls.size(); ++i) {
+    CHECK(same_bits(back.balls[i].motion.line_t, s.balls[i].motion.line_t));
+  }
+  // Back to where it came from (its slot, which the others leave it): the line arranged again,
+  // every spot forgotten, so a count change spreads it evenly as before.
+  s = before;
+  REQUIRE(take_off_line(s, 1, {0.0, 3.0}, b) == BallEditResult::Done);
+  const double slot = return_arranged_spot(s, 0, 0.27);
+  CHECK(slot == 0.25);
+  REQUIRE(return_to_line(s, b, 0, slot) == BallEditResult::Done);
+  CHECK(same_balls(s.balls, before.balls));
+  for (const auto& ball : s.balls) CHECK(ball.motion.line_t < 0.0);
+  REQUIRE(change_line_balls(s, 0, 1) == BallEditResult::Done);
+  auto six = test::make_bowl(6, 10.0);
+  CHECK(same_balls(s.balls, six.balls));
+  // A count change keeps a ball's own spot; the arranged ones spread around it.
+  REQUIRE(take_off_line(s, 0, {0.0, 3.0}, b) == BallEditResult::Done);
+  REQUIRE(return_to_line(s, b, 0, 0.1) == BallEditResult::Done);
+  const auto spots = s;
+  REQUIRE(change_line_balls(s, 0, -1) == BallEditResult::Done);
+  CHECK(same_place(s.balls[0], spots.balls[0]));
+  // Balls lowered and raised on the audio thread: the spot comes back with its slot.
+  LivePlayback pb;
+  pb.reset(spots);
+  pb.restart_with(spots.gravity, 2);
+  pb.restart_with(spots.gravity, 6);
+  for (int i = 0; i < 6; ++i) {
+    CHECK(same_bits(pb.debug_ball(i).init.x0, spots.balls[static_cast<std::size_t>(i)].init.x0));
+  }
+  // A spot that is no fraction of the line is refused with a note: the ball arranged.
+  auto json = setup_to_json(spots);
+  const auto at = json.find("\"line_t\": ");
+  REQUIRE(at != std::string::npos);
+  json.insert(at + 10, "4");
+  LiveSetup bad;
+  SetupLoadReport bad_report;
+  REQUIRE(parse_setup_json(json, bad, bad_report));
+  CHECK(bad.balls[0].motion.line_t < 0.0);
+  CHECK_FALSE(bad_report.notes.empty());
 }

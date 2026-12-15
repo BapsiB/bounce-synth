@@ -3053,7 +3053,7 @@ void single_balls() {
                   "gestures were not sent\n");
       return;
     }
-    // 1. Ball 2 of the line dragged off to (-2.5, 5): single there, the line's four close up.
+    // 1. Ball 2 of the line dragged off to (-2.5, 5): single there, the line's four stay put.
     const auto s0 = proc.getSetup();
     const curve::Vec2 target{-2.5, 5.0};
     const auto place = s0.balls[2].init;
@@ -3065,15 +3065,22 @@ void single_balls() {
     const auto s1 = proc.getSetup();
     const int b = static_cast<int>(s1.balls.size()) - 1;
     const auto& got = s1.balls.back().init;
+    bool stayed = s1.balls.size() == 5;
+    for (int i : {0, 1, 3, 4}) {
+      const auto& was = s0.balls[static_cast<std::size_t>(i)].init;
+      const auto& now = s1.balls[static_cast<std::size_t>(i < 2 ? i : i - 1)].init;
+      stayed = stayed && bits(now.x0, was.x0) && bits(now.y0, was.y0);
+    }
     const bool placed = s1.line_count == 4 && single_count(s1) == 1 && s1.balls.size() == 5 &&
-                        std::abs(got.x0 - target.x) < 0.05 && std::abs(got.y0 - target.y) < 0.05;
+                        std::abs(got.x0 - target.x) < 0.05 && std::abs(got.y0 - target.y) < 0.05 &&
+                        stayed;
     std::printf("editor_check: line ball 3 of 5 dragged off to (%.4g, %.4g): on the line %d, "
                 "single %d, Balls %d, chosen %d, status \"%s\"\n", got.x0, got.y0, s1.line_count,
                 single_count(s1), proc.ballCount(), view.selectedBall(),
                 view.statusText().toRawUTF8());
     check(placed && proc.ballCount() == 5 && view.selectedBall() == b,
-          "a ball dragged off the ball line is single where dropped; the line's others close up; "
-          "Balls the same");
+          "a ball dragged off the ball line is single where dropped; the line's others stay where "
+          "they were; Balls the same");
     // 2. Its throw's head (above it, at rest) dragged up and right: thrown; the head where let go.
     const auto head0 = view.throwHead(b);
     const auto aim = view.ballCentre(b) + juce::Point<float>(84.0f, -42.0f);
@@ -3091,9 +3098,10 @@ void single_balls() {
     win.clicks(view.throwHead(b), 2);
     const auto rest = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
     check(rest.vx == 0.0 && rest.vy == 0.0, "a double-click on the head stops the throw (at rest)");
-    // 4. Dragged onto the dashed ball line: back on it, five on the line again.
+    // 4. Dragged onto the dashed ball line near where it came from (x 0): it snaps into its
+    //    slot, five on the line again, as at first.
     float lx = 0.0f, ly = 0.0f;
-    view.worldToScreen(0.6, s0.line_p0.y, lx, ly);
+    view.worldToScreen(0.1, s0.line_p0.y, lx, ly);
     view.worldToScreen(got.x0, got.y0, px, py);
     const auto c = view.ballCentre(b);
     win.drag(c, c + juce::Point<float>(lx - px, ly - py));
@@ -3106,7 +3114,34 @@ void single_balls() {
     std::printf("editor_check: dropped on the ball line: on the line %d, single %d, the five as "
                 "at first bit for bit: %s\n", s4.line_count, single_count(s4),
                 same_line ? "yes" : "no");
-    check(same_line, "a single ball dropped on the ball line goes back on it");
+    check(same_line, "a single ball dropped on the ball line near its slot goes back into it");
+    // 4b. Line ball 3 (x 2.5) slid along the line to x 1.25: it stays there, the others too.
+    view.worldToScreen(1.25, s0.line_p0.y, lx, ly);
+    view.worldToScreen(s0.balls[3].init.x0, s0.balls[3].init.y0, px, py);
+    const auto c3 = view.ballCentre(3);
+    win.drag(c3, c3 + juce::Point<float>(lx - px, ly - py));
+    const auto s4b = proc.getSetup();
+    bool others = s4b.balls.size() == 5 && s4b.line_count == 5;
+    for (int i : {0, 1, 2, 4}) {
+      others = others && bits(s4b.balls[static_cast<std::size_t>(i)].init.x0, s0.balls[static_cast<std::size_t>(i)].init.x0);
+    }
+    const auto& slid = s4b.balls[3].init;
+    std::printf("editor_check: line ball 4 slid along the line to (%.4g, %.4g): on the line %d, "
+                "the others where they were: %s\n", slid.x0, slid.y0, s4b.line_count,
+                others ? "yes" : "no");
+    check(others && std::abs(slid.x0 - 1.25) < 0.05 && bits(slid.y0, s0.line_p0.y),
+          "a line ball slid along its line stays where let go; the others do not move");
+    // 4c. Slid back near its slot (x 2.4): in it again, the line as at first.
+    view.worldToScreen(2.4, s0.line_p0.y, lx, ly);
+    view.worldToScreen(slid.x0, slid.y0, px, py);
+    const auto c3b = view.ballCentre(3);
+    win.drag(c3b, c3b + juce::Point<float>(lx - px, ly - py));
+    const auto s4c = proc.getSetup();
+    bool home = s4c.balls.size() == s0.balls.size();
+    for (std::size_t i = 0; home && i < s0.balls.size(); ++i) {
+      home = bits(s4c.balls[i].init.x0, s0.balls[i].init.x0) && s4c.balls[i].motion.line_t < 0.0;
+    }
+    check(home, "a line ball brought back near its slot snaps into it: the line arranged again");
     // 5. The keyboard: + takes the line's last ball off; Shift+Right its throw; Enter, vx 2.8,
     //    vy 0; Delete stops the throw; Shift+Left the ball; Delete removes it.
     auto* keys = view.ballKeys();

@@ -3,15 +3,19 @@
 
 // B7.9: single balls and throws (JUCE-free, so the tests reach it).
 //
-// A setup's balls are the ball line's (placed evenly on it, at rest) and the single balls,
-// placed by hand and perhaps thrown (live_playback.hpp: LiveSetup::balls, line's first). The
-// Balls parameter counts every ball (D60). A ball dragged off the ball line becomes single
-// where it is dropped and the line's others close up (D61); dropped back on the ball line it
-// is the line's again. A single ball's throw is its start velocity, drawn as an arrow from
-// its centre to where it would be kThrowArrowSeconds later without gravity (D62). Each edit
-// below keeps every other ball bit for bit, except the line's, which are placed afresh when
-// their number changes (regenerate_line_balls()); ids follow the order (line's 0 …, then the
-// single balls).
+// A setup's balls are the ball lines' (at rest, each at its own spot on its line or, with
+// none, in its arranged slot: evenly) and the single balls, placed by hand and perhaps thrown
+// (live_playback.hpp: LiveSetup::balls, line's first). The Balls parameter counts every ball
+// (D60). A ball dragged off a ball line becomes single where it is dropped (D61); dropped
+// back on a ball line it is the line's again, at the spot where it was dropped. Neither moves
+// the line's other balls: they keep their spots (BallMotion::line_t). A spot that falls on
+// the ball's arranged slot is forgotten again, so a line whose balls are all back in their
+// slots spreads evenly when its count changes, as before. A spot is a fraction of the way
+// from P0 to P1: the line's balls follow its ends. A single ball's throw is its start
+// velocity, drawn as an arrow from its centre to where it would be kThrowArrowSeconds later
+// without gravity (D62). Each edit below keeps every other ball's place bit for bit, except
+// the arranged balls of a line whose count changes (placed afresh, regenerate_line_balls());
+// ids follow the order (line's 0 …, then the single balls).
 
 #include "live_playback.hpp"
 
@@ -42,14 +46,23 @@ inline bool is_line_ball(const LiveSetup& s, int ball) {
          !s.balls[static_cast<std::size_t>(ball)].single;
 }
 
-// Line ball `ball` taken off the ball line to `at`, at rest: it becomes the newest single ball
-// (its index is written to `out_ball`), the line's others placed afresh, one fewer. Balls
-// stays the same.
+// Line ball `ball` taken off its ball line to `at`, at rest: it becomes the newest single ball
+// (its index is written to `out_ball`); the line's others stay where they are, one fewer.
+// Balls stays the same.
 BallEditResult take_off_line(LiveSetup& s, int ball, bounce::core::curve::Vec2 at, int& out_ball);
-// Single ball `ball` back on the ball line: the line holds one more, placed afresh; the ball's
-// place and throw are forgotten. Balls stays the same. SparesWait while single balls are out
-// of play (the line then holds none; raising Balls brings them back first).
-BallEditResult return_to_line(LiveSetup& s, int ball, int line = 0);
+// Single ball `ball` back on ball line `line`, at spot `t` (0 … 1, clamped): the line holds
+// one more, the others where they are; the ball takes its rank among them by spot. Its place
+// and throw are forgotten. Balls stays the same. SparesWait while single balls are out of
+// play (the line then holds none; raising Balls brings them back first).
+BallEditResult return_to_line(LiveSetup& s, int ball, int line, double t);
+// Line ball `ball`'s spot on its line, 0 … 1 (its own, else its arranged slot's); negative for
+// no line ball.
+double line_spot(const LiveSetup& s, int ball);
+// A ball put back on line `line` at spot `t`: its rank among the line's balls, and the spot
+// of its arranged slot there (the place it snaps to: where it was, when it came off the line
+// and the others stayed).
+int return_slot(const LiveSetup& s, int line, double t);
+double return_arranged_spot(const LiveSetup& s, int line, double t);
 // A new line starts with one ball. A count edit removes an extra line
 // at zero on release. During a drag, keep it available for further changes.
 BallEditResult add_ball_line(LiveSetup& s, bounce::core::curve::Vec2 a, bounce::core::curve::Vec2 b);

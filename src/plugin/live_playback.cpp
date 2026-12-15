@@ -184,13 +184,27 @@ void LiveSetup::setLineEnd(int index, int end, bounce::core::curve::Vec2 p) {
   regenerate_line_balls(*this);
 }
 
+double BallLine::nearest_t(bounce::core::curve::Vec2 p) const {
+  const double dx = p1.x - p0.x;
+  const double dy = p1.y - p0.y;
+  const double len2 = dx * dx + dy * dy;
+  if (!(len2 > 0.0)) {
+    return 0.5;
+  }
+  const double t = ((p.x - p0.x) * dx + (p.y - p0.y) * dy) / len2;
+  return std::isfinite(t) ? std::clamp(t, 0.0, 1.0) : 0.5;
+}
+
 namespace {
-LiveBallSpec placed_ball(const BallLine& line, int i, int id, double gravity) {
-  const double t = line.count == 1 ? 0.5 : static_cast<double>(i) / (line.count - 1);
+// Slot i of the line's, at its own spot `own` (line_t) or, with none, arranged.
+LiveBallSpec placed_ball(const BallLine& line, int i, int id, double gravity,
+                         double own = kArrangedOnLine) {
+  const double t = own >= 0.0 ? std::min(own, 1.0) : BallLine::arranged_t(i, line.count);
   LiveBallSpec ball{};
   ball.ball_id = id;
-  ball.init.x0 = (1.0 - t) * line.p0.x + t * line.p1.x;
-  ball.init.y0 = (1.0 - t) * line.p0.y + t * line.p1.y;
+  const auto p = line.at(t);
+  ball.init.x0 = p.x;
+  ball.init.y0 = p.y;
   ball.init.g = gravity;
   return ball;
 }
@@ -202,7 +216,7 @@ void fill_lines(LiveSetup& s) {
     for (int i = 0; i < line.count; ++i) {
       auto& slot = s.balls[static_cast<std::size_t>(id)];
       const auto motion = slot.single ? BallMotion{} : slot.motion;
-      slot = placed_ball(line, i, id, s.gravity);
+      slot = placed_ball(line, i, id, s.gravity, motion.line_t);
       slot.motion = motion;
       ++id;
     }
@@ -220,12 +234,25 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n) {
 }
 
 namespace {
+using LineMotion = std::array<BallMotion, kMaxLiveBalls>;
+
 // B7.9: the balls in play: `line` of the ball line's, then the first `k` of `singles` (ids
-// renumbered on from the line's). The same arithmetic as LivePlayback::restart_with.
-void build_balls(LiveSetup& setup, int line, const LiveBallSpec* singles, int k) {
+// renumbered on from the line's). The same arithmetic as LivePlayback::restart_with. With
+// `motion`, the line's slots take it (slot j of the extra lines first, then the primary's:
+// line_motion()) before they are placed, so each sits at its own spot.
+void build_balls(LiveSetup& setup, int line, const LiveBallSpec* singles, int k,
+                 const LineMotion* motion = nullptr) {
   setup.line_count = line;
   setup.balls.reserve(static_cast<std::size_t>(line + k));
   setup.balls.resize(static_cast<std::size_t>(line));
+  if (motion != nullptr) {
+    const int primary = setup.ballLine(0).count;
+    for (int j = 0; j < line; ++j) {
+      auto& slot = setup.balls[static_cast<std::size_t>((j + primary) % line)];
+      slot.single = false;
+      slot.motion = (*motion)[static_cast<std::size_t>(j)];
+    }
+  }
   fill_lines(setup);
   for (int j = 0; j < k; ++j) {
     LiveBallSpec b = singles[j];
@@ -250,7 +277,6 @@ std::vector<LiveBallSpec> all_singles(const LiveSetup& setup) {
 
 // Extra lines have priority when the host lowers Balls. In this order the
 // surviving slots are always a prefix, even as the primary line changes size.
-using LineMotion = std::array<BallMotion, kMaxLiveBalls>;
 
 LineMotion line_motion(const LiveSetup& s) {
   LineMotion result{};
@@ -266,12 +292,7 @@ LineMotion line_motion(const LiveSetup& s) {
 void place_count(LiveSetup& s, int n, const std::vector<LiveBallSpec>& singles,
                  const LineMotion& motion) {
   const int k = std::min(static_cast<int>(singles.size()), n);
-  build_balls(s, n - k, singles.data(), k);
-  const int primary = s.ballLine(0).count;
-  for (int j = 0; j < s.line_count; ++j) {
-    s.balls[static_cast<std::size_t>((j + primary) % s.line_count)].motion =
-        motion[static_cast<std::size_t>(j)];
-  }
+  build_balls(s, n - k, singles.data(), k, &motion);
   s.spare_singles.assign(singles.begin() + k, singles.end());
 }
 } // namespace
@@ -528,6 +549,9 @@ std::string setup_to_json(const LiveSetup& setup) {
     }
     if (motion.velocity_max != kDefaultVelocityMax) {
       out << ", \"velocity_max\": " << motion.velocity_max;
+    }
+    if (motion.line_t >= 0.0) {
+      out << ", \"line_t\": " << fmt_num(motion.line_t);
     }
   };
   out << "  \"balls\": [\n";
@@ -1247,6 +1271,14 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
         v != nullptr && !int_number(v, kMinVelocityParam, 127, ball.motion.velocity_max)) {
       note("invalid ball velocity max (1 to 127), using 127");
     }
+    if (const auto* v = bv.get("line_t")) {
+      double t = 0.0;
+      if (finite_number(v, t) && t >= 0.0 && t <= 1.0) {
+        ball.motion.line_t = t;
+      } else {
+        note("invalid ball place on the line (0 to 1), arranged instead");
+      }
+    }
     return true;
   };
 
@@ -1324,9 +1356,13 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
   }
   for (auto& b : out.spare_singles) {
     b.init.g = out.gravity;
+    b.motion.line_t = kArrangedOnLine;
   }
   for (auto& b : out.balls) {
     b.init.g = out.gravity;
+    if (b.single) {
+      b.motion.line_t = kArrangedOnLine; // a spot on the line is a line ball's
+    }
   }
   sync_shared_controls(out);
   recompute_domain(out); // domain_min / domain_max in the text are informative only

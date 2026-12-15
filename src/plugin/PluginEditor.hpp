@@ -207,9 +207,11 @@ public:
   // B7.9: single balls and throws (single_balls.hpp; D60 Balls is every ball, D61 a ball
   // dragged off the ball line is single, D62 a throw is an arrow with a head, D63 the keyboard
   // and values as the line's points). Only while stopped. A ball of the ball line dragged 4 px
-  // leaves it (the line's others close up) and follows the hand; a single ball dragged moves
-  // (snapping to the other balls' and the ball line's heights, the mirror and the centre, as
-  // the line's points do; ⌘ none), and dropped within 8 px of the ball line goes back on it.
+  // leaves it (the line's others stay where they are) and follows the hand; a single ball
+  // dragged moves (snapping to the other balls' and the ball line's heights, the mirror and
+  // the centre, as the line's points do; ⌘ none). Within 8 px of a ball line it sits on the
+  // line, anywhere along it, and snaps into its arranged slot within 8 px of it (a ring marks
+  // the slot); let go there, it is the line's again, at that spot.
   // Each single ball shows its throw: an arrow from its centre, the head a handle (at rest a
   // small head above it); the head dragged aims the throw (its tip: where the ball would be
   // kThrowArrowSeconds later without gravity; back onto the ball: at rest), the first flight
@@ -220,7 +222,9 @@ public:
   // + takes the line's last ball off. Tools call these as the mouse and keys do; true when
   // the setup changed.
   bool takeBallOff(int ball, double wx, double wy);
-  bool returnBall(int ball, int line = 0);
+  // Back on ball line `line` at spot `t` (0 … 1; negative: its arranged slot, where the
+  // line's others leave it).
+  bool returnBall(int ball, int line = 0, double t = -1.0);
   bool removeBall(int ball);
   bool throwBall(int ball, double vx, double vy);
   int selectedBall() const noexcept { return selected_ball_; }
@@ -428,6 +432,11 @@ private:
   // Beats in a physics second, as the rack has the Tempo lock and the tempo now.
   double beatsPerPhysicsSecond() const;
   int drop_line_ = -1;
+  // A ball dragged onto ball line drop_line_: the spot it goes back to, and its arranged slot's
+  // spot (drawn; `drop_in_slot_`: snapped onto it).
+  double drop_t_ = 0.5;
+  double drop_slot_t_ = 0.5;
+  bool drop_in_slot_ = false;
   bool drawing_line_ = false; // preview only, committed on release
   BallLine draft_line_{};
   class PointValues;

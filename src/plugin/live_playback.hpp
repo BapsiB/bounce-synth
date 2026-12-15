@@ -25,6 +25,7 @@ constexpr int kMinLiveBalls = 1;
 inline constexpr double kMaxShiftBeats = 16.0;
 inline constexpr double kMinBallGravity = 0.01;
 inline constexpr double kMaxBallGravity = 10000.0;
+inline constexpr double kArrangedOnLine = -1.0;
 struct BallMotion {
   double shift_beats = 0.0;
   double gravity = 0.0; // zero follows Motion, including Tempo lock
@@ -32,6 +33,10 @@ struct BallMotion {
   // down to 1 … velocity_max (ball_velocity()). 127: as loud as the rule says. Not physics:
   // it gives the ball no clock of its own (own_clock()).
   int velocity_max = kDefaultVelocityMax;
+  // A line ball's own spot on its ball line, 0 (P0) … 1 (P1), kept as the line's ends move
+  // and as other balls come and go. Negative: none, the ball sits in its arranged slot (slot
+  // i of n evenly, line_ball()). Not physics; a single ball has none.
+  double line_t = kArrangedOnLine;
   double gravity_for(double global) const { return gravity > 0.0 ? gravity : global; }
   // A time shift or a gravity of its own: the ball needs a clock of its own (LivePlayback).
   bool own_clock() const { return shift_beats != 0.0 || gravity != 0.0; }
@@ -76,6 +81,16 @@ struct PresetTag {
 struct BallLine {
   bounce::core::curve::Vec2 p0, p1;
   int count = 0;
+  // Where t (0 … 1) lies on it: P0 + t (P1 − P0), as the line's balls are placed.
+  bounce::core::curve::Vec2 at(double t) const {
+    return {(1.0 - t) * p0.x + t * p1.x, (1.0 - t) * p0.y + t * p1.y};
+  }
+  // The arranged slot i of the count's: evenly from P0 to P1 (one ball: the middle).
+  static double arranged_t(int i, int count) {
+    return count <= 1 ? 0.5 : static_cast<double>(i) / (count - 1);
+  }
+  // The t of the point of the segment nearest `p` (0.5 on a line of no length).
+  double nearest_t(bounce::core::curve::Vec2 p) const;
 };
 
 struct LiveSetup {
@@ -229,7 +244,8 @@ double line_reach(const bounce::core::curve::CompiledPiecewiseBezier& line);
 // B7.11: with pitch.field_fit, W = the line's reach (at least kMinFieldHalfWidth); else
 // nothing. Call after the line changes.
 void fit_zones(LiveSetup& setup);
-// Clamp line_count to [1,100] and rebuild balls at even t on P0→P1.
+// Clamp line_count to [1,100] and rebuild balls on P0→P1: each at its own spot (line_t),
+// else at even t.
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
 // B7.9: the single balls in play are kept after them, as they are (ids renumbered on from
 // the line's); line_count then lies in [0, 100 − their number] (at least 1 with none). Single
@@ -250,7 +266,8 @@ int single_count(const LiveSetup& setup);
 // ball line: its midpoint's height). The line below is the highest point of the curve at
 // x = 0 under that height. NoLineBelow when the curve has none.
 LockReference tempo_lock_reference(const LiveSetup& setup);
-// Ball i of n on the ball line P0→P1, at rest (what regenerate_line_balls writes).
+// Ball i of n on the ball line P0→P1, at rest, in its arranged slot (what
+// regenerate_line_balls writes for a ball with no spot of its own, line_t).
 LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 // The saved setup (B1.2): the plugin's host state and the fixtures' format.
 // "schema": "bounce-plugin-setup", "version": kSetupSchemaVersion. Version history:
@@ -285,6 +302,8 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      Optional "extra_lines": [{p0, p1, count}, ...] splits the existing line total.
 //      The explicit balls still give older readers the same starting positions.
 //      Optional shift_beats and gravity on each ball default to zero shift and shared gravity.
+//      Optional "line_t" (0 … 1) on a line ball: its own spot on its ball line; without it
+//      the ball sits in its arranged slot. The explicit x, y still give its place.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all
