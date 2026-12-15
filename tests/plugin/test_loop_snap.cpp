@@ -7,8 +7,10 @@
 // A ball at rest, moved by its place: it lands on the lines of places from which it loops (on
 // Glass, Rain and Murmuration, and the 3:2 figure of a right-angled V), and the loop holds
 // for hundreds of turns; nothing pulls it over a level floor or far from a line; a loop that
-// would lose the ball in time is not offered. These need an engine that keeps a ball landing
-// on the spot it left (bounce-engine 89be144 or later).
+// would lose the ball in time is not offered. It also lands where the far hit sends it straight
+// up (on the Parabola down, over and up the other side in 4 hits, for an hour; on Tide within
+// one leaning hollow), and so does a ball thrown straight up. These need an engine that keeps a
+// ball landing on the spot it left (bounce-engine 89be144 or later).
 #include "line_shapes.hpp"
 #include "loop_snap.hpp"
 #include "plugin_test_util.hpp"
@@ -20,7 +22,9 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 using namespace bounce::plugin;
 using test::same_bits;
@@ -108,6 +112,30 @@ double worst_off_loop(const LiveSetup& s, double g, int n, int loops) {
     worst = std::max(worst, std::hypot(p.hits[i].at.x - a.at.x, p.hits[i].at.y - a.at.y));
   }
   return worst;
+}
+
+// The Parabola shape with one ball at rest. Its line is foot + x^2 / (4 f), its focus on the
+// ball line over the centre. A ball dropped from h above it at x, where the line's slope is
+// tan(a), leaves at 2 a from upright; it lands at -x, and by the mirror leaves straight up, when
+// its arch is 2 x wide: h sin(4 a) = x.
+struct Parabola {
+  LiveSetup s;
+  double foot = 0.0, f = 0.0;
+  double slope(double x) const { return x / (2.0 * f); }
+  double height(double x) const { return foot + x * x / (4.0 * f); }
+  double over_and_up(double x) const { return height(x) + x / std::sin(4.0 * std::atan(slope(x))); }
+};
+Parabola parabola_shape() {
+  Parabola p;
+  p.s = make_default_live_setup();
+  REQUIRE(apply_line_shape(p.s, LineShape::Parabola, 0) == ShapeResult::Done);
+  p.s = with_ball_at_rest(p.s);
+  std::vector<double> at;
+  line_heights_at(p.s.curve, 0.0, at);
+  REQUIRE_FALSE(at.empty());
+  p.foot = at.front();
+  p.f = p.s.line_p0.y - p.foot;
+  return p;
 }
 
 // Walls at 45 degrees meeting at the origin, gravity 10: across the two walls a ball's motion
@@ -765,4 +793,225 @@ TEST_CASE("loop snap, a ball at rest: a loop that would lose the ball in time is
   }
   MESSAGE("a five-hit loop on Glass: " << after_12 << " off after 12 loops, " << after_300
                                        << " after 300; not offered");
+}
+
+TEST_CASE("loop snap, a ball at rest: on the Parabola, down, over in one arch and straight up the other side") {
+  const auto shape = parabola_shape();
+  const auto& s = shape.s;
+  const double g = play_gravity(s);
+  double worst = 0.0;
+  for (const double x : {1.0, -1.7, 2.4, -3.3, 4.2}) {
+    CAPTURE(x);
+    const double y = shape.over_and_up(x);
+    for (const auto& off : {std::pair{3.0, 2.0}, std::pair{-4.0, 1.0}, std::pair{0.0, -5.0}}) {
+      CAPTURE(off.first);
+      CAPTURE(off.second);
+      const auto r = find_loop_snap(s, 0, g, place_off(x, y, off.first, off.second));
+      REQUIRE(r.found);
+      CHECK(r.loop_hits == 4);
+      CHECK(r.on_line);
+      CHECK(r.distance_px <= std::hypot(off.first, off.second) + 1e-6);
+      CHECK(std::abs(r.b - shape.over_and_up(r.a)) < 1e-9); // on the line the sum gives
+      const auto there = placed(s, r.a, r.b);
+      const auto p = preview_path(there, 0, g);
+      CHECK(p.closed());
+      CHECK(p.gap.first == 0);
+      REQUIRE(p.loop_hits() == 4);
+      // Here, over there twice, and here again; no hit square: the second goes straight up.
+      for (int k = 0; k < 4; ++k) {
+        const auto& hit = p.hits[static_cast<std::size_t>(k)];
+        CHECK(std::abs(hit.at.x - (k == 0 || k == 3 ? r.a : -r.a)) < 1e-9);
+        CHECK_FALSE(hit.is_square());
+      }
+      CHECK(std::abs(p.hits[1].leave.vx) < 1e-10);
+      CHECK(p.hits[1].leave.vy > 0.0);
+    }
+  }
+  // An hour of one: the ball is never lost, nor its loop left.
+  const auto r = find_loop_snap(s, 0, g, place_off(2.4, shape.over_and_up(2.4), 3.0, 2.0));
+  REQUIRE(r.found);
+  const int loops = static_cast<int>(3600.0 / r.loop_seconds) + 1;
+  worst = worst_off_loop(placed(s, r.a, r.b), g, 4, loops);
+  CHECK(worst >= 0.0);
+  CHECK(worst < 1e-6);
+  MESSAGE("the Parabola's loop of 4 hits played for an hour (" << loops << " loops): off it by at most "
+                                                               << worst << " world units");
+}
+
+TEST_CASE("loop snap, a ball at rest: the Parabola's line of 4-hit places is slid along") {
+  const auto shape = parabola_shape();
+  const auto& s = shape.s;
+  const double g = play_gravity(s);
+  // The hand goes outward, 3 px under the line, a pixel a move.
+  LoopSnapper snapper;
+  double last_a = 0.0, last_b = 0.0;
+  for (int k = 0; k <= 60; ++k) {
+    CAPTURE(k);
+    const double x = 2.0 + k / kPlacePx;
+    const auto r = snapper.snap(s, 0, g, place_off(x, shape.over_and_up(x), 0.0, -3.0));
+    REQUIRE(r.found);
+    CHECK(r.loop_hits == 4);
+    CHECK(r.on_line);
+    CHECK(r.distance_px <= 3.0 + 1e-6);
+    CHECK(std::abs(r.b - shape.over_and_up(r.a)) < 1e-9);
+    if (k > 0) {
+      CHECK(r.held);
+      const double moved = std::hypot((r.a - last_a) * kPlacePx, (r.b - last_b) * kPlacePx);
+      CHECK(moved > 0.5);
+      CHECK(moved < 2.0);
+    }
+    last_a = r.a;
+    last_b = r.b;
+  }
+  // 12 px under it: let go, the place as asked.
+  const auto ask = place_off(2.75, shape.over_and_up(2.75), 0.0, -12.0);
+  const auto away = snapper.snap(s, 0, g, ask);
+  CHECK_FALSE(away.found);
+  CHECK(same_bits(away.a, ask.a));
+  CHECK(same_bits(away.b, ask.b));
+}
+
+TEST_CASE("loop snap, a ball at rest: the far hit straight up, on lines that are no parabola") {
+  // Tide: one of its two hollows, which leans: no mirror, the two hits 1.94 apart. Three ages: a
+  // hollow steeper on one side. Dandelion: a parabola between walls. (Found by a sweep.)
+  struct Place {
+    const char* preset;
+    double x, y, far;
+  };
+  for (const Place place : {Place{"Tide", -2.5304, 4.28, -0.5893}, Place{"Tide", 0.5893, 4.28, 2.5304},
+                            Place{"Three ages", -3.0119, 7.4, 1.2119},
+                            Place{"Dandelion", 1.8205, 2.3, -1.8205}}) {
+    const std::string preset = place.preset;
+    CAPTURE(preset);
+    CAPTURE(place.x);
+    const auto s = with_ball_at_rest(factory(place.preset));
+    const double g = play_gravity(s);
+    const auto r = find_loop_snap(s, 0, g, place_off(place.x, place.y, 3.0, 1.0));
+    REQUIRE(r.found);
+    CHECK(r.loop_hits == 4);
+    CHECK(r.on_line);
+    const auto there = placed(s, r.a, r.b);
+    const auto p = preview_path(there, 0, g);
+    REQUIRE(p.loop_hits() == 4);
+    CHECK(std::abs(p.hits[1].at.x - place.far) < 0.1);
+    CHECK_FALSE(p.hits[1].is_square());
+    CHECK(std::abs(p.hits[1].leave.vx) < 1e-10);
+    CHECK(loop_holds(there, 0, g));
+    const int loops = static_cast<int>(3600.0 / r.loop_seconds) + 1; // an hour
+    const double drift = worst_off_loop(there, g, 4, loops);
+    CHECK(drift >= 0.0);
+    CHECK(drift < 1e-6);
+  }
+}
+
+TEST_CASE("loop snap, a ball at rest: the far hit straight up in 6 and 8 hits, with one value held") {
+  const auto s = parabola_shape().s;
+  const double g = play_gravity(s);
+  struct Place {
+    double x, y;
+    int hits;
+  };
+  for (const Place place : {Place{5.7292, 4.08, 6}, Place{1.5640, 7.40, 8}}) {
+    CAPTURE(place.hits);
+    // A free hand stops at max_free_rest_hits; its height held by a peer's, it is caught.
+    const auto free_hand = find_loop_snap(s, 0, g, place_off(place.x, place.y, 3.0, 0.0));
+    CHECK_FALSE(free_hand.found);
+    const auto ask = place_off(place.x, place.y, 3.0, 0.0, LoopDrag::PlaceX);
+    const auto r = find_loop_snap(s, 0, g, ask);
+    REQUIRE(r.found);
+    CHECK(r.loop_hits == place.hits);
+    CHECK_FALSE(r.on_line);
+    CHECK(same_bits(r.b, ask.b));
+    CHECK(std::abs(r.a - place.x) < 1e-3);
+    const auto p = preview_path(placed(s, r.a, r.b), 0, g);
+    REQUIRE(p.loop_hits() == place.hits);
+    const auto& far = p.hits[static_cast<std::size_t>(place.hits / 2 - 1)];
+    CHECK(std::abs(far.leave.vx) < 1e-10);
+    CHECK(far.leave.vy > 0.0);
+    CHECK(loop_holds(placed(s, r.a, r.b), 0, g));
+  }
+}
+
+TEST_CASE("loop snap: a ball thrown straight up loops as one at rest higher up") {
+  // Thrown up at v from y it flies as a ball at rest at y + v^2 / 2 g: the Parabola's line of
+  // 4-hit places, that much lower. Its place dragged, both values free and one held.
+  const auto shape = parabola_shape();
+  auto s = shape.s;
+  const double g = play_gravity(s);
+  for (const double v : {3.0, -4.0}) {
+    CAPTURE(v);
+    s.balls[0].init.vy = v;
+    const double rise = v * v / (2.0 * g);
+    for (const double x : {2.0, -3.0}) {
+      CAPTURE(x);
+      const double y = shape.over_and_up(x) - rise;
+      for (const auto& [drag, dx, dy] :
+           {std::tuple{LoopDrag::Place, 3.0, 2.0}, std::tuple{LoopDrag::PlaceY, 0.0, 4.0},
+            std::tuple{LoopDrag::PlaceX, -2.0, 0.0}}) {
+        CAPTURE(static_cast<int>(drag));
+        const auto r = find_loop_snap(s, 0, g, place_off(x, y, dx, dy, drag));
+        REQUIRE(r.found);
+        CHECK(r.loop_hits == 4);
+        CHECK(std::abs(r.b - (shape.over_and_up(r.a) - rise)) < 1e-9);
+        CHECK(loop_holds(placed(s, r.a, r.b), 0, g));
+      }
+    }
+  }
+
+  // Rain: the loops of 3 to 8 hits a ball at rest meets along a height are the thrown ball's
+  // along the lower one, each caught from 4 px either side.
+  auto rain = with_ball_at_rest(factory("Rain"));
+  const double rain_g = play_gravity(rain);
+  const double rise = 3.0 * 3.0 / (2.0 * rain_g);
+  int asked = 0;
+  for (const double y : {6.8, 5.0}) {
+    double last = 0.0;
+    for (double x = 0.3; x < 4.0; x += 0.05) {
+      rain.balls[0].init.vy = 0.0;
+      const auto rest = find_loop_snap(rain, 0, rain_g, place_off(x, y, 0.0, 0.0, LoopDrag::PlaceX));
+      if (!rest.found || std::abs(rest.a - last) < 1e-3) {
+        continue;
+      }
+      last = rest.a;
+      rain.balls[0].init.vy = 3.0;
+      for (const double off : {-4.0, 4.0}) {
+        CAPTURE(y);
+        CAPTURE(rest.a);
+        CAPTURE(rest.loop_hits);
+        CAPTURE(off);
+        const auto r =
+            find_loop_snap(rain, 0, rain_g, place_off(rest.a, y - rise, off, 0.0, LoopDrag::PlaceX));
+        REQUIRE(r.found);
+        CHECK(r.loop_hits == rest.loop_hits);
+        CHECK(std::abs(r.a - rest.a) < 1e-9);
+        ++asked;
+      }
+    }
+  }
+  CHECK(asked >= 20);
+}
+
+TEST_CASE("loop snap, a ball at rest: a far hit straight up that would lose the loop is not offered") {
+  // Weather, between its two hollows (near (2.6235, 7), found by a sweep; worked out here to
+  // rounding): the second hit goes straight up and the path closes in 4 hits, but the ball has
+  // left it before 10 loops are over.
+  const auto s = with_ball_at_rest(factory("Weather"));
+  const double g = play_gravity(s);
+  const double y = 7.0;
+  const auto side = [&](double x) { return preview_path(placed(s, x, y), 0, g).hits[1].leave.vx; };
+  double lo = 2.6215, hi = 2.6255;
+  REQUIRE(side(lo) * side(hi) < 0.0);
+  for (int i = 0; i < 80; ++i) {
+    const double mid = 0.5 * (lo + hi);
+    (side(lo) * side(mid) <= 0.0 ? hi : lo) = mid;
+  }
+  const double x = std::abs(side(lo)) < std::abs(side(hi)) ? lo : hi;
+  const auto p = preview_path(placed(s, x, y), 0, g);
+  REQUIRE(p.closed());
+  REQUIRE(p.loop_hits() == 4);
+  CHECK(worst_off_loop(placed(s, x, y), g, 4, 10) > 1e-3);
+  CHECK_FALSE(loop_holds(placed(s, x, y), 0, g));
+  const auto r = find_loop_snap(s, 0, g, place_off(x, y, 2.0, 0.0));
+  CHECK_FALSE(r.found);
+  CHECK(r.refused >= 1);
 }

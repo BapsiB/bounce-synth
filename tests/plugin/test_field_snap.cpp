@@ -5,6 +5,7 @@
 // of the ball's loop, or of a beat; nothing is caught far from all of these, and a value nothing
 // catches is the hand's, rounded as it would be typed.
 #include "field_snap.hpp"
+#include "line_shapes.hpp"
 #include "plugin_test_util.hpp"
 #include "presets.hpp"
 
@@ -255,6 +256,53 @@ TEST_CASE("field drag: a ball at rest on an open path is offered no gravity") {
     CHECK_FALSE(r.found);
     CHECK(same_bits(r.value, asked));
   }
+}
+
+TEST_CASE("field drag: a ball at rest on the Parabola, down, over and straight up the other side") {
+  // One place of the line of loops of 4 hits (test_loop_snap.cpp), reached by each field.
+  auto s = make_default_live_setup();
+  REQUIRE(apply_line_shape(s, LineShape::Parabola, 0) == ShapeResult::Done);
+  ball(s, 0).init.x0 = 2.4;
+  ball(s, 0).init.y0 = 4.3;
+  const double g = play_gravity(s);
+  auto r = dragged(s, 0, BallField::Y, 4.2, 10); // 0.0125 a pixel: the line is at 4.32
+  REQUIRE(r.found);
+  CHECK(r.words == "loop of 4 hits");
+  CHECK(loop_holds(s, 0, g));
+  const double y = r.value;
+  // Across, its height kept: the same place again, from either side.
+  for (const double px : {-4.0, 5.0}) {
+    FieldSnapper snapper;
+    r = snapper.snap(s, 0, BallField::X, 2.4 + px * field_rate(BallField::X), g, beats(s));
+    REQUIRE(r.found);
+    CHECK(r.words == "loop of 4 hits");
+    CHECK(std::abs(r.value - 2.4) < 1e-9);
+  }
+  // Gravity keeps the path and changes the loop's length only: the ratios to the main pulse.
+  ball(s, 0).init.y0 = y;
+  const double pulse = main_pulse_seconds(s, g, beats(s));
+  const double loop = preview_path(s, 0, g).loop_seconds();
+  for (const auto& ratio : {PulseRatio{1, 2}, PulseRatio{1, 3}, PulseRatio{1, 4}}) {
+    CAPTURE(ratio.q);
+    const double want = g * std::pow(loop / (pulse * ratio.q), 2.0);
+    FieldSnapper snapper;
+    r = snapper.snap(s, 0, BallField::Gravity, want * 1.03, g, beats(s));
+    REQUIRE(r.found);
+    CHECK(r.words == "1 : " + std::to_string(ratio.q) + " with the main pulse");
+    auto there = s;
+    ball(there, 0).motion.gravity = r.value;
+    const auto p = preview_path(there, 0, g);
+    CHECK(p.loop_hits() == 4);
+    CHECK(p.loop_seconds() == doctest::Approx(pulse * ratio.q).epsilon(1e-12));
+    CHECK(loop_holds(there, 0, g));
+  }
+  // And the time shift takes parts of that loop.
+  FieldSnapper snapper;
+  const double half = 0.5 * loop * beats(s);
+  r = snapper.snap(s, 0, BallField::Shift, half + 0.06, g, beats(s));
+  REQUIRE(r.found);
+  CHECK(r.words == "1/2 loop later");
+  CHECK(std::abs(r.value - half) < 1e-12);
 }
 
 TEST_CASE("field drag: the time shift takes exact fractions of the ball's loop") {

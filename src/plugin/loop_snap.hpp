@@ -5,15 +5,19 @@
 //
 // While a ball's throw or place is dragged, the value under the hand is drawn to the nearest
 // one where the ball's path closes into a loop, so that an arch that repeats for ever is made
-// by hand, with no maths. A thrown ball's path closes in one of two ways, both read off its
-// hits (path_preview.hpp):
-//   - it turns back twice: two square hits, the ball going to and fro between them;
-//   - it comes round: a later hit is an earlier one again, leaving the same way.
-// A ball at rest, moved by its place, closes its path with one square hit: it goes back the
-// way it came, rises to where it was dropped and falls again. With its square hit at hit k
-// (the first is hit 0) the loop has 2 k + 1 hits: 1 on a level spot, where it bounces in
-// place, then 3, 5, 7. One condition on two values: the places that loop are lines on the
-// paper, never points, and the hand slides along them (below).
+// by hand, with no maths. A path turns back, and the ball goes back the way it came, at a
+// square hit, and after an upright one, which sends the ball straight up: it rises to a stop
+// and falls the way it rose. What closes a path is read off its hits (path_preview.hpp):
+//   - it turns back twice, the ball going to and fro between the two turns;
+//   - it comes round: a later hit is an earlier one again, leaving the same way. (A path that
+//     turns back twice comes round as well; two square hits are only seen sooner.)
+// The launch of a ball at rest is itself a turn (it stops there, and falls again), so one more
+// closes its path. A square hit k (the first is hit 0) makes a loop of 2 k + 1 hits: 1 on a
+// level spot, where it bounces in place, then 3, 5, 7. An upright hit k makes one of 2 k + 2:
+// 4 (in a round hollow: down one side, over in one arch, straight up the other side, and the
+// same way back), then 6, 8. One condition on two values: the places that loop are lines on
+// the paper, never points, and the hand slides along them (below). A ball thrown straight up
+// or down flies as one at rest higher up, and its loops are found the same way.
 // How it is found: at the hand's value each such condition is measured (how far from square,
 // how far from the same hit), and how it changes with the dragged values (two more paths, each
 // a nudge away): that says where the condition would hold. Only a place within reach is then

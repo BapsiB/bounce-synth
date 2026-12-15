@@ -23,6 +23,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace bounce::plugin {
@@ -232,20 +233,16 @@ public:
   juce::Point<float> throwHead(int ball) const;
   // The path ahead (path_preview.hpp), drawn while stopped: the chosen ball's next 10 hits,
   // dotted and fading, each hit marked and named by its note. It follows a drag of the ball
-  // or of its throw, stays when the ball is let go, and stays while the line is edited, so a
-  // line can be shaped under a ball's path; it goes at Play, or when another thing than the
-  // line is chosen. While an end of a ball line is dragged: that line's first, middle and
-  // last balls instead. A hit the ball leaves square on the line shows a right-angle sign;
-  // where the path nearly rejoins itself the gap is drawn in the accent; a path that closes
-  // is drawn as one solid line, and the paper says how long the loop is. Nothing is snapped.
-  struct PathShown {
-    int ball = -1;
-    PathPreview path;
-  };
-  const std::vector<PathShown>& pathsShown() const noexcept { return paths_; }
+  // or of its throw, stays when the ball is let go, and stays while the drawn line is edited,
+  // so a line can be shaped under a ball's path; it goes at Play, or when another thing than
+  // the line is chosen: an end of a ball line dragged shows no path. A hit the ball leaves
+  // square on the line shows a right-angle sign; where the path nearly rejoins itself the gap
+  // is drawn in the accent; a path that closes is drawn as one solid line, and the paper says
+  // how long the loop is. Nothing is snapped.
+  const std::optional<PathPreview>& pathShown() const noexcept { return path_; }
   int pathBall() const noexcept { return path_ball_; }
-  // What the paper says of a closed path ("a loop of 2 hits, every 8 beats"); empty when the
-  // one path shown is open, or several are shown.
+  // What the paper says of a closed path ("a loop of 2 hits, every 8 beats"); empty when
+  // the path shown is open, or none is.
   juce::String loopLabel() const;
   // The loop snap of the ball drag under way (loop_snap.hpp): found when the throw or the
   // place under the hand was drawn to a value that closes the ball's path.
@@ -362,6 +359,10 @@ private:
   // B5.2: the paper (behind every other child; clicks go through to the editor).
   InkCanvas ink_canvas_;
   std::array<ink::BallSpot, kMaxLiveBalls> spots_{};
+  // While playing: the chosen ball's ring, round the ball as the last frame inked it (its
+  // centre, in this view's px; none: not shown). placeRing() moves it and repaints both places.
+  std::optional<juce::Point<float>> ring_;
+  void placeRing(int balls);
   // B5.4: the hits pulled from the processor this frame, and those drawn.
   std::array<HitMark, kHitRing> hit_marks_{};
   std::array<ink::Strike, kHitRing> strikes_{};
@@ -408,14 +409,14 @@ private:
   BallKeys* ball_keys_ = nullptr;
   class BallPanel;
   BallPanel* ball_panel_ = nullptr;
-  // The paths ahead: the ball whose path is kept in view (−1: none), the paths drawn now and
-  // the numbers they were worked out from (so a path is only solved again when one changed).
+  // The path ahead: the ball whose path is kept in view (−1: none), the path drawn now and the
+  // numbers it was worked out from (so it is only solved again when one changed).
   int path_ball_ = -1;
-  std::vector<PathShown> paths_;
-  std::vector<double> paths_key_;
-  PitchMap paths_pitch_{};
-  // Solves the paths again when the balls to show, the line, gravity or the notes changed.
-  void refreshPaths();
+  std::optional<PathPreview> path_;
+  std::vector<double> path_key_;
+  PitchMap path_pitch_{};
+  // Solves the path again when the ball to show, the line, gravity or the notes changed.
+  void refreshPath();
   // The loop snap: what the drag under way has found (kept from one mouse move to the next),
   // and what the last move was given.
   LoopSnapper loop_snapper_;
@@ -423,7 +424,7 @@ private:
   // The dragged ball's throw (or place) drawn to a loop: `a`, `b` as the exact snaps left
   // them, `hold_a`, `hold_b` whether one holds that value. Writes the snapped values.
   void snapToLoop(int ball, bool throw_head, bool hold_a, bool hold_b, double& a, double& b);
-  void paintPaths(juce::Graphics& g) const;
+  void paintPath(juce::Graphics& g) const;
   // Beats in a physics second, as the rack has the Tempo lock and the tempo now.
   double beatsPerPhysicsSecond() const;
   int drop_line_ = -1;

@@ -67,7 +67,15 @@
 //      its arch is drawn onto it (level, the preset's speed), the path closes and the paper
 //      and the status line say so; it is held as the hand moves on; with the command key the
 //      throw goes where the hand is; a thrown ball dragged by its place lands on the height
-//      where its arch closes; a ball at rest dragged by its place is left where the hand is.
+//      where its arch closes. A ball at rest dragged by its place lands on the places it loops
+//      from and slides along them: on Rain in 3 hits; on the Parabola in 4 (down, over, straight
+//      up the other side and back), there by the ball panel's Position Y as well.
+//  16. The path ahead: a ball dragged (its own, or one of a ball line) or thrown shows its path,
+//      kept when it is let go; an end of a ball line dragged shows none, during the drag and
+//      after, also when a ball's path was showing; a handle of the drawn line keeps it.
+//  17. Playing with partial repaints: a window painted again only where the editor asks shows, at
+//      every frame, what a full redraw shows (a ball chosen or not, window and display scales,
+//      both papers, the paper's edges, 100 balls, Stop, Play, seeking): no ring left behind.
 // Exit 0 when everything holds.
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
@@ -3455,6 +3463,71 @@ void ball_lines() {
   }
 }
 
+// When the path ahead is shown: for a ball or its throw, never for an end of a ball line.
+void path_shown() {
+  std::printf("-- the path ahead, shown for balls only\n");
+  BounceAudioProcessor proc;
+  proc.setBallCount(3);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  const Mouse mouse{view};
+  using Point = juce::Point<float>;
+  const auto screen = [&](double x, double y) {
+    Point p;
+    view.worldToScreen(x, y, p.x, p.y);
+    return p;
+  };
+  // A press, a drag of 30 px and a release; what was shown at each step.
+  struct Seen {
+    bool pressed, dragged, let_go;
+  };
+  const auto drag = [&](Point from, Point by) {
+    Seen seen{};
+    view.mouseDown(mouse.at(from, from));
+    seen.pressed = view.pathShown().has_value();
+    view.mouseDrag(mouse.at(from + by * 0.5f, from));
+    view.mouseDrag(mouse.at(from + by, from));
+    seen.dragged = view.pathShown().has_value();
+    view.mouseUp(mouse.at(from + by, from));
+    seen.let_go = view.pathShown().has_value();
+    std::printf("editor_check: path shown: pressed %d, dragged %d, let go %d\n", seen.pressed,
+                seen.dragged, seen.let_go);
+    return seen;
+  };
+  const auto end = [&](int e) {
+    const auto s = proc.getSetup();
+    const auto p = e == 0 ? s.line_p0 : s.line_p1;
+    return screen(p.x, p.y);
+  };
+  const auto none = [](const Seen& s) { return !s.pressed && !s.dragged && !s.let_go; };
+  // 1. Nothing shown before: either end.
+  const auto before = proc.getSetup();
+  check(!view.pathShown() && none(drag(end(0), {20.0f, -30.0f})) &&
+            none(drag(end(1), {-20.0f, -20.0f})),
+        "an end of a ball line dragged and let go shows no path");
+  const auto after = proc.getSetup();
+  check(after.line_p0.y > before.line_p0.y && after.line_p1.y > before.line_p1.y,
+        "both ends did move");
+  // 2. A ball of the line dragged off it: its path, kept.
+  const auto ball = drag(view.ballCentre(1), {15.0f, -40.0f});
+  check(ball.pressed && ball.dragged && ball.let_go && view.pathBall() == view.selectedBall(),
+        "a ball of the ball line dragged shows its path, and keeps it when let go");
+  const int b = view.selectedBall();
+  // 3. Its throw.
+  const auto thrown = drag(view.throwHead(b), {30.0f, -10.0f});
+  check(thrown.dragged && thrown.let_go && view.selectedThrow(), "so does its throw dragged");
+  // 4. A handle of the drawn line: the path stays, and follows the line.
+  const auto foot = proc.getSetup().curve.segments.front().control.front();
+  const auto curve = drag(screen(foot.x, foot.y), {10.0f, -20.0f});
+  const auto moved = proc.getSetup().curve.segments.front().control.front();
+  check(curve.pressed && curve.dragged && curve.let_go && view.pathBall() == b && moved.y > foot.y,
+        "a handle of the drawn line dragged keeps the ball's path");
+  // 5. An end of the ball line again, the path showing before.
+  check(none(drag(end(0), {10.0f, 20.0f})) && view.pathBall() == -1,
+        "an end of a ball line dragged takes away the path that was showing, for good");
+}
+
 // The loop snap (loop_snap.hpp), through the view's own mouse events on Sunflower.
 void loop_snaps() {
   std::printf("-- the loop snap\n");
@@ -3509,8 +3582,8 @@ void loop_snaps() {
             bits(got.vy, 0.0),
         "a throw dragged a few pixels off its arch snaps onto it: level, the arch's speed");
   check(view.loopLabel() == "a loop of 2 hits, every 8 beats" &&
-            view.statusText().contains("caught by the loop") && !view.pathsShown().empty() &&
-            view.pathsShown().front().path.closed(),
+            view.statusText().contains("caught by the loop") && view.pathShown() &&
+            view.pathShown()->closed(),
         "the path closes: the paper names the loop, the status line says it is caught");
   // 2. The hand moves on, 7 px past the arch: still held.
   view.mouseDrag(ev(arch + juce::Point<float>(7.0f, 2.0f), down));
@@ -3616,14 +3689,14 @@ void resting_loop_snaps() {
   check(holds && hits == 3, "from there the ball plays a loop of 3 hits that holds");
   check(view.loopLabel().startsWith("a loop of 3 hits, every ") &&
             view.statusText().contains("caught by a loop of 3 hits") &&
-            !view.pathsShown().empty() && view.pathsShown().front().path.closed(),
+            view.pathShown() && view.pathShown()->closed(),
         "the path closes: the paper names the loop, the status line says it is caught");
   // 2. The hand moves on along the line, 2 px beside it: the ball slides along it.
   view.mouseDrag(ev(hand_at(got.x0, got.y0, {2.0f, -6.0f}), c));
   const auto slid = ball();
   check(view.loopSnap().found && view.loopSnap().held && view.loopSnap().loop_hits == 3 &&
-            slid.y0 > got.y0 && !view.pathsShown().empty() &&
-            view.pathsShown().front().path.closed(),
+            slid.y0 > got.y0 && view.pathShown() &&
+            view.pathShown()->closed(),
         "held as the hand moves on along the line: the ball slides to the place nearest it");
   // 3. The same hand with the command key: where the hand is, no loop.
   view.mouseDrag(ev(hand_at(got.x0, got.y0, {2.0f, -6.0f}), c, true));
@@ -3646,6 +3719,100 @@ void resting_loop_snaps() {
             bounce::plugin::loop_holds(proc.getSetup(), b, view.playGravity()) &&
             !view.loopSnap().found,
         "let go on the line: the setup holds a place that loops; the snap ends with the drag");
+}
+
+// The same on the Parabola shape: dropped at the right, the ball flies over in one arch to the
+// left, rises straight up there and comes back the same way, 4 hits a loop. By its place on the
+// paper, then by the ball panel's Position Y.
+void over_and_up_loop_snaps() {
+  std::printf("-- the loop snap, a ball at rest on the Parabola\n");
+  using namespace bounce::plugin;
+  auto preset = make_default_live_setup();
+  int b = -1;
+  check(apply_line_shape(preset, LineShape::Parabola, 0) == ShapeResult::Done &&
+            take_off_line(preset, 0, {3.2, 5.6}, b) == BallEditResult::Done,
+        "the Parabola shape, its ball taken off the line");
+  BounceAudioProcessor proc;
+  proc.loadPreset(preset);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  const auto ev = [&](juce::Component& c, juce::Point<float> p, juce::Point<float> down) {
+    return juce::MouseEvent(source, p, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
+                            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, juce::Time::getCurrentTime(), down,
+                            juce::Time::getCurrentTime(), 1, p != down);
+  };
+  const auto ball = [&] {
+    view.handOverSetup();
+    return proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  };
+  // 1. The place at x = 2.4 (y = 4.3245: tests/plugin/test_loop_snap.cpp), the hand 4 px above.
+  const auto c = view.ballCentre(b);
+  const auto hand_at = [&](double wx, double wy, juce::Point<float> px) {
+    float sx = 0.0f, sy = 0.0f, bx = 0.0f, by = 0.0f;
+    view.worldToScreen(wx, wy, sx, sy);
+    view.worldToScreen(3.2, 5.6, bx, by);
+    return c + juce::Point<float>(sx - bx, sy - by) + px;
+  };
+  const double y = 4.3245;
+  view.mouseDown(ev(view, c, c));
+  view.mouseDrag(ev(view, hand_at(2.4, y, {0.0f, -4.0f}), c));
+  const auto got = ball();
+  const auto snap = view.loopSnap();
+  int hits = 0;
+  const bool holds = loop_holds(proc.getSetup(), b, view.playGravity(), 32, kMaxLoopHits, &hits);
+  std::printf("editor_check: a ball at rest 4 px above the Parabola's line of places: (%.9f, %.9f); "
+              "snap found %d, %d hits, on a line %d, %.2f px; the loop holds %d (%d hits); the paper "
+              "says \"%s\"; status \"%s\"\n",
+              got.x0, got.y0, snap.found, snap.loop_hits, snap.on_line, snap.distance_px, holds, hits,
+              view.loopLabel().toRawUTF8(), view.statusText().toRawUTF8());
+  check(snap.found && snap.loop_hits == 4 && snap.on_line && snap.distance_px < 6.0 &&
+            got.vx == 0.0 && got.vy == 0.0 && holds && hits == 4,
+        "dragged near the place it loops from, it lands there, and the loop of 4 hits holds");
+  check(view.loopLabel().startsWith("a loop of 4 hits, every ") &&
+            view.statusText().contains("caught by a loop of 4 hits") && view.pathShown() &&
+            view.pathShown()->closed(),
+        "the paper says a loop of 4 hits, and the status line that it is caught");
+  // 2. The hand moves on, 40 px outward: the ball slides along the line.
+  bool slid = true;
+  double x = got.x0;
+  for (int k = 1; k <= 40; ++k) {
+    const auto now = ball();
+    view.mouseDrag(ev(view, hand_at(now.x0, now.y0, {1.0f, -1.0f}), c));
+    const auto next = ball();
+    slid = slid && view.loopSnap().held && view.loopSnap().loop_hits == 4 && next.x0 > now.x0;
+    x = next.x0;
+  }
+  std::printf("editor_check: slid along it from x %.4f to %.4f\n", got.x0, x);
+  check(slid && x > got.x0 + 0.1, "held as the hand moves on: the ball slides along the line of places");
+  view.mouseUp(ev(view, c, c));
+  const auto placed = proc.getSetup();
+  check(loop_holds(placed, b, view.playGravity(), 32, kMaxLoopHits, &hits) && hits == 4,
+        "let go: the setup holds a place that loops in 4 hits");
+  // 3. Its Position Y in the ball panel, dragged off it and back.
+  view.selectBall(b);
+  view.refreshParts();
+  auto* panel = find_titled<juce::Component>(view, "Ball information");
+  auto* field = panel != nullptr ? find_titled<juce::Label>(*panel, "Position Y") : nullptr;
+  check(field != nullptr, "the panel's Position Y is there");
+  if (field == nullptr) return;
+  // (As a juce::Component's, where these are public.)
+  juce::Component& number = *field;
+  const double on = ball().y0;
+  const juce::Point<float> press(30.0f, 11.0f);
+  number.mouseDown(ev(number, press, press));
+  number.mouseDrag(ev(number, press.translated(0.0f, -20.0f), press));
+  const auto off = view.ballPanelStatus();
+  number.mouseDrag(ev(number, press.translated(0.0f, -4.0f), press));
+  const auto words = view.ballPanelStatus();
+  std::printf("editor_check: Position Y dragged 20 px up then back to 4: the panel says \"%s\", then "
+              "\"%s\"; y %.9f (it was %.9f)\n",
+              off.toRawUTF8(), words.toRawUTF8(), ball().y0, on);
+  check(off == "Single" && words == "loop of 4 hits" && std::abs(ball().y0 - on) < 1e-9 &&
+            view.loopLabel().startsWith("a loop of 4 hits, every "),
+        "the panel's Position Y catches it too, and the panel says loop of 4 hits");
+  number.mouseUp(ev(number, press.translated(0.0f, -4.0f), press));
 }
 
 // The ball panel's fields dragged (field_snap.hpp), through each field's own mouse events, as
@@ -3721,8 +3888,8 @@ void field_drags() {
     check(view.fieldSnap().found && std::abs(got.vx - want) < 1e-9 && bits(got.vy, 0.0),
           "Speed X alone, dragged near Sunflower's throw, lands on it");
     check(view.ballPanelStatus() == "loop of 2 hits" &&
-              view.loopLabel() == "a loop of 2 hits, every 8 beats" && !view.pathsShown().empty() &&
-              view.pathsShown().front().path.closed(),
+              view.loopLabel() == "a loop of 2 hits, every 8 beats" && view.pathShown() &&
+              view.pathShown()->closed(),
           "the panel names the loop, and the paper's path closes");
     mouseDrag(*speed, 37.0f);
     check(view.fieldSnap().held && bits(ball().init.vx, got.vx), "held as the hand moves on, 7 px past it");
@@ -3854,6 +4021,251 @@ void field_drags() {
   }
 }
 
+// The editor as its window keeps it: one image, painted again only where the editor asks (every
+// repaint of it or of anything in it, as its window's peer would get them), on a screen of
+// `display` device px per px. stale() compares it with the same moment painted whole.
+class KeptWindow {
+public:
+  KeptWindow(BounceAudioProcessorEditor& ed, double display) : ed_(ed), display_(display) {
+    ed_.inkCanvas().setFixedDensity(
+        bounce::plugin::InkCanvas::densityFor(display_ * ed_.viewScale()));
+    kept_ = blank();
+    fresh_ = blank();
+    ed_.setVisible(true); // a component not visible asks for nothing
+    ed_.setCachedComponentImage(new Asked(asked_)); // the editor owns it
+    asked_.add(ed_.getLocalBounds());
+  }
+  ~KeptWindow() { ed_.setCachedComponentImage(nullptr); }
+
+  void paintAsked() {
+    juce::RectangleList<int> px; // whole device pixels, rounded outward, as a window does
+    for (const auto& r : asked_) {
+      px.add((r.toDouble() * display_).getSmallestIntegerContainer().getIntersection(kept_.getBounds()));
+    }
+    asked_.clear();
+    if (!px.isEmpty()) {
+      paint(kept_, &px);
+    }
+  }
+  // Pixels of the paper (and what is drawn over it) where the window kept something else than
+  // a full redraw shows now; `where`, their bounds in the view's px. The same moment drawn
+  // through another clip rounds differently: by up to 2 of 255 a channel; by up to 30 seen on a
+  // few pixels where macOS shrinks the ink's image (a window under 1x on a 1x display); and on
+  // the paper's very edge, which may cut a device pixel in two (left out).
+  int stale(juce::Rectangle<int>& where) {
+    paint(fresh_, nullptr);
+    const auto paper = (ed_.getLocalArea(&ed_.view(), ed_.inkCanvas().getBounds()).toDouble() * display_)
+                           .getSmallestIntegerContainer()
+                           .getIntersection(kept_.getBounds())
+                           .reduced(2);
+    const int rounding = display_ * ed_.viewScale() < 1.0 ? 48 : 2;
+    const juce::Image::BitmapData a(kept_, juce::Image::BitmapData::readOnly);
+    const juce::Image::BitmapData b(fresh_, juce::Image::BitmapData::readOnly);
+    int n = 0;
+    juce::Rectangle<int> box;
+    for (int y = paper.getY(); y < paper.getBottom(); ++y) {
+      const auto* p = a.getPixelPointer(paper.getX(), y);
+      const auto* q = b.getPixelPointer(paper.getX(), y);
+      for (int x = paper.getX(); x < paper.getRight(); ++x, p += a.pixelStride, q += b.pixelStride) {
+        int off = 0;
+        for (int c = 0; c < a.pixelStride; ++c) {
+          off = std::max(off, std::abs(static_cast<int>(p[c]) - static_cast<int>(q[c])));
+        }
+        if (off > rounding) {
+          box = n == 0 ? juce::Rectangle<int>(x, y, 1, 1) : box.getUnion({x, y, 1, 1});
+          ++n;
+        }
+      }
+    }
+    where = ed_.view().getLocalArea(&ed_, (box.toDouble() / display_).getSmallestIntegerContainer());
+    return n;
+  }
+
+private:
+  struct Asked final : juce::CachedComponentImage {
+    explicit Asked(juce::RectangleList<int>& list) : list_(list) {}
+    void paint(juce::Graphics&) override {}
+    bool invalidateAll() override {
+      list_.add({0, 0, 1 << 14, 1 << 14}); // cut to the window when painted
+      return true;
+    }
+    bool invalidate(const juce::Rectangle<int>& r) override {
+      list_.add(r);
+      return true;
+    }
+    void releaseResources() override {}
+    juce::RectangleList<int>& list_;
+  };
+  juce::Image blank() const {
+    return {juce::Image::ARGB, static_cast<int>(std::lround(ed_.getWidth() * display_)),
+            static_cast<int>(std::lround(ed_.getHeight() * display_)), true, juce::NativeImageType()};
+  }
+  void paint(juce::Image& into, const juce::RectangleList<int>* only) {
+    juce::Graphics g(into);
+    if (only != nullptr) {
+      g.reduceClipRegion(*only);
+    }
+    g.addTransform(juce::AffineTransform::scale(static_cast<float>(display_)));
+    ed_.paintEntireComponent(g, true);
+  }
+
+  BounceAudioProcessorEditor& ed_;
+  double display_;
+  juce::RectangleList<int> asked_;
+  juce::Image kept_, fresh_;
+};
+
+// Playing, a frame repaints only where something moved: nothing of an earlier frame may stay on
+// the paper. Each setup plays in a KeptWindow: the display's frames at 60 Hz, the editor's timer
+// (which also reads the balls' places) every other one, the audio moving on between a frame and
+// the timer; what is kept is compared with a full redraw of the same moment.
+void nothing_left_behind() {
+  std::printf("-- playing with partial repaints: nothing of an earlier frame stays\n");
+  using namespace bounce::plugin;
+  struct Case {
+    const char* name;
+    double x = 2.4, y = 5.6, vx = 0.0, vy = 0.0; // the single ball
+    double scale = 1.0, display = 1.0;
+    bool selected = true;
+    bool dark = false;
+    bool focused = false;
+    int line_balls = 0;
+    bool acts = false; // another ball chosen, the host's position moved, Stop, Play, none chosen
+  };
+  const Case cases[] = {
+      {.name = "at rest, dropped: up and down"},
+      {.name = "the same, not chosen", .selected = false},
+      {.name = "the same, the keyboard on the balls", .focused = true},
+      {.name = "window 0.75x", .scale = 0.75},
+      {.name = "window 1.25x", .scale = 1.25},
+      {.name = "window 1.5x", .scale = 1.5},
+      {.name = "window 2x", .scale = 2.0},
+      {.name = "display 1.25x", .display = 1.25},
+      {.name = "display 1.5x", .display = 1.5},
+      {.name = "display 2x", .display = 2.0},
+      {.name = "display 2x, window 1.25x", .scale = 1.25, .display = 2.0},
+      {.name = "display 2x, window dragged to 1.137x", .scale = 1.137, .display = 2.0},
+      {.name = "dark paper", .dark = true},
+      {.name = "thrown level: arches", .x = -2.0, .y = 5.0, .vx = 2.5},
+      {.name = "fast: thrown up and across", .x = -4.0, .y = 3.0, .vx = 9.0, .vy = 14.0},
+      {.name = "over the top edge and back", .x = 2.4, .y = 7.5, .vy = 5.0},
+      {.name = "out over the left edge", .x = -6.0, .y = 5.0, .vx = -5.0, .vy = 3.0},
+      {.name = "out over the right edge", .x = 6.0, .y = 5.0, .vx = 5.0, .vy = 3.0},
+      {.name = "99 others playing", .line_balls = 99},
+      {.name = "another chosen, seeking, Stop, Play, none chosen", .line_balls = 4, .acts = true},
+  };
+  constexpr int kBlock = 160; // 48 kHz: 5 a frame
+  constexpr double kRate = 48000.0;
+  int worst_case = 0;
+  for (const auto& c : cases) {
+    BounceAudioProcessor proc;
+    FakePlayHead head;
+    ViewPrefs prefs = proc.viewPrefs();
+    prefs.scale = c.scale;
+    proc.setViewPrefs(prefs);
+    LiveSetup s = proc.getSetup();
+    s.line_count = c.line_balls;
+    s.balls.assign(static_cast<std::size_t>(c.line_balls), {}); // placed by setSetup()
+    LiveBallSpec ball;
+    ball.single = true;
+    ball.init.x0 = c.x;
+    ball.init.y0 = c.y;
+    ball.init.vx = c.vx;
+    ball.init.vy = c.vy;
+    s.balls.push_back(ball);
+    proc.setSetup(s);
+    if (c.acts) {
+      head.info.setBpm(120.0);
+      head.info.setPpqPosition(0.0);
+      head.info.setTimeSignature(juce::AudioPlayHead::TimeSignature{4, 4});
+      head.info.setIsPlaying(true);
+      proc.setPlayHead(&head);
+    }
+    proc.prepareToPlay(kRate, kBlock);
+    auto ed = open_editor(proc);
+    auto& view = ed->view();
+    if (c.dark) {
+      ed->inkCanvas().setPaper(ink::Paper::Dark);
+    }
+    std::unique_ptr<TopWindow> top;
+    if (c.focused) {
+      top = std::make_unique<TopWindow>(*ed);
+    }
+    KeptWindow window(*ed, c.display);
+    juce::AudioBuffer<float> audio(2, kBlock);
+    juce::MidiBuffer midi;
+    const auto run = [&](int blocks) {
+      for (int i = 0; i < blocks; ++i) {
+        audio.clear();
+        midi.clear();
+        proc.processBlock(audio, midi);
+        head.info.setPpqPosition(head.info.getPpqPosition().orFallback(0.0) + kBlock / kRate * 2.0);
+      }
+    };
+    const int b = static_cast<int>(proc.getSetup().balls.size()) - 1;
+    view.refreshParts();
+    view.selectBall(c.selected ? b : -1);
+    if (c.focused) {
+      view.ballKeys()->grabKeyboardFocus();
+    }
+    const bool focus = view.ballKeys()->hasKeyboardFocus(false);
+    if (!c.acts) {
+      proc.play();
+    }
+    int bad_frames = 0, compared = 0, worst = 0, played = 0;
+    double low = 1.0e9, high = -1.0e9; // how far the ball went, world units
+    juce::Rectangle<int> where;
+    bool settled = false; // the timer has run since the last act (it shows or hides the handles)
+    const int frames = c.acts ? 300 : 120;
+    for (int f = 0; f < frames; ++f) {
+      if (c.acts && f % 50 == 49) {
+        settled = false;
+        switch (f / 50) {
+        case 0: view.selectBall(1); break;
+        case 1: head.info.setPpqPosition(0.5); break; // back, to another moment
+        case 2: head.info.setIsPlaying(false); break;
+        case 3: head.info.setIsPlaying(true); head.info.setPpqPosition(0.0); break;
+        case 4: view.selectBall(-1); break;
+        default: break;
+        }
+      }
+      run(4);
+      ed->inkFrame(clock_s());
+      run(1);
+      if (f % 2 == 0) {
+        view.refreshParts();
+        settled = true;
+      }
+      if (proc.isPlaying()) {
+        ++played;
+        const double y = proc.display().poses[static_cast<std::size_t>(b)].pos.y;
+        low = std::min(low, y);
+        high = std::max(high, y);
+      }
+      window.paintAsked();
+      if (!settled) {
+        continue;
+      }
+      ++compared;
+      juce::Rectangle<int> box;
+      const int n = window.stale(box);
+      bad_frames += n > 0 ? 1 : 0;
+      if (n > worst) {
+        worst = n;
+        where = box;
+      }
+    }
+    std::printf("editor_check: %s%s: %d of %d frames with something stale (%d playing, the ball "
+                "from y %.2f to %.2f); worst %d px, within %s\n",
+                c.name, c.focused && !focus ? " (NOT focused: no window on screen)" : "", bad_frames,
+                compared, played, low, high, worst, where.toString().toRawUTF8());
+    check(played > frames / 2 && high - low > 1.0, "it plays, and the ball moves");
+    worst_case = std::max(worst_case, worst);
+    proc.setPlayHead(nullptr);
+  }
+  check(worst_case == 0, "what the window keeps is what a full redraw shows, at every frame");
+}
+
 int main() {
   juce::ScopedJuceInitialiser_GUI juce_init;
   ball_information();
@@ -3878,9 +4290,12 @@ int main() {
   real_double_clicks();
   deletable_rings();
   single_balls();
+  path_shown();
   loop_snaps();
   resting_loop_snaps();
+  over_and_up_loop_snaps();
   field_drags();
+  nothing_left_behind();
   std::printf("editor_check: %s (%d failed)\n", failures == 0 ? "OK" : "FAILED", failures);
   return failures == 0 ? 0 : 1;
 }

@@ -64,48 +64,54 @@ constexpr double kStableNudge = 1e-7;
 constexpr double kStableSlack = 1e-4;
 
 // One way a path closes.
+enum class Close {
+  Round,   // hit j is hit i again
+  Back,    // hits i and j both square: the ball goes to and fro between them
+  Square,  // a ball whose launch is a turn (below): hit i square (j = i), 2 i + 1 hits a loop
+  Upright, // the same ball: hit i sends it straight up (j = i), 2 i + 2 hits a loop
+};
 struct Cond {
-  bool turn_back = false; // hits i and j both square; else hit j is hit i again
+  Close how = Close::Round;
   int i = 0;
   int j = 0;
   int loop = 0; // the hits of the loop it closes
-  // A ball dropped from rest: hit i alone square (j = i). It goes back the way it came, up to
-  // where it was dropped, and falls again: 2 i + 1 hits a loop.
-  bool rest_turn = false;
-  int rows() const { return rest_turn ? 1 : turn_back ? 2 : 4; }
+  bool one_turn() const { return how == Close::Square || how == Close::Upright; }
+  int rows() const { return one_turn() ? 1 : how == Close::Back ? 2 : 4; }
 };
 
 // Every condition for loops of up to kMaxLoopHits hits, the shortest loop first.
-// A thrown ball: a loop holds its hit 0 (a ball that loses no speed goes back the way it came
-// as well as forward), so a path that comes round does so from hit 0; of two square hits `m`
-// apart, one lies among the first m.
-// A ball at rest: one square hit closes its path, hit 0 (a level spot: it bounces in place),
-// 1, 2 or 3.
-const std::vector<Cond>& conditions(bool rest) {
-  static const std::vector<Cond> thrown = [] {
+// A ball thrown to a side: a loop holds its hit 0 (a ball that loses no speed goes back the
+// way it came as well as forward), so a path that comes round does so from hit 0; of two
+// square hits `m` apart, one lies among the first m. (A path that turns back after an upright
+// hit comes round as well, and is found by that: conditions of their own for such turns were
+// tried, and found next to nothing more.)
+// A ball whose launch is a turn (at rest, or thrown straight up or down): one more turn closes
+// its path. A square hit: hit 0 (a level spot: it bounces in place), 1, 2 or 3. An upright one:
+// hit 1, 2 or 3 (hit 0 sends it straight up on a level spot only, where it is square too).
+const std::vector<Cond>& conditions() {
+  static const std::vector<Cond> all = [] {
     std::vector<Cond> out;
     for (int loop = 1; loop <= kMaxLoopHits; ++loop) {
       if (loop % 2 == 0) {
         const int m = loop / 2;
         for (int i = 0; i < m; ++i) {
-          out.push_back({true, i, i + m, loop});
+          out.push_back({Close::Back, i, i + m, loop});
         }
       }
-      out.push_back({false, 0, loop, loop});
+      out.push_back({Close::Round, 0, loop, loop});
+      const int k = (loop - 1) / 2; // the hit the ball turns at, or rises to its turn from
+      if (loop != 2) {
+        out.push_back({loop % 2 == 0 ? Close::Upright : Close::Square, k, k, loop});
+      }
     }
     return out;
   }();
-  static const std::vector<Cond> dropped = [] {
-    std::vector<Cond> out;
-    for (int k = 0; 2 * k + 1 <= kMaxLoopHits; ++k) {
-      out.push_back({false, k, k, 2 * k + 1, true});
-    }
-    return out;
-  }();
-  return rest ? dropped : thrown;
+  return all;
 }
 
+// A condition as a bit: there are 25 of them, and the kind of drag goes above (kModeShift).
 std::uint32_t bit(std::size_t k) { return std::uint32_t{1} << k; }
+constexpr int kModeShift = 28;
 
 // What is left of a condition on a path (nothing: it holds).
 struct Residual {
@@ -126,13 +132,12 @@ bool residual(const Cond& c, const PathPreview& p, Residual& out) {
   }
   const auto& a = p.hits[static_cast<std::size_t>(c.i)];
   const auto& b = p.hits[static_cast<std::size_t>(c.j)];
-  if (c.rest_turn) {
-    out.rows = 1;
+  out.rows = c.rows();
+  if (c.how == Close::Square) {
     out.r = {a.square, 0.0, 0.0, 0.0};
     return true;
   }
-  if (c.turn_back) {
-    out.rows = 2;
+  if (c.how == Close::Back) {
     out.r = {a.square, b.square, 0.0, 0.0};
     return true;
   }
@@ -140,18 +145,23 @@ bool residual(const Cond& c, const PathPreview& p, Residual& out) {
   if (!(speed > 0.0)) {
     return false;
   }
-  out.rows = 4;
+  if (c.how == Close::Upright) {
+    out.r = {a.leave.vx / speed, 0.0, 0.0, 0.0};
+    return a.leave.vy > 0.0; // (straight down, from under an overhang, is no turn)
+  }
   out.r = {b.at.x - a.at.x, b.at.y - a.at.y, (b.leave.vx - a.leave.vx) / speed,
            (b.leave.vy - a.leave.vy) / speed};
   return true;
 }
 
-// The conditions that hold on a path, as bits (`all`'s order).
-std::uint32_t holding(const std::vector<Cond>& all, const PathPreview& p, int max_loop) {
+// The conditions that hold on a path, as bits (`all`'s order). `turned`: its launch is a turn.
+std::uint32_t holding(const std::vector<Cond>& all, const PathPreview& p, int max_loop,
+                      bool turned) {
   std::uint32_t bits = 0;
   for (std::size_t k = 0; k < all.size(); ++k) {
     Residual r;
-    if (all[k].loop <= max_loop && residual(all[k], p, r) && r.norm() <= kHolds) {
+    if (all[k].loop <= max_loop && all[k].one_turn() == turned && residual(all[k], p, r) &&
+        r.norm() <= kHolds) {
       bits |= bit(k);
     }
   }
@@ -258,11 +268,12 @@ struct Trial {
     }
   }
 
-  PathPreview path(double a, double b) {
+  // `upto`: only its first hits, when no more are needed.
+  PathPreview path(double a, double b, int upto = kMaxLoopHits + 1) {
     set(a, b);
     ++previews;
     PreviewOptions o;
-    o.max_hits = hits;
+    o.max_hits = std::min(hits, upto);
     return preview_path(one, 0, g, o);
   }
 
@@ -275,7 +286,7 @@ struct Trial {
         continue;
       }
       const double nudge = kNudge * std::max(1.0, std::abs(axis == 0 ? a : b));
-      const auto p = axis == 0 ? path(a + nudge, b) : path(a, b + nudge);
+      const auto p = axis == 0 ? path(a + nudge, b, c.j + 1) : path(a, b + nudge, c.j + 1);
       Residual r;
       if (!residual(c, p, r) || r.rows != r0.rows) {
         return false;
@@ -395,7 +406,7 @@ struct Run {
   bool free_a = true;
   bool free_b = true;
   int max_loop = kMaxLoopHits;
-  const std::vector<Cond>& all; // the ball's conditions: thrown, or at rest
+  const std::vector<Cond>& all; // the conditions
 
   // Pixels between two values, along what is free.
   double px(double a0, double b0, double a1, double b1) const {
@@ -604,10 +615,13 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
   const bool free_a = ask.drag != LoopDrag::ThrowY && ask.drag != LoopDrag::PlaceY;
   const bool free_b =
       ask.drag != LoopDrag::ThrowX && ask.drag != LoopDrag::PlaceX && !falls;
-  // A ball at rest moved by its place: one square hit closes its path. (A throw brought to
-  // nothing has no throw to snap; nor has a ball at rest a gravity to: its path is the same
-  // at any.)
+  // (A throw brought to nothing has no throw to snap; nor has a ball at rest a gravity to: its
+  // path is the same at any.)
   const bool rest = !throws && same(spec.init.vx, 0.0) && same(spec.init.vy, 0.0);
+  // A ball at rest, or thrown straight up or down and kept so by the drag: its launch is a
+  // turn, and one more closes its path.
+  const bool turned =
+      throws ? ask.drag == LoopDrag::ThrowY && same(ask.a, 0.0) : same(spec.init.vx, 0.0);
   const bool no_throw = (throws && same(ask.a, 0.0) && same(ask.b, 0.0)) || (falls && rest);
   const double gravity = spec.motion.gravity_for(g);
   if (no_throw || !same(spec.restitution, 1.0) || !(gravity > 0.0) || !(ask.px_per_a > 0.0) ||
@@ -647,7 +661,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
     key_ = std::move(key);
   }
 
-  const auto& all = conditions(rest);
+  const auto& all = conditions();
   Run run{Trial(s, ball, g), ask, o, free_a, free_b, max_loop, all};
   auto& t = run.t;
   t.throws = throws;
@@ -693,7 +707,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
     }
   }
 
-  const std::uint32_t mode = static_cast<std::uint32_t>(ask.drag) << 24;
+  const std::uint32_t mode = static_cast<std::uint32_t>(ask.drag) << kModeShift;
 
   // The path at the hand, and its nudges.
   const auto here = t.path(ask.a, ask.b);
@@ -703,8 +717,10 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
   }
   const double nudge_a = kNudge * std::max(1.0, std::abs(ask.a));
   const double nudge_b = kNudge * std::max(1.0, std::abs(ask.b));
-  const auto near_a = free_a ? t.path(ask.a + nudge_a, ask.b) : PathPreview{};
-  const auto near_b = free_b ? t.path(ask.a, ask.b + nudge_b) : PathPreview{};
+  // (One turn is met half way round the loop: no further hit is looked at.)
+  const int upto = turned ? (max_loop + 1) / 2 : max_loop + 1;
+  const auto near_a = free_a ? t.path(ask.a + nudge_a, ask.b, upto) : PathPreview{};
+  const auto near_b = free_b ? t.path(ask.a, ask.b + nudge_b, upto) : PathPreview{};
 
   // Where each condition is expected to hold: the leads.
   struct Lead {
@@ -720,7 +736,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
     Lead lead;
     lead.cond = k;
     Residual ra, rb;
-    if (c.loop > max_loop || !residual(c, here, lead.r) ||
+    if (c.loop > max_loop || c.one_turn() != turned || !residual(c, here, lead.r) ||
         (free_a && (!residual(c, near_a, ra) || ra.rows != lead.r.rows)) ||
         (free_b && (!residual(c, near_b, rb) || rb.rows != lead.r.rows))) {
       continue;
@@ -791,7 +807,7 @@ LoopSnap LoopSnapper::snap(const LiveSetup& s, int ball, double g, const LoopAsk
       return 0;
     }
     run.exactly(c, a, b, p);
-    const std::uint32_t conds = holding(all, p, max_loop) | bit(lead.cond);
+    const std::uint32_t conds = holding(all, p, max_loop, turned) | bit(lead.cond);
     // The same value as one already met: one more condition that holds there.
     for (auto& k : known_) {
       if (apart(k.a, k.b, a, b) <= kSamePx) {

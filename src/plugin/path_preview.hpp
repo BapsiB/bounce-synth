@@ -11,7 +11,8 @@
 //
 // It also says how near the path is to closing on itself, for the eye (nothing is snapped):
 //   - a hit is square when the ball leaves along the line's normal: it then goes back the way
-//     it came. Two square hits, or one for a ball that started at rest, make a loop;
+//     it came. So it does after a hit that sends it straight up: it rises to a stop and falls
+//     the way it rose. Two such turns, or one for a ball that started at rest, make a loop;
 //   - the gap: two hits of the path, the later one near the earlier and leaving nearly the
 //     same way. A gap of nothing is a closed path: from then on the ball repeats.
 
