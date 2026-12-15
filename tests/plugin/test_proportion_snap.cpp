@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <cstddef>
 #include <random>
 #include <string>
@@ -121,6 +122,7 @@ double measured_ratio(const LiveSetup& start, ProportionDrag d, const Proportion
     const auto& c = line.segments[static_cast<std::size_t>(d.middle)].control;
     return std::fabs(c[1].x - c[0].x) / std::fabs(c[2].x - c[1].x);
   }
+  case ProportionKind::Height: // a ball's, not the line's (its own test case)
   case ProportionKind::None:
     break;
   }
@@ -328,4 +330,75 @@ TEST_CASE("B7.8: the middle of a note zone, said by its note") {
   const double inner_mid = -0.5 * (zone_lower_bound(5.0, 8, 4) + zone_lower_bound(5.0, 8, 5));
   const auto in = find_proportions(fit, {1, -1}, inner_mid + 0.02, 3.0, v, r).x;
   CHECK((in.found() && in.kind == ProportionKind::ZoneMiddle && in.value == inner_mid));
+}
+
+TEST_CASE("A ball over or under another: its height a simple share of the other's") {
+  const auto v = view(); // about 49 px a world unit up
+  const auto r = room();
+  // The line under a point: the highest of the line at that x under the height asked.
+  LiveSetup s = polyline({{-6.0, 1.0}, {0.0, 0.0}, {6.0, 1.0}});
+  CHECK(line_height_below(s, -3.0, 5.0) == 0.5);
+  CHECK(line_height_below(s, 0.0, 5.0) == 0.0);
+  CHECK(line_height_below(s, -3.0, 0.25) == -std::numeric_limits<double>::infinity());
+  CHECK(line_height_below(s, 7.0, 5.0) == -std::numeric_limits<double>::infinity());
+  // A shelf over the floor: the ball over it measures from the shelf.
+  LiveSetup shelf = polyline({{-6.0, 0.0}, {-1.0, 0.0}, {-1.0, 3.0}, {6.0, 3.0}});
+  CHECK(line_height_below(shelf, 2.0, 7.0) == 3.0);
+  CHECK(line_height_below(shelf, -3.0, 7.0) == 0.0);
+
+  // The other ball 4.5 over the line (220 px): every share has room.
+  const double floor = 0.5, other = 5.0, h = other - floor;
+  struct Want {
+    double share; // of the other's height
+    const char* says;
+    int a, b;
+  };
+  const Want wants[] = {
+      {1.0 / 2.0, "1/2 as high as the ball above", 1, 1},
+      {1.0 / 3.0, "1/3 as high as the ball above", 1, 2},
+      {2.0 / 3.0, "2/3 as high as the ball above", 2, 1},
+      {1.0 / 4.0, "1/4 as high as the ball above", 1, 3},
+      {3.0 / 4.0, "3/4 as high as the ball above", 3, 1},
+      {2.0, "twice as high as the ball below", 1, 1},
+      {3.0, "3 times as high as the ball below", 1, 2},
+      {1.5, "3/2 as high as the ball below", 2, 1},
+  };
+  for (const auto& w : wants) {
+    CAPTURE(w.says);
+    const double target = floor + h * w.share;
+    if (target > r.y_max) {
+      continue;
+    }
+    // Caught from 3 px either side, and landed exactly.
+    for (const double off : {-0.06, 0.06}) {
+      const auto snap = find_height_share(floor, other, target + off, v, r.y_min, r.y_max);
+      REQUIRE(snap.found());
+      CHECK(snap.kind == ProportionKind::Height);
+      CHECK(snap.axis == 1);
+      CHECK(std::fabs(snap.value - target) <= 1e-12);
+      CHECK(proportion_label(snap) == w.says);
+      CHECK((snap.a == w.a && snap.b == w.b));
+      CHECK(std::fabs(proportion_ratio(snap) - static_cast<double>(w.a) / w.b) <= 1e-12);
+      // The ball's own height over the line, against the other's, as asked.
+      CHECK(std::fabs((snap.value - floor) / h - w.share) <= 1e-12);
+    }
+  }
+  // Out of reach (6 px from ½): nothing.
+  CHECK_FALSE(find_height_share(floor, other, floor + 0.5 * h + 0.12, v, r.y_min, r.y_max).found());
+  // A short height offers only what has room: 0.4 over the line (20 px) gives 2 and 3 times
+  // (ticks 20 px apart), not ½ or 3/2 (10 px), nor thirds.
+  CHECK(find_height_share(0.0, 0.4, 0.8, v, r.y_min, r.y_max).found());
+  CHECK(find_height_share(0.0, 0.4, 1.2, v, r.y_min, r.y_max).found());
+  CHECK_FALSE(find_height_share(0.0, 0.4, 0.2, v, r.y_min, r.y_max).found());
+  CHECK_FALSE(find_height_share(0.0, 0.4, 0.6, v, r.y_min, r.y_max).found());
+  CHECK_FALSE(find_height_share(0.0, 0.4, 0.4 / 3.0, v, r.y_min, r.y_max).found());
+  // 10 px over the line: nothing at all.
+  CHECK_FALSE(find_height_share(0.0, 0.2, 0.4, v, r.y_min, r.y_max).found());
+  // No line under the other ball, or the line over it: nothing.
+  CHECK_FALSE(find_height_share(-std::numeric_limits<double>::infinity(), 5.0, 2.5, v, r.y_min,
+                                r.y_max)
+                  .found());
+  CHECK_FALSE(find_height_share(5.0, 1.0, 3.0, v, r.y_min, r.y_max).found());
+  // Not past the room the drag has.
+  CHECK_FALSE(find_height_share(0.0, 5.0, 10.0, v, r.y_min, 9.0).found());
 }

@@ -108,7 +108,7 @@ int g_flight = -1;                 // B7.9: the first flight drawn for ball I
 
 // --drag f: the chosen ball's field in the ball panel, dragged through its own mouse events.
 void dragField(bounce::plugin::BounceView& view, int field, double px) {
-  view.selectBall(g_drag_index);
+  view.openBallPanel(g_drag_index);
   view.refreshParts();
   const char* names[] = {"Ball gravity", "Position X", "Position Y", "Speed X", "Speed Y", "Time shift"};
   juce::Label* label = nullptr;

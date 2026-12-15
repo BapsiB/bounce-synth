@@ -3338,7 +3338,19 @@ void ball_information() {
   const auto pos = view.ballCentre(1);
   view.mouseDown(mouse.at(pos, pos));
   view.mouseUp(mouse.at(pos, pos));
-  check(panel->isVisible() && view.selectedBall() == 1, "clicking a line ball opens its panel");
+  check(!panel->isVisible() && view.selectedBall() == 1, "clicking a line ball only chooses it");
+  {
+    // Its menu: Set… alone for a ball of the line.
+    const auto menu = view.ballMenu(1);
+    juce::PopupMenu::MenuItemIterator it(menu);
+    juce::StringArray items;
+    while (it.next()) {
+      if (!it.getItem().isSeparator) items.add(it.getItem().text);
+    }
+    check(items == juce::StringArray{juce::String::fromUTF8("Set…")}, "a line ball's menu offers Set…");
+  }
+  check(view.chooseFromBallMenu(1, 1) && panel->isVisible() && view.selectedBall() == 1,
+        "Set… opens the ball's panel");
   {
     // Beside the ball: off it, its nearest edge within reach, on the paper.
     const auto r = panel->getBounds();
@@ -3351,10 +3363,13 @@ void ball_information() {
     const auto pos0 = view.ballCentre(0);
     view.mouseDown(mouse.at(pos0, pos0));
     view.mouseUp(mouse.at(pos0, pos0));
+    check(view.selectedBall() == 0 && !panel->isVisible(),
+          "choosing another ball closes the panel");
+    view.chooseFromBallMenu(0, 1);
     const auto r0 = panel->getBounds();
-    check(view.selectedBall() == 0 && !r0.expanded(10).contains(pos0.toInt()) &&
+    check(view.selectedBall() == 0 && panel->isVisible() && !r0.expanded(10).contains(pos0.toInt()) &&
               r0.getCentre().getDistanceFrom(pos0.toInt()) < r.getCentre().getDistanceFrom(pos0.toInt()),
-          "choosing another ball brings the panel next to it");
+          "Set… on another ball brings the panel next to it");
     auto* vel = find_titled<juce::Label>(*panel, "Max velocity");
     check(vel != nullptr && vel->getText() == "127", "the panel shows the ball's max velocity, 127");
     if (vel != nullptr) {
@@ -3368,6 +3383,7 @@ void ball_information() {
     }
     view.mouseDown(mouse.at(pos, pos));
     view.mouseUp(mouse.at(pos, pos));
+    view.chooseFromBallMenu(1, 1);
   }
   auto* shift = find_titled<juce::Label>(*panel, "Time shift");
   auto* half = find_titled<juce::TextButton>(*panel, "Half cycle");
@@ -3412,7 +3428,10 @@ void ball_information() {
   check(panel->isVisible() && !shift->isEditableOnSingleClick() && y->getText() != "5.125",
         "the panel shows live motion and locks edits during playback");
   view.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
-  check(!panel->isVisible(), "Escape closes the ball panel");
+  check(!panel->isVisible() && view.selectedBall() == 1,
+        "Escape closes the ball panel, the ball still chosen");
+  view.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+  check(view.selectedBall() == -1, "Escape again: no ball chosen");
 }
 
 void ball_lines() {
@@ -3591,6 +3610,188 @@ void path_shown() {
   // 5. An end of the ball line again, the path showing before.
   check(none(drag(end(0), {10.0f, 20.0f})) && view.pathBall() == -1,
         "an end of a ball line dragged takes away the path that was showing, for good");
+}
+
+// A ball dragged straight over or under another: its height over the line under them drawn to
+// a simple share of the other's (find_height_share()), through the view's own mouse events.
+void height_shares() {
+  std::printf("-- a ball's height a share of the one over or under it\n");
+  BounceAudioProcessor proc;
+  proc.setBallCount(3);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  const Mouse mouse{view};
+  using Point = juce::Point<float>;
+  const auto screen = [&](double x, double y) {
+    Point p;
+    view.worldToScreen(x, y, p.x, p.y);
+    return p;
+  };
+  // The other ball at (2, 5); the one dragged starts at (-3, 2).
+  check(view.takeBallOff(0, 2.0, 5.0), "a ball taken off at (2, 5)");
+  check(view.takeBallOff(0, -3.0, 2.0), "another taken off at (-3, 2)");
+  int b = -1; // the balls renumber as they leave the line: found by place
+  for (std::size_t i = 0; i < proc.getSetup().balls.size(); ++i) {
+    if (proc.getSetup().balls[i].init.x0 == -3.0) {
+      b = static_cast<int>(i);
+    }
+  }
+  check(b >= 0, "the ball to drag is found");
+  const double floor = bounce::plugin::line_height_below(proc.getSetup(), 2.0, 5.0);
+  check(std::isfinite(floor) && floor < 4.0, "a line lies under the other ball");
+  // Dragged by the hand's motion from where it was grabbed, to `y` at x 2 (asked 1/2 px off x,
+  // so the same-x snap holds it); `free`: with ⌘.
+  struct Seen {
+    double y = 0.0;
+    juce::StringArray says;
+    bool share = false;
+  };
+  const auto drag_to = [&](double y, bool free) {
+    const auto init = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+    const auto from = view.ballCentre(b);
+    const auto by = screen(2.0, y) - screen(init.x0, init.y0) + Point(0.5f, 0.0f);
+    Seen seen;
+    auto ev = mouse.at(from, from);
+    view.mouseDown(ev);
+    const auto mods = free ? juce::ModifierKeys(juce::ModifierKeys::commandModifier)
+                           : juce::ModifierKeys();
+    const auto move = [&](Point to) {
+      auto e = mouse.at(to, from).withNewPosition(to);
+      view.mouseDrag(juce::MouseEvent(e.source, e.position, mods, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                      &view, &view, e.eventTime, from, e.mouseDownTime, 1, true));
+    };
+    move(from + by * 0.5f);
+    move(from + by);
+    seen.says = view.snapLabels();
+    seen.share = view.proportions().y.found() &&
+                 view.proportions().y.kind == bounce::plugin::ProportionKind::Height;
+    view.mouseUp(mouse.at(from + by, from));
+    run_messages(10);
+    seen.y = proc.getSetup().balls[static_cast<std::size_t>(b)].init.y0;
+    std::printf("editor_check: height share: asked %.4f, landed %.17g (x %.17g), says \"%s\"\n", y,
+                seen.y, proc.getSetup().balls[static_cast<std::size_t>(b)].init.x0,
+                seen.says.joinIntoString(" / ").toRawUTF8());
+    return seen;
+  };
+  float y0 = 0.0f, y1 = 0.0f, x_unused = 0.0f;
+  view.worldToScreen(0.0, 0.0, x_unused, y0);
+  view.worldToScreen(0.0, 1.0, x_unused, y1);
+  const double off = 2.0 / std::abs(static_cast<double>(y1 - y0)); // 2 px, in world units
+  const double h = 5.0 - floor;
+  struct Want {
+    double share;
+    const char* says;
+  };
+  for (const auto& w : {Want{0.5, "1/2 as high as the ball above"},
+                        Want{1.0 / 3.0, "1/3 as high as the ball above"},
+                        Want{0.75, "3/4 as high as the ball above"}}) {
+    const double target = floor + h * w.share;
+    const auto seen = drag_to(target + off, false);
+    check(seen.share && std::abs(seen.y - target) <= 1e-12 && seen.says.contains(w.says),
+          (juce::String("a ball under another lands at ") + w.says).toRawUTF8());
+    check(proc.getSetup().balls[static_cast<std::size_t>(b)].init.x0 == 2.0,
+          "and stays straight under it");
+  }
+  // Over it: twice as high (the other then half as high as this one).
+  const double twice = floor + 2.0 * h;
+  if (twice < 11.0) {
+    const auto seen = drag_to(twice - off, false);
+    check(seen.share && std::abs(seen.y - twice) <= 1e-12 &&
+              seen.says.contains("twice as high as the ball below"),
+          "a ball over another lands twice as high");
+  }
+  // With ⌘: where the hand puts it.
+  {
+    const double target = floor + 0.5 * h;
+    const auto seen = drag_to(target + off, true);
+    check(!seen.share && seen.y != target, "with ⌘ held, no share catches the ball");
+  }
+  // Away from the other's x: no share.
+  {
+    const auto init = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+    const auto from = view.ballCentre(b);
+    const auto by = screen(-1.0, floor + 0.5 * h) - screen(init.x0, init.y0);
+    view.mouseDown(mouse.at(from, from));
+    view.mouseDrag(mouse.at(from + by * 0.5f, from));
+    view.mouseDrag(mouse.at(from + by, from));
+    check(!view.proportions().y.found(), "a ball not under another is offered no share");
+    view.mouseUp(mouse.at(from + by, from));
+  }
+}
+
+// A ball's menu (right-click): Set… opens the panel (a click only chooses); a single ball's
+// At rest, Back on the ball line and Remove.
+void ball_menu() {
+  std::printf("-- a ball's menu\n");
+  BounceAudioProcessor proc;
+  proc.setBallCount(3);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  auto* panel = find_titled<juce::Component>(view, "Ball information");
+  check(panel != nullptr, "the ball panel is there");
+  if (panel == nullptr) return;
+  const auto single_at = [&](double x) {
+    const auto s = proc.getSetup();
+    for (std::size_t i = 0; i < s.balls.size(); ++i) {
+      if (s.balls[i].single && s.balls[i].init.x0 == x) return static_cast<int>(i);
+    }
+    return -1;
+  };
+  view.takeBallOff(0, 2.0, 4.0);
+  int b = single_at(2.0);
+  view.throwBall(b, 1.0, 2.0);
+  view.selectBall(-1);
+  const Mouse mouse{view};
+  const auto c = view.ballCentre(b);
+  view.mouseDown(mouse.at(c, c));
+  view.mouseUp(mouse.at(c, c));
+  check(view.selectedBall() == b && !panel->isVisible(), "a click on a single ball only chooses it");
+  {
+    const auto menu = view.ballMenu(b);
+    juce::PopupMenu::MenuItemIterator it(menu);
+    juce::StringArray items;
+    while (it.next()) {
+      if (!it.getItem().isSeparator && it.getItem().isEnabled) items.add(it.getItem().text);
+    }
+    std::printf("editor_check: the menu: %s\n", items.joinIntoString(", ").toRawUTF8());
+    check(items == juce::StringArray{juce::String::fromUTF8("Set…"), "At rest", "Back on the ball line", "Remove"},
+          "a thrown single ball's menu: Set…, At rest, Back on the ball line, Remove");
+  }
+  check(view.chooseFromBallMenu(b, 1) && panel->isVisible(), "Set… opens its panel");
+  check(view.chooseFromBallMenu(b, 2), "At rest");
+  b = single_at(2.0);
+  const auto rest = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  check(rest.vx == 0.0 && rest.vy == 0.0, "the ball is at rest");
+  const int line_before = proc.getSetup().line_count;
+  check(view.chooseFromBallMenu(b, 3) && proc.getSetup().line_count == line_before + 1 &&
+            single_at(2.0) < 0,
+        "Back on the ball line: the line has it again");
+  view.takeBallOff(0, -2.0, 4.0);
+  b = single_at(-2.0);
+  const auto count = proc.getSetup().balls.size();
+  check(view.chooseFromBallMenu(b, 4) && proc.getSetup().balls.size() == count - 1 &&
+            single_at(-2.0) < 0,
+        "Remove: the ball is gone");
+  // A right-press drags nothing: the ball stays where it is.
+  view.takeBallOff(0, 1.0, 4.0);
+  b = single_at(1.0);
+  const auto at = view.ballCentre(b);
+  const auto right = juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier);
+  const auto press = [&](juce::Point<float> p) {
+    return juce::MouseEvent(mouse.source, p, right, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1,
+                            p != at);
+  };
+  view.mouseDown(press(at));
+  view.mouseDrag(press(at.translated(30.0f, -30.0f)));
+  view.mouseUp(press(at.translated(30.0f, -30.0f)));
+  juce::PopupMenu::dismissAllActiveMenus();
+  run_messages(10);
+  const auto still = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  check(still.x0 == 1.0 && still.y0 == 4.0 && view.selectedBall() == b && !panel->isVisible(),
+        "a right-click chooses the ball and moves nothing");
 }
 
 // The loop snap (loop_snap.hpp), through the view's own mouse events on Sunflower.
@@ -3856,7 +4057,7 @@ void over_and_up_loop_snaps() {
   check(loop_holds(placed, b, view.playGravity(), 32, kMaxLoopHits, &hits) && hits == 4,
         "let go: the setup holds a place that loops in 4 hits");
   // 3. Its Position Y in the ball panel, dragged off it and back.
-  view.selectBall(b);
+  view.openBallPanel(b);
   view.refreshParts();
   auto* panel = find_titled<juce::Component>(view, "Ball information");
   auto* field = panel != nullptr ? find_titled<juce::Label>(*panel, "Position Y") : nullptr;
@@ -3921,7 +4122,7 @@ void field_drags() {
     auto ed = open_editor(proc);
     auto& view = ed->view();
     view.refreshParts();
-    view.selectBall(b);
+    view.openBallPanel(b);
     auto* panel = find_titled<juce::Component>(view, "Ball information");
     auto* speed = find_titled<juce::Label>(*panel, "Speed X");
     auto* units = find_titled<juce::ComboBox>(*panel, "Speed units");
@@ -4014,7 +4215,7 @@ void field_drags() {
     auto ed = open_editor(proc);
     auto& view = ed->view();
     view.refreshParts();
-    view.selectBall(0);
+    view.openBallPanel(0);
     auto* panel = find_titled<juce::Component>(view, "Ball information");
     auto* gravity = find_titled<juce::Label>(*panel, "Ball gravity");
     auto* y = find_titled<juce::Label>(*panel, "Position Y");
@@ -4069,7 +4270,7 @@ void field_drags() {
     }
     view.refreshParts();
     view.throwBall(b, want - 30.0 * field_rate(BallField::Vx), 0.0);
-    view.selectBall(b);
+    view.openBallPanel(b);
     view.refreshParts();
     auto* panel = find_titled<juce::Component>(view, "Ball information");
     auto* speed = find_titled<juce::Label>(*panel, "Speed X");
@@ -4356,6 +4557,8 @@ int main() {
   deletable_rings();
   single_balls();
   path_shown();
+  height_shares();
+  ball_menu();
   loop_snaps();
   resting_loop_snaps();
   over_and_up_loop_snaps();

@@ -227,6 +227,18 @@ public:
   bool returnBall(int ball, int line = 0, double t = -1.0);
   bool removeBall(int ball);
   bool throwBall(int ball, double vx, double vy);
+  // A ball's menu (right-click on it, or Shift+F10 on the keyboard): Set… opens its panel
+  // (every value of the ball: gravity, place, throw, time shift, velocity); a single ball's
+  // also At rest, Back on the ball line (the nearest, in its arranged slot) and Remove. A click
+  // only chooses the ball: the panel opens from Set… alone, and closes when another ball is
+  // chosen, at Close or at Escape.
+  juce::PopupMenu ballMenu(int ball) const;
+  // What choosing item `id` of ballMenu(ball) does; true when it did something.
+  bool chooseFromBallMenu(int ball, int id);
+  void showBallMenu(int ball, juce::Point<int> screen_at);
+  void openBallPanel(int ball);
+  void closeBallPanel();
+  bool ballPanelOpen() const noexcept { return ball_panel_open_; }
   int selectedBall() const noexcept { return selected_ball_; }
   bool selectedThrow() const noexcept { return selected_throw_; }
   void selectBall(int ball, bool throw_head = false);
@@ -413,6 +425,7 @@ private:
   BallKeys* ball_keys_ = nullptr;
   class BallPanel;
   BallPanel* ball_panel_ = nullptr;
+  bool ball_panel_open_ = false; // opened by the ball's menu (Set…), not by a click
   // The path ahead: the ball whose path is kept in view (−1: none), the path drawn now and the
   // numbers it was worked out from (so it is only solved again when one changed).
   int path_ball_ = -1;
@@ -460,6 +473,12 @@ private:
   void ballDragTo(const DragInput& in, bool free);
   // B7.8: the screen points whose places a proportion compares (its ticks' anchors).
   std::vector<juce::Point<float>> proportionAnchors(const ProportionSnap& s) const;
+  // A single ball's place is being dragged (not its throw).
+  bool ballPlaceDragged() const;
+  // The dragged ball's panel lies left of it (−1), right (+1), or is not shown (0).
+  int ballPanelSide() const;
+  // Where the proportions are drawn from: the dragged ball, or the dragged handle of the line.
+  bounce::core::curve::Vec2 proportionPoint() const;
   void paintProportion(juce::Graphics& g, const ProportionSnap& s) const;
   bool setup_pending_ = false; // B1.8: edit_setup_ changed by a drag, not yet handed over
   bool snapped_last_drag_ = false;

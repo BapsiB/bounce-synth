@@ -221,6 +221,50 @@ Proportions find_proportions(const LiveSetup& start, ProportionDrag drag, double
   return out;
 }
 
+ProportionSnap find_height_share(double floor, double other, double y, const ProportionView& view,
+                                 double y_min, double y_max) {
+  const double h = other - floor; // the other ball's height over the line
+  const double h_px = h * view.px_per_y;
+  if (!(std::isfinite(h) && h > 0.0 && view.px_per_y > 0.0)) {
+    return {};
+  }
+  Picker pick{y, view.catch_px / view.px_per_y, y_min, y_max};
+  struct Share {
+    int k; // the moved ball at k / d of the other's height
+    int d;
+    double room; // the other's height on screen, in room_px, for its ticks to lie apart
+    int rank;
+  };
+  // Under: ½ alone needs h / 2 between ticks; with thirds ⅓ to ½ is h / 6; with quarters ¼ to
+  // ⅓ is h / 12. Over: 2 h and 3 h lie h from their neighbours; 3/2 h lies h / 2 from them.
+  static constexpr Share kShares[] = {{1, 2, 2.0, 0},  {1, 3, 6.0, 1},  {2, 3, 6.0, 1},
+                                      {1, 4, 12.0, 2}, {3, 4, 12.0, 2}, {2, 1, 1.0, 0},
+                                      {3, 1, 1.0, 1},  {3, 2, 2.0, 1}};
+  for (const auto& s : kShares) {
+    if (h_px < s.room * view.room_px) {
+      continue;
+    }
+    ProportionSnap c;
+    c.kind = ProportionKind::Height;
+    c.axis = 1;
+    c.value = floor + (h * s.k) / s.d;
+    c.higher = s.k > s.d;
+    if (c.higher) {
+      c.first = {floor, other}; // the other's height : what this one rises past it
+      c.second = {other, c.value};
+      c.a = s.d;
+      c.b = s.k - s.d;
+    } else {
+      c.first = {floor, c.value}; // this one's height : what the other rises past it
+      c.second = {c.value, other};
+      c.a = s.k;
+      c.b = s.d - s.k;
+    }
+    pick.consider(c, s.rank);
+  }
+  return pick.best;
+}
+
 std::string proportion_label(const ProportionSnap& s) {
   const std::string dim = s.axis == 0 ? "wide" : "tall";
   switch (s.kind) {
@@ -233,6 +277,20 @@ std::string proportion_label(const ProportionSnap& s) {
     return std::string("middle of ") + note_name(s.note).c_str();
   case ProportionKind::PieceMiddle:
     return "centred on its piece";
+  case ProportionKind::Height: {
+    if (!s.higher) {
+      return std::to_string(s.a) + "/" + std::to_string(s.a + s.b) +
+             " as high as the ball above";
+    }
+    const int k = s.a + s.b; // this ball at k / a of the other's height
+    if (k == 2 * s.a) {
+      return "twice as high as the ball below";
+    }
+    if (k % s.a == 0) {
+      return std::to_string(k / s.a) + " times as high as the ball below";
+    }
+    return std::to_string(k) + "/" + std::to_string(s.a) + " as high as the ball below";
+  }
   case ProportionKind::None:
     break;
   }

@@ -86,23 +86,7 @@ int clamp_line_count(int n) {
   return n < kMinLiveBalls ? kMinLiveBalls : (n > kMaxLiveBalls ? kMaxLiveBalls : n);
 }
 
-LockReference tempo_lock_reference(const LiveSetup& setup) {
-  using bounce::core::curve::Vec2;
-  LockReference out{};
-  // The ball line's height at the centre.
-  const Vec2 a = setup.line_p0;
-  const Vec2 b = setup.line_p1;
-  double top = 0.0;
-  if (a.x == b.x) {
-    top = 0.5 * (a.y + b.y);
-  } else {
-    const double u = (kFixedCenterX - a.x) / (b.x - a.x);
-    top = (1.0 - u) * a.y + u * b.y;
-  }
-  if (!std::isfinite(top)) {
-    return out;
-  }
-  // The highest point of the curve at x = 0 below it.
+double line_height_below(const LiveSetup& setup, double x, double top) {
   double best = -std::numeric_limits<double>::infinity();
   auto consider = [&](const bounce::core::curve::CompiledBezierSegment& seg, double s) {
     if (!(s >= 0.0 && s <= 1.0)) {
@@ -117,9 +101,9 @@ LockReference tempo_lock_reference(const LiveSetup& setup) {
     if (seg.kind != bounce::core::curve::BezierKind::Quadratic) {
       continue; // the live editor makes quadratic segments only
     }
-    const double x0 = seg.control[0].x - kFixedCenterX;
-    const double x1 = seg.control[1].x - kFixedCenterX;
-    const double x2 = seg.control[2].x - kFixedCenterX;
+    const double x0 = seg.control[0].x - x;
+    const double x1 = seg.control[1].x - x;
+    const double x2 = seg.control[2].x - x;
     // x(s) = (x0 − 2·x1 + x2)·s² + 2·(x1 − x0)·s + x0 = 0
     const double qa = x0 - 2.0 * x1 + x2;
     const double qb = 2.0 * (x1 - x0);
@@ -134,7 +118,7 @@ LockReference tempo_lock_reference(const LiveSetup& setup) {
       if (qb != 0.0) {
         consider(seg, -qc / qb);
       } else if (qc == 0.0) {
-        consider(seg, 0.0); // the segment lies on the centre line: its ends
+        consider(seg, 0.0); // the segment lies upright at x: its ends
         consider(seg, 1.0);
       }
       continue;
@@ -153,6 +137,27 @@ LockReference tempo_lock_reference(const LiveSetup& setup) {
       consider(seg, 0.0);
     }
   }
+  return best;
+}
+
+LockReference tempo_lock_reference(const LiveSetup& setup) {
+  using bounce::core::curve::Vec2;
+  LockReference out{};
+  // The ball line's height at the centre.
+  const Vec2 a = setup.line_p0;
+  const Vec2 b = setup.line_p1;
+  double top = 0.0;
+  if (a.x == b.x) {
+    top = 0.5 * (a.y + b.y);
+  } else {
+    const double u = (kFixedCenterX - a.x) / (b.x - a.x);
+    top = (1.0 - u) * a.y + u * b.y;
+  }
+  if (!std::isfinite(top)) {
+    return out;
+  }
+  // The highest point of the curve at x = 0 below it.
+  const double best = line_height_below(setup, kFixedCenterX, top);
   const double h = top - best;
   if (std::isfinite(h) && h > 1e-9) {
     out.height = h;

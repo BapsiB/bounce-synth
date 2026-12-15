@@ -266,6 +266,9 @@ int single_count(const LiveSetup& setup);
 // ball line: its midpoint's height). The line below is the highest point of the curve at
 // x = 0 under that height. NoLineBelow when the curve has none.
 LockReference tempo_lock_reference(const LiveSetup& setup);
+// The highest point of the curve at x strictly under the height `top` (where a ball dropped
+// there from `top` first lands); −∞ when the curve has none there.
+double line_height_below(const LiveSetup& setup, double x, double top);
 // Ball i of n on the ball line P0→P1, at rest, in its arranged slot (what
 // regenerate_line_balls writes for a ball with no spot of its own, line_t).
 LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
