@@ -226,7 +226,20 @@ public:
   // line's others leave it).
   bool returnBall(int ball, int line = 0, double t = -1.0);
   bool removeBall(int ball);
+  // A double-click on the paper, off the line, its handles and the balls: a ball added there
+  // (Balls one more). Within 8 px of a ball line, the line's, at that spot (in its arranged
+  // slot near it, as a ball dropped there); elsewhere a single ball at rest. View coordinates.
+  bool addBallAt(float view_x, float view_y);
   bool throwBall(int ball, double vx, double vy);
+  // A ball line chosen by a click on one of its ends (both ends then drawn chosen); Delete
+  // (Backspace) removes it with every ball on it (remove_ball_line(): the single balls stay;
+  // the only line stays). Escape, or a click elsewhere, chooses none. −1: none.
+  int selectedLine() const noexcept { return selected_line_; }
+  void selectLine(int line);
+  bool removeLine(int line);
+  // Escape or Delete for the chosen ball line (whichever control has the focus); false when
+  // no line is chosen or the key is another.
+  bool lineKey(const juce::KeyPress& k);
   // A ball's menu (right-click on it, or Shift+F10 on the keyboard): Set… opens its panel
   // (every value of the ball: gravity, place, throw, time shift, velocity); a single ball's
   // also At rest, Back on the ball line (the nearest, in its arranged slot) and Remove. A click
@@ -421,6 +434,7 @@ private:
   int selected_middle_ = -1; // B7.7: a piece's middle handle chosen (−1: none)
   int selected_ball_ = -1;     // line ball or single ball (−1: none)
   bool selected_throw_ = false; // B7.9: its throw (the arrow's head) rather than its place
+  int selected_line_ = -1;      // a ball line chosen by a click on an end (−1: none)
   class BallKeys;
   BallKeys* ball_keys_ = nullptr;
   class BallPanel;

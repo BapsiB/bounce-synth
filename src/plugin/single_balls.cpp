@@ -137,6 +137,32 @@ BallEditResult change_line_balls(LiveSetup& s, int line, int delta, bool remove_
   return BallEditResult::Done;
 }
 
+BallEditResult remove_ball_line(LiveSetup& s, int line) {
+  if (line < 0 || line >= s.lineCount()) {
+    return BallEditResult::Unchanged;
+  }
+  if (s.lineCount() == 1) {
+    return BallEditResult::LastLine;
+  }
+  const auto r = line_range(s, line);
+  if (static_cast<int>(s.balls.size()) - r.count < kMinLiveBalls) {
+    return BallEditResult::LastBall;
+  }
+  const auto first = s.balls.begin() + r.first;
+  s.balls.erase(first, first + r.count);
+  adjust_line(s, line, -r.count);
+  if (line == 0) {
+    // The next line becomes the first: its ends are the setup's own ball line now.
+    s.line_p0 = s.extra_lines.front().p0;
+    s.line_p1 = s.extra_lines.front().p1;
+    s.extra_lines.erase(s.extra_lines.begin());
+  } else {
+    s.extra_lines.erase(s.extra_lines.begin() + (line - 1));
+  }
+  regenerate_line_balls(s);
+  return BallEditResult::Done;
+}
+
 void reset_balls(LiveSetup& s) {
   const LiveSetup defaults{};
   s.line_p0 = defaults.line_p0;
@@ -226,6 +252,24 @@ BallEditResult return_to_line(LiveSetup& s, int ball, int line, double t) {
   adjust_line(s, line, 1);
   settle_line(s, line);
   regenerate_line_balls(s);
+  return BallEditResult::Done;
+}
+
+BallEditResult add_single(LiveSetup& s, Vec2 at, int& out_ball) {
+  out_ball = -1;
+  if (const auto why = can_add(s); why != BallEditResult::Done) {
+    return why;
+  }
+  LiveBallSpec b{};
+  b.single = true;
+  b.ball_id = static_cast<int>(s.balls.size());
+  b.init.x0 = at.x;
+  b.init.y0 = at.y;
+  b.init.vx = 0.0;
+  b.init.vy = 0.0;
+  b.init.g = s.gravity;
+  s.balls.push_back(b);
+  out_ball = b.ball_id;
   return BallEditResult::Done;
 }
 

@@ -35,6 +35,7 @@ enum class BallEditResult {
   LastBall,    // removing it would leave no ball: Balls is at least 1
   SparesWait,  // single balls are out of play (Balls lowered): the line holds none until they are back
   Unchanged,   // already so
+  LastLine,    // the only ball line: it stays (it sets the tempo)
 };
 
 inline bool is_single(const LiveSetup& s, int ball) {
@@ -67,7 +68,16 @@ double return_arranged_spot(const LiveSetup& s, int line, double t);
 // at zero on release. During a drag, keep it available for further changes.
 BallEditResult add_ball_line(LiveSetup& s, bounce::core::curve::Vec2 a, bounce::core::curve::Vec2 b);
 BallEditResult change_line_balls(LiveSetup& s, int line, int delta, bool remove_empty = true);
+// Ball line `line` removed with every ball on it; the single balls stay where they are, and
+// so do the other lines' balls. Removing the first line (the tempo's reference) makes the
+// next one first. LastLine when it is the only line; LastBall when no ball would be left;
+// Unchanged when there is no such line.
+BallEditResult remove_ball_line(LiveSetup& s, int line);
 void reset_balls(LiveSetup& s);
+// A new single ball at rest at `at` (the newest: its index is written to `out_ball`); every
+// other ball kept bit for bit. Balls one more. Full at kMaxLiveBalls; SparesWait while single
+// balls are out of play.
+BallEditResult add_single(LiveSetup& s, bounce::core::curve::Vec2 at, int& out_ball);
 // Single ball `ball` removed: Balls one fewer. LastBall when it is the only ball.
 BallEditResult remove_single(LiveSetup& s, int ball);
 // Single ball `ball` moved to `at` (its throw kept), or thrown at `v` (its place kept).

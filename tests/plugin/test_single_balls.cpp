@@ -713,3 +713,79 @@ TEST_CASE("A line ball placed freely on its line: the others stay, the line's en
   CHECK(bad.balls[0].motion.line_t < 0.0);
   CHECK_FALSE(bad_report.notes.empty());
 }
+
+TEST_CASE("A ball line removed takes its balls with it; single balls and other lines stay") {
+  auto s = make_default_live_setup(); // line 0: one ball in the middle
+  CHECK(remove_ball_line(s, 0) == BallEditResult::LastLine);
+  CHECK(remove_ball_line(s, 3) == BallEditResult::Unchanged);
+  REQUIRE(add_ball_line(s, {-3, 5}, {1, 4}) == BallEditResult::Done);
+  REQUIRE(change_line_balls(s, 1, 2) == BallEditResult::Done); // line 1: 3 balls
+  REQUIRE(add_ball_line(s, {2, 6}, {4, 6}) == BallEditResult::Done); // line 2: 1 ball
+  int single = -1;
+  REQUIRE(take_off_line(s, 0, {-2, 3}, single) == BallEditResult::Done);
+  REQUIRE(throw_single(s, single, {1, 2}) == BallEditResult::Done);
+  s.balls[1].motion.velocity_max = 40; // line 1's middle ball
+  s.balls[3].motion.shift_beats = 0.5; // line 2's ball
+  REQUIRE(s.lineCount() == 3);
+  REQUIRE(s.ballLine(0).count == 0);
+  REQUIRE(s.balls.size() == 5);
+  const auto before = s;
+
+  SUBCASE("an extra line: its balls go, the rest bit for bit") {
+    REQUIRE(remove_ball_line(s, 1) == BallEditResult::Done);
+    REQUIRE(s.lineCount() == 2);
+    CHECK(s.line_count == 1);
+    REQUIRE(s.balls.size() == 2);
+    CHECK(s.ballLine(1).p0.x == 2.0);
+    CHECK(same_bits(s.balls[0].init.x0, before.balls[3].init.x0));
+    CHECK(s.balls[0].motion == before.balls[3].motion);
+    CHECK(s.balls[1].single);
+    CHECK(same_bits(s.balls[1].init.x0, -2.0));
+    CHECK(same_bits(s.balls[1].init.vx, 1.0));
+    CHECK(s.balls[1].ball_id == 1);
+    CHECK(s.line_p0.x == before.line_p0.x); // the first line keeps its ends
+  }
+  SUBCASE("the first line: the next becomes first, with its ends and balls") {
+    REQUIRE(change_line_balls(s, 0, 1) == BallEditResult::Done); // a ball on line 0 to remove
+    const auto with = s;
+    REQUIRE(with.balls.size() == 6);
+    REQUIRE(remove_ball_line(s, 0) == BallEditResult::Done);
+    REQUIRE(s.lineCount() == 2);
+    CHECK(s.line_p0.x == -3.0);
+    CHECK(s.line_p1.x == 1.0);
+    CHECK(s.ballLine(0).count == 3);
+    CHECK(s.ballLine(1).count == 1);
+    REQUIRE(s.balls.size() == 5);
+    for (int i = 0; i < 4; ++i) {
+      CHECK(same_bits(s.balls[i].init.x0, with.balls[i + 1].init.x0));
+      CHECK(same_bits(s.balls[i].init.y0, with.balls[i + 1].init.y0));
+      CHECK(s.balls[i].motion == with.balls[i + 1].motion);
+    }
+    CHECK(s.balls[4].single);
+    CHECK(same_bits(s.balls[4].init.y0, 3.0));
+  }
+  SUBCASE("every line but the last removed, then it stays") {
+    REQUIRE(remove_ball_line(s, 2) == BallEditResult::Done);
+    REQUIRE(remove_ball_line(s, 0) == BallEditResult::Done); // empty: no ball goes
+    REQUIRE(s.lineCount() == 1);
+    CHECK(s.ballLine(0).count == 3);
+    CHECK(s.balls.size() == 4);
+    CHECK(remove_ball_line(s, 0) == BallEditResult::LastLine);
+  }
+  SUBCASE("no ball would be left: the line stays") {
+    auto t = make_default_live_setup();
+    REQUIRE(add_ball_line(t, {-3, 5}, {1, 4}) == BallEditResult::Done);
+    REQUIRE(change_line_balls(t, 0, -1) == BallEditResult::Done); // line 0 empty
+    CHECK(remove_ball_line(t, 1) == BallEditResult::LastBall);
+    CHECK(t.lineCount() == 2);
+    CHECK(remove_ball_line(t, 0) == BallEditResult::Done);
+    CHECK(t.lineCount() == 1);
+    CHECK(t.balls.size() == 1);
+  }
+
+  LiveSetup back;
+  SetupLoadReport report;
+  REQUIRE(parse_setup_json(setup_to_json(s), back, report));
+  CHECK(report.notes.empty());
+  CHECK(setup_to_json(back) == setup_to_json(s));
+}

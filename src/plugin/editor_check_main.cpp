@@ -3547,6 +3547,100 @@ void ball_lines() {
   }
 }
 
+// A ball line chosen by a click on one of its ends and removed with Backspace, its balls with
+// it (the single balls stay; the only line stays); a double-click on empty paper adds a single
+// ball, on a ball line a ball of that line. Through a real window: the focus may sit on another
+// control (the line's points) when the line is chosen.
+void line_removal_and_new_balls() {
+  std::printf("-- a ball line removed with its balls; a double-click adds a ball\n");
+  using bounce::plugin::BallEditResult;
+  BounceAudioProcessor proc;
+  auto s = proc.getSetup();
+  int single = -1;
+  const bool made =
+      bounce::plugin::add_ball_line(s, {-3, 4}, {3, 4}) == BallEditResult::Done &&
+      bounce::plugin::change_line_balls(s, 1, 2) == BallEditResult::Done &&
+      bounce::plugin::add_single(s, {2, 5.5}, single) == BallEditResult::Done;
+  check(made && s.balls.size() == 5 && s.ballLine(1).count == 3,
+        "the setup: the first line's ball, 3 on a second line, a single ball");
+  proc.setSetup(s);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  TopWindow win(*ed);
+  if (!win.onScreen()) {
+    std::printf("editor_check: the window is not on screen: line removal checked without it\n");
+    view.selectLine(1);
+    check(view.keyPressed(juce::KeyPress(juce::KeyPress::backspaceKey)) &&
+              proc.getSetup().lineCount() == 1 && proc.getSetup().balls.size() == 2,
+          "a chosen line, Backspace: removed with its balls");
+    check(view.addBallAt(view.getWidth() * 0.3f, view.getHeight() * 0.3f) ||
+              proc.getSetup().balls.size() == 3,
+          "a ball added where asked");
+    return;
+  }
+  // The focus on the line's points first: a click on one of them.
+  win.clicks(win.at(bounce::plugin::line_point(proc.getSetup().curve, 0)), 1);
+  const bool points_focused = view.linePoints()->hasKeyboardFocus(false);
+  win.clicks(win.at({3, 4}), 1);
+  const bool chosen = view.selectedLine() == 1 && view.selectedPoint() < 0;
+  const auto status = view.statusText();
+  std::printf("editor_check: a click on the second line's end: chosen %s; status \"%s\"\n",
+              chosen ? "yes" : "no", status.toRawUTF8());
+  check(points_focused && chosen, "a click on a ball line's end chooses the line, not a point");
+  check(status.contains("Delete removes it and its 3 balls (single balls stay)"),
+        "the diagnostic text says what Delete does to it");
+  win.key(juce::KeyPress(juce::KeyPress::backspaceKey));
+  const auto after = proc.getSetup();
+  check(after.lineCount() == 1 && after.balls.size() == 2 && after.ballLine(0).count == 1 &&
+            after.balls[1].single && after.balls[1].init.x0 == 2.0 &&
+            after.balls[1].init.y0 == 5.5 && after.balls[0].init.x0 == 0.0 &&
+            proc.ballCount() == 2 && view.selectedLine() < 0,
+        "Backspace: the line gone with its 3 balls; the first line's ball and the single ball "
+        "stay where they were; Balls 2");
+  check(view.statusText().contains("ball line removed with its 3 balls"),
+        "the diagnostic text says the line went with its balls");
+
+  run_messages(4100); // the removal's notice gone: the hint shows
+  win.clicks(win.at({5, 7}), 1);
+  std::printf("editor_check: the only line's end clicked: chosen line %d; status \"%s\"\n",
+              view.selectedLine(), view.statusText().toRawUTF8());
+  check(view.selectedLine() == 0 && view.statusText().contains("it stays, as the only one"),
+        "the only line chosen: the diagnostic text says it stays");
+  win.key(juce::KeyPress(juce::KeyPress::deleteKey));
+  check(proc.getSetup().lineCount() == 1 && proc.getSetup().balls.size() == 2 &&
+            view.statusText().contains("the only ball line stays"),
+        "Delete on the only line: nothing removed, and said why");
+  win.key(juce::KeyPress(juce::KeyPress::escapeKey));
+  check(view.selectedLine() < 0, "Escape chooses no line");
+
+  // A double-click on empty paper: a single ball, at rest, where the mouse is.
+  const auto empty = win.at({-2, 5.5});
+  win.clicks(empty, 2);
+  const auto added = proc.getSetup();
+  const bool one_more = added.balls.size() == 3 && proc.ballCount() == 3;
+  const auto& fresh = added.balls.back();
+  const double wx = fresh.init.x0;
+  std::printf("editor_check: a double-click at (-2, 5.5): ball at (%.4f, %.4f), lines %d\n",
+              fresh.init.x0, fresh.init.y0, added.lineCount());
+  check(one_more && fresh.single && std::abs(fresh.init.x0 + 2.0) < 0.05 &&
+            std::abs(fresh.init.y0 - 5.5) < 0.05 &&
+            fresh.init.vx == 0.0 && fresh.init.vy == 0.0 && added.lineCount() == 1 &&
+            added.curve.segments.size() == 2 && view.selectedBall() == 2,
+        "a double-click on empty paper: a single ball at rest there, chosen; no line, no point");
+  // On the ball line: a ball of the line, at that spot.
+  win.clicks(win.at({-3, 7}), 2);
+  const auto on_line = proc.getSetup();
+  check(on_line.balls.size() == 4 && on_line.ballLine(0).count == 2 &&
+            std::abs(on_line.balls[0].init.x0 + 3.0) < 0.05 && on_line.balls[1].init.x0 == 0.0 &&
+            on_line.balls[1].init.y0 == 7.0 && on_line.balls[3].init.x0 == wx,
+        "a double-click on the ball line: a ball of the line there; the others stay");
+  // On the drawn line: a point, as before (no ball).
+  win.clicks(win.at({-3, 1.875}), 2); // the left piece's middle (not a joint)
+  check(proc.getSetup().balls.size() == 4 && proc.getSetup().curve.segments.size() == 3,
+        "a double-click on the drawn line still adds a point, not a ball");
+}
+
 // When the path ahead is shown: for a ball or its throw, never for an end of a ball line.
 void path_shown() {
   std::printf("-- the path ahead, shown for balls only\n");
@@ -4558,6 +4652,7 @@ int main() {
   single_balls();
   path_shown();
   height_shares();
+  line_removal_and_new_balls();
   ball_menu();
   loop_snaps();
   resting_loop_snaps();
