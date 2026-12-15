@@ -49,6 +49,7 @@ public:
     setTitle(getName());
     setTooltip(forward ? "Next preset" : "Previous preset");
     setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false); // the ring is the keyboard's, not the mouse's
     setPaintingIsUnclipped(true);
   }
   void paintButton(juce::Graphics& g, bool highlighted, bool down) override {
@@ -81,6 +82,7 @@ public:
     setTitle("Preset");
     setTooltip("Presets: choose, save, open (Enter); left and right arrows step through them");
     setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false); // the ring is the keyboard's, not the mouse's
     setPaintingIsUnclipped(true);
   }
   int idealWidth() const {
