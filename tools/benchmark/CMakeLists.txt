@@ -9,7 +9,8 @@ include(${root}/config/bounce-engine.cmake)
 set(core ${root}/src/core/bounce)
 set(plugin ${root}/src/plugin)
 add_library(measured STATIC
-  ${plugin}/live_playback.cpp ${plugin}/host_transport.cpp ${plugin}/rt_engine.cpp)
+  ${plugin}/live_playback.cpp ${plugin}/host_transport.cpp ${plugin}/rt_engine.cpp
+  ${plugin}/curve_roll.cpp)
 target_include_directories(measured PUBLIC ${plugin})
 target_link_libraries(measured PUBLIC bounce::engine)
 bounce_apply_fp_determinism(measured)

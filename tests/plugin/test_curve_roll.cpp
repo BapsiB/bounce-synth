@@ -6,6 +6,7 @@
 // editor's drag is checked in bounce-editor-check.
 #include "curve_roll.hpp"
 #include "plugin_test_util.hpp"
+#include "presets.hpp"
 #include "rt_engine.hpp"
 #include "single_balls.hpp"
 
@@ -275,5 +276,48 @@ TEST_CASE("in Fixed and Air time modes a rolling ball's notes keep the Fixed len
     }
     REQUIRE(ons > 10);
     CHECK(fixed == ons);
+  }
+}
+
+
+TEST_CASE("on Golden thread's corner a ball bounces, dropped or put on the line: it never falls") {
+  // Its line is a right-angled V with its point at (0, -0.5). A ball that met the point came
+  // off one wall alone, straight under the other, and fell (the engine's corner_bounce()).
+  LiveSetup s;
+  SetupLoadReport report;
+  for (const auto& e : factory_presets()) {
+    if (e.name == "Golden thread") {
+      REQUIRE(load_preset(e, s, report));
+    }
+  }
+  REQUIRE(s.balls.size() == 1);
+  const double low = -0.5 - 1e-9;
+
+  // Dropped on the centre from rest: straight back up, every time, to where it was dropped.
+  LiveSetup dropped = s;
+  REQUIRE(move_single(dropped, 0, {0.0, 5.9}) == BallEditResult::Done);
+  const auto played = hits(dropped, 60.0, 512.0 / 48000.0);
+  const double period = 2.0 * std::sqrt(2.0 * 6.4 / s.gravity);
+  CHECK(played.size() == static_cast<std::size_t>(60.0 / period + 0.5));
+  for (std::size_t i = 0; i < played.size(); ++i) {
+    CHECK(same_bits(played[i].x, 0.0));
+    CHECK(std::abs(played[i].t - (static_cast<double>(i) + 0.5) * period) < 1e-9);
+  }
+
+  // Put on the line there (as the editor's snap to the centre does): it stays, silent.
+  LiveSetup put = s;
+  const auto point = curve_point_at_x(put.curve, 0.0, 0.0);
+  REQUIRE(point.found);
+  REQUIRE(put_on_curve(put, 0, point.at) == BallEditResult::Done);
+  CHECK(hits(put, 20.0, 512.0 / 48000.0).empty());
+  for (const auto& ball : {dropped, put}) {
+    LivePlayback pb;
+    pb.reset(ball);
+    for (double t = 0.01; t <= 20.0; t += 0.01) {
+      pb.advance_to(t);
+      const auto at = pb.pose(0, t).pos;
+      CHECK(std::abs(at.x) < 1e-12);
+      CHECK(at.y >= low);
+    }
   }
 }
