@@ -80,9 +80,17 @@ void reset_balls(LiveSetup& s);
 BallEditResult add_single(LiveSetup& s, bounce::core::curve::Vec2 at, int& out_ball);
 // Single ball `ball` removed: Balls one fewer. LastBall when it is the only ball.
 BallEditResult remove_single(LiveSetup& s, int ball);
-// Single ball `ball` moved to `at` (its throw kept), or thrown at `v` (its place kept).
+// Single ball `ball` moved to `at` (its throw kept; off the drawn line, if it was on it), or
+// thrown at `v` (its place kept; a ball on the drawn line is thrown along it: `v` turned
+// along the line there).
 BallEditResult move_single(LiveSetup& s, int ball, bounce::core::curve::Vec2 at);
 BallEditResult throw_single(LiveSetup& s, int ball, bounce::core::curve::Vec2 v);
+// Single ball `ball` put on the drawn line (curve_roll.hpp: it rolls), at the line's point
+// nearest `at`, its throw turned along the line there. NotOnLine where the line is upright
+// or there is none (nothing changes).
+BallEditResult put_on_curve(LiveSetup& s, int ball, bounce::core::curve::Vec2 at);
+// Single ball `ball` taken off the drawn line where it is (it flies and bounces again).
+BallEditResult free_from_curve(LiveSetup& s, int ball);
 // The throw's arrow tip (world units): the ball's place plus its velocity × kThrowArrowSeconds.
 bounce::core::curve::Vec2 throw_tip(const LiveBallSpec& b);
 // The throw an arrow tip gives: (tip − place) / kThrowArrowSeconds.

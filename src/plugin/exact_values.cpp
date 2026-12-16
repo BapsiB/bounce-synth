@@ -178,6 +178,7 @@ ValuesResult set_handle(LiveSetup& s, HandleRef h, double x, double y, double ro
   if (h.ball >= 0 && h.throw_v) { // B7.9: a throw, not a place
     const double vx = std::clamp(x, -kMaxThrowSpeed, kMaxThrowSpeed);
     const double vy = std::clamp(y, -kMaxThrowSpeed, kMaxThrowSpeed);
+    free_from_curve(s, h.ball); // a throw typed as numbers is kept as typed: the ball flies
     throw_single(s, h.ball, {vx, vy});
     return vx != x || vy != y ? ValuesResult::Clamped : ValuesResult::Done;
   }

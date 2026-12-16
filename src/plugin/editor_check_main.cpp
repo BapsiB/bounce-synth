@@ -76,7 +76,11 @@
 //  17. Playing with partial repaints: a window painted again only where the editor asks shows, at
 //      every frame, what a full redraw shows (a ball chosen or not, window and display scales,
 //      both papers, the paper's edges, 100 balls, Stop, Play, seeking): no ring left behind.
+//  18. A ball put on the drawn line: a ball dragged within a few pixels of the line goes on it
+//      (it rolls, and the status line says so); straight over the centre, at x 0 exactly; its
+//      throw's head dragged aims it along the line; dragged away, it is off the line again.
 // Exit 0 when everything holds.
+#include "curve_roll.hpp"
 #include "PluginEditor.hpp"
 #include "PluginProcessor.hpp"
 #include "reduced_motion.hpp"
@@ -3032,6 +3036,74 @@ void deletable_rings() {
 // back on the ball line; the keyboard ("The balls": +, the arrows, Enter, Delete); Alt and a
 // double-click on a head; the host's state; then Mirrored run rebuilt by hand with the values
 // (B7.7) and compared with its preset: the same setup and the same MIDI.
+void curve_snaps() {
+  std::printf("-- a ball put on the drawn line: it rolls\n");
+  namespace curve = bounce::core::curve;
+  BounceAudioProcessor proc;
+  proc.setBallCount(5);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  TopWindow win(*ed);
+  if (!win.shows(view.ballCentre(2))) {
+    std::printf("editor_check: skip the window never came on screen (screen locked?): the line's "
+                "snap was not tried\n");
+    return;
+  }
+  // The hand moves the ball by its own motion: from its point to `to` (world), `dy` px off.
+  const auto drag_ball = [&](int ball, curve::Vec2 to, float dy) {
+    const auto at = proc.getSetup().balls[static_cast<std::size_t>(ball)].init;
+    float px = 0.0f, py = 0.0f, tx = 0.0f, ty = 0.0f;
+    view.worldToScreen(at.x0, at.y0, px, py);
+    view.worldToScreen(to.x, to.y, tx, ty);
+    const auto from = view.ballCentre(ball);
+    win.drag(from, from + juce::Point<float>(tx - px, ty - py + dy));
+  };
+  // 1. Ball 2 of the line dragged to 4 px above the line at x −3: single, on the line.
+  const auto line = proc.getSetup().curve;
+  const auto spot = bounce::plugin::curve_point_at_x(line, -3.0, 10.0);
+  drag_ball(2, spot.at, -4.0f);
+  auto s = proc.getSetup();
+  const int b = static_cast<int>(s.balls.size()) - 1;
+  const auto& on = s.balls.back();
+  const double off_line =
+      bounce::plugin::nearest_curve_point(s.curve, {on.init.x0, on.init.y0}).distance;
+  std::printf("editor_check: dragged 4 px above the line at x -3: single %d, on the line %d, "
+              "at (%.4g, %.4g), %.2g off it; status \"%s\"\n", on.single ? 1 : 0,
+              on.on_curve ? 1 : 0, on.init.x0, on.init.y0, off_line,
+              view.statusText().toRawUTF8());
+  check(on.single && on.on_curve && off_line < 1e-9 && view.statusText().contains("rolls"),
+        "a ball dragged near the drawn line goes on it, and the status line says it rolls");
+  // 2. Its throw's head dragged downhill, a little off the line: the throw lies along it.
+  const auto head0 = view.throwHead(b);
+  const auto down = bounce::plugin::nearest_curve_point(s.curve, {on.init.x0, on.init.y0}).tangent;
+  const float sign = down.x > 0.0 ? 1.0f : -1.0f; // towards +x: downhill on the bowl's left
+  win.drag(head0, view.ballCentre(b) + juce::Point<float>(60.0f * sign * static_cast<float>(down.x),
+                                                          -60.0f * sign * static_cast<float>(down.y) - 6.0f));
+  s = proc.getSetup();
+  const auto& thrown = s.balls[static_cast<std::size_t>(b)];
+  const auto t = bounce::plugin::nearest_curve_point(s.curve, {thrown.init.x0, thrown.init.y0});
+  const double across = thrown.init.vx * t.tangent.y - thrown.init.vy * t.tangent.x;
+  std::printf("editor_check: its head dragged: vx %.4g, vy %.4g, across the line %.2g\n",
+              thrown.init.vx, thrown.init.vy, across);
+  check(thrown.on_curve && thrown.init.vx > 0.0 && std::abs(across) < 1e-9,
+        "a ball on the line is thrown along it");
+  // 3. Over the centre, 3 px above the bowl's bottom: on the line at x 0 exactly.
+  const auto bottom = bounce::plugin::curve_point_at_x(s.curve, 0.0, 10.0);
+  drag_ball(b, {0.004, bottom.at.y}, -3.0f);
+  s = proc.getSetup();
+  const auto& centred = s.balls[static_cast<std::size_t>(b)];
+  std::printf("editor_check: dragged over the bowl's bottom: on the line %d at x %.17g\n",
+              centred.on_curve ? 1 : 0, centred.init.x0);
+  check(centred.on_curve && centred.init.x0 == 0.0,
+        "a ball put on the line straight over the centre sits at x 0 exactly");
+  // 4. Dragged 60 px above the line: off it again.
+  drag_ball(b, {-3.0, spot.at.y}, -60.0f);
+  s = proc.getSetup();
+  check(!s.balls[static_cast<std::size_t>(b)].on_curve && s.balls[static_cast<std::size_t>(b)].single,
+        "a ball dragged away from the line flies again");
+}
+
 void single_balls() {
   std::printf("-- single balls and throws (B7.9)\n");
   namespace curve = bounce::core::curve;
@@ -4650,6 +4722,7 @@ int main() {
   real_double_clicks();
   deletable_rings();
   single_balls();
+  curve_snaps();
   path_shown();
   height_shares();
   line_removal_and_new_balls();

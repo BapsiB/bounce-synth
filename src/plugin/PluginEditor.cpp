@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "PluginEditor.hpp"
 
+#include "curve_roll.hpp"
+
 #include "reduced_motion.hpp"
 
 #include <algorithm>
@@ -362,8 +364,8 @@ public:
     }
     fields_[Gravity].setTooltip(juce::String("Gravity for this ball in world units per second squared. "
                                 "Choose Use global to follow Motion again.") + drag_tip);
-    fields_[X].setTooltip("Starting x, positive to the right. Editing a position or speed frees the ball from its line." + drag_tip);
-    fields_[Y].setTooltip("Starting y, positive upwards. Editing a position or speed frees the ball from its line." + drag_tip);
+    fields_[X].setTooltip("Starting x, positive to the right. Editing a position or speed frees the ball from its ball line, or from the line it rolls on." + drag_tip);
+    fields_[Y].setTooltip("Starting y, positive upwards. Editing a position or speed frees the ball from its ball line, or from the line it rolls on." + drag_tip);
     fields_[Shift].setTooltip("Quarter-note beats from -16 to +16. Negative plays earlier, positive later." + drag_tip);
     addAndMakeVisible(vel_);
     vel_.setTitle("Max velocity");
@@ -630,6 +632,7 @@ private:
       if (caught_.found) v = caught_.value;
     }
     auto& b = ball();
+    if (placed) b.on_curve = false; // a place or speed set as a number: the ball flies
     switch (i) {
     case Gravity: b.motion.gravity = v; break;
     case Shift: b.motion.shift_beats = v; break;
@@ -1004,6 +1007,7 @@ constexpr float kRestHeadPx = 24.0f; // a ball at rest: its throw's head this fa
 constexpr float kHeadHitPx = 9.0f;
 constexpr float kRestSnapPx = 10.0f; // a head brought within this of the ball: at rest
 constexpr float kDropOnLinePx = 8.0f; // a single ball this near the ball line goes back on it
+constexpr float kOnCurvePx = 8.0f;    // a single ball this near the drawn line goes on it: it rolls
 constexpr float kSlotSnapPx = 8.0f;   // a ball on a ball line this near its arranged slot: in it
 constexpr double kSplitPx = 8.0;      // a double-click this near the drawn line adds a point to it
 } // namespace
@@ -1080,6 +1084,9 @@ void BounceView::refreshPath() {
     path_ball_ = selected_ball_; // a path kept through a line edit does not come back
   } else if (path_ball_ < static_cast<int>(edit_setup_.balls.size())) {
     want = path_ball_;
+  }
+  if (want >= 0 && edit_setup_.balls[static_cast<std::size_t>(want)].on_curve) {
+    want = -1; // it rolls along the line: no flight to draw
   }
   const double g = playGravity();
   const float width = static_cast<float>(canvasBounds().getWidth());
@@ -1788,6 +1795,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
   peer_snap_show_y_ = false;
   proportions_ = {};
   drop_line_ = -1;
+  curve_snap_ = false;
   drag_moved_ = true;
   if (drag_.throw_head) {
     // The head goes where the hand is: the tip under it (drawn from the ball's centre).
@@ -1801,11 +1809,13 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
     tx = std::clamp(tx, room.x_min, room.x_max);
     ty = std::clamp(ty, room.y_min, room.y_max);
     auto v = throw_from_tip(edit_setup_.balls[static_cast<std::size_t>(b)], {tx, ty});
+    // A ball on the drawn line is thrown along it (throw_single()): no level or upright throw.
+    const bool rolls = edit_setup_.balls[static_cast<std::size_t>(b)].on_curve;
     if (!free) {
       // Back onto the ball: at rest. Within 4 px of level or upright: exactly so.
       if (in.at.getDistanceFrom(c) < kRestSnapPx) {
         v = {0.0, 0.0};
-      } else {
+      } else if (!rolls) {
         if (std::abs(in.at.y - c.y) < kZoneSnapPx) {
           v.y = 0.0;
           peer_snap_show_y_ = true;
@@ -1819,7 +1829,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
       }
     }
     loop_snap_ = {};
-    if (!free && (v.x != 0.0 || v.y != 0.0)) {
+    if (!free && !rolls && (v.x != 0.0 || v.y != 0.0)) {
       // Then to a throw that closes the ball's path, along what the exact snaps leave free.
       snapToLoop(b, true, peer_snap_show_x_, peer_snap_show_y_, v.x, v.y);
       if (loop_snap_.found && v.y == 0.0 && !peer_snap_show_y_) {
@@ -1842,6 +1852,7 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
   // on the paper's edge does not jump to the hand).
   wx = std::clamp(drag_from_x_ + (wx - down_x), room.x_min, room.x_max);
   wy = std::clamp(drag_from_y_ + (wy - down_y), room.y_min, room.y_max);
+  const double hand_x = wx, hand_y = wy; // before any snap
   if (!is_single(edit_setup_, drag_.ball)) {
     // D61: a ball of the ball line dragged: single while it is held (the line's others stay
     // where they are); let go on a ball line, it is the line's again, where it lies.
@@ -1937,15 +1948,41 @@ void BounceView::ballDragTo(const DragInput& in, bool free) {
       peer_snap_active_ = false; // the line holds the ball: no peer's guide
       peer_snap_show_x_ = false;
       peer_snap_show_y_ = false;
+    } else {
+      // Near the drawn line (within 8 px): on it, where it rolls. Straight over a peer's place
+      // or the centre, at that x exactly (the guide stays), when that point is as near.
+      float hx = 0.0f, hy = 0.0f;
+      worldToScreen(hand_x, hand_y, hx, hy);
+      const auto near_hand = [&](const CurvePoint& p) {
+        float cx = 0.0f, cy = 0.0f;
+        worldToScreen(p.at.x, p.at.y, cx, cy);
+        return can_sit(p) && juce::Point<float>(hx, hy).getDistanceFrom({cx, cy}) <= kOnCurvePx;
+      };
+      const auto at_x = held_x ? curve_point_at_x(edit_setup_.curve, wx, hand_y) : CurvePoint{};
+      const bool on_held_x = near_hand(at_x);
+      const auto on = on_held_x ? at_x : nearest_curve_point(edit_setup_.curve, {hand_x, hand_y});
+      if (on_held_x || near_hand(on)) {
+        curve_snap_ = true;
+        wx = on.at.x;
+        wy = on.at.y;
+        proportions_ = {};
+        peer_snap_show_y_ = false;
+        peer_snap_show_x_ = peer_snap_show_x_ && on_held_x;
+        peer_snap_active_ = peer_snap_show_x_;
+      }
     }
   }
   loop_snap_ = {};
-  if (!free && drop_line_ < 0) {
+  if (!free && drop_line_ < 0 && !curve_snap_) {
     // Then to a place that closes the ball's path, along what the peers leave free: a thrown
     // ball's, or a ball at rest's (a place from which it comes back to where it was dropped).
     snapToLoop(drag_.ball, false, held_x, held_y, wx, wy);
   }
-  move_single(edit_setup_, drag_.ball, {wx, wy});
+  if (curve_snap_) {
+    put_on_curve(edit_setup_, drag_.ball, {wx, wy});
+  } else {
+    move_single(edit_setup_, drag_.ball, {wx, wy});
+  }
   refreshPath();
   setup_pending_ = true;
   repaint(r);
@@ -1974,6 +2011,16 @@ void BounceView::paintBalls(juce::Graphics& g) const {
       g.fillPath(p);
     }
   };
+  if (curve_snap_ && drag_.ball >= 0 && drag_.ball < static_cast<int>(balls.size())) {
+    // Put on the drawn line: where it touches, ringed.
+    const auto& at = balls[static_cast<std::size_t>(drag_.ball)].init;
+    float sx = 0.0f, sy = 0.0f;
+    worldToScreen(at.x0, at.y0, sx, sy);
+    g.setColour(paper_colour(paper));
+    g.fillEllipse(sx - 4.0f, sy - 4.0f, 8.0f, 8.0f);
+    g.setColour(accent);
+    g.drawEllipse(sx - 4.0f, sy - 4.0f, 8.0f, 8.0f, 1.5f);
+  }
   if (drop_line_ >= 0) {
     const auto line = edit_setup_.ballLine(drop_line_);
     g.setColour(accent.withAlpha(0.85f));
@@ -4653,6 +4700,10 @@ void BounceView::mouseUp(const juce::MouseEvent&) {
   if (target >= 0 && drag_.ball >= 0 && !drag_.throw_head && drag_moved_) {
     returnBall(drag_.ball, target, drop_t_);
   }
+  if (curve_snap_ && drag_moved_) {
+    say("on the line: it rolls, and plays as it rolls into another note zone");
+  }
+  curve_snap_ = false;
   drop_in_slot_ = false;
   drag_ = {};
   drag_moved_ = false;

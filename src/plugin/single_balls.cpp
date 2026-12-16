@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "single_balls.hpp"
 
+#include "curve_roll.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -289,12 +291,14 @@ BallEditResult move_single(LiveSetup& s, int ball, Vec2 at) {
   if (!is_single(s, ball)) {
     return BallEditResult::NotSingle;
   }
-  auto& init = s.balls[static_cast<std::size_t>(ball)].init;
-  if (same(init.x0, at.x) && same(init.y0, at.y)) {
+  auto& b = s.balls[static_cast<std::size_t>(ball)];
+  auto& init = b.init;
+  if (same(init.x0, at.x) && same(init.y0, at.y) && !b.on_curve) {
     return BallEditResult::Unchanged;
   }
   init.x0 = at.x;
   init.y0 = at.y;
+  b.on_curve = false;
   return BallEditResult::Done;
 }
 
@@ -302,12 +306,60 @@ BallEditResult throw_single(LiveSetup& s, int ball, Vec2 v) {
   if (!is_single(s, ball)) {
     return BallEditResult::NotSingle;
   }
-  auto& init = s.balls[static_cast<std::size_t>(ball)].init;
+  auto& b = s.balls[static_cast<std::size_t>(ball)];
+  auto& init = b.init;
+  if (b.on_curve) {
+    const auto at = nearest_curve_point(s.curve, {init.x0, init.y0});
+    if (at.found) {
+      v = along_tangent(v, at.tangent);
+    }
+  }
   if (same(init.vx, v.x) && same(init.vy, v.y)) {
     return BallEditResult::Unchanged;
   }
   init.vx = v.x;
   init.vy = v.y;
+  return BallEditResult::Done;
+}
+
+BallEditResult put_on_curve(LiveSetup& s, int ball, Vec2 at) {
+  if (!is_single(s, ball)) {
+    return BallEditResult::NotSingle;
+  }
+  auto point = nearest_curve_point(s.curve, at);
+  if (!can_sit(point)) {
+    return BallEditResult::NotOnLine;
+  }
+  if (point.distance <= 1e-9) {
+    point.at = at; // already a point of the line (one found at an exact x, say): kept as given
+  }
+  auto& b = s.balls[static_cast<std::size_t>(ball)];
+  Vec2 v{b.init.vx, b.init.vy};
+  const double across = v.x * point.tangent.y - v.y * point.tangent.x;
+  if (std::fabs(across) > 1e-12 * std::hypot(v.x, v.y)) {
+    v = along_tangent(v, point.tangent); // a throw already along the line is kept as it is
+  }
+  if (b.on_curve && same(b.init.x0, point.at.x) && same(b.init.y0, point.at.y) &&
+      same(b.init.vx, v.x) && same(b.init.vy, v.y)) {
+    return BallEditResult::Unchanged;
+  }
+  b.on_curve = true;
+  b.init.x0 = point.at.x;
+  b.init.y0 = point.at.y;
+  b.init.vx = v.x;
+  b.init.vy = v.y;
+  return BallEditResult::Done;
+}
+
+BallEditResult free_from_curve(LiveSetup& s, int ball) {
+  if (!is_single(s, ball)) {
+    return BallEditResult::NotSingle;
+  }
+  auto& b = s.balls[static_cast<std::size_t>(ball)];
+  if (!b.on_curve) {
+    return BallEditResult::Unchanged;
+  }
+  b.on_curve = false;
   return BallEditResult::Done;
 }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "live_playback.hpp"
 
+#include "curve_roll.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -360,6 +362,34 @@ void recompute_domain(LiveSetup& setup) {
   }
   setup.domain_min = xmin;
   setup.domain_max = xmax;
+  follow_line(setup); // the balls on the line move with it
+}
+
+void follow_line(LiveSetup& setup) {
+  const auto follow = [&](LiveBallSpec& b) {
+    if (!b.on_curve) {
+      return;
+    }
+    const auto at = nearest_curve_point(setup.curve, {b.init.x0, b.init.y0});
+    if (!at.found) {
+      b.on_curve = false; // no line left to roll on
+      return;
+    }
+    if (at.distance <= 1e-12) {
+      return; // still on it: kept bit for bit
+    }
+    b.init.x0 = at.at.x;
+    b.init.y0 = at.at.y;
+    const auto v = along_tangent({b.init.vx, b.init.vy}, at.tangent);
+    b.init.vx = v.x;
+    b.init.vy = v.y;
+  };
+  for (auto& b : setup.balls) {
+    follow(b);
+  }
+  for (auto& b : setup.spare_singles) {
+    follow(b);
+  }
 }
 
 double line_reach(const bounce::core::curve::CompiledPiecewiseBezier& line) {
@@ -565,7 +595,8 @@ std::string setup_to_json(const LiveSetup& setup) {
     out << "    {\"ball_id\": " << b.ball_id << ", \"x\": " << fmt_num(b.init.x0)
         << ", \"y\": " << fmt_num(b.init.y0) << ", \"vx\": " << fmt_num(b.init.vx)
         << ", \"vy\": " << fmt_num(b.init.vy) << ", \"restitution\": " << fmt_num(b.restitution)
-        << (b.single ? ", \"single\": true" : "");
+        << (b.single ? ", \"single\": true" : "")
+        << (b.single && b.on_curve ? ", \"on_curve\": true" : "");
     write_motion(b.motion);
     out << "}";
     if (i + 1 < setup.balls.size()) {
@@ -581,7 +612,8 @@ std::string setup_to_json(const LiveSetup& setup) {
       const auto& b = setup.spare_singles[i];
       out << "    {\"x\": " << fmt_num(b.init.x0) << ", \"y\": " << fmt_num(b.init.y0)
           << ", \"vx\": " << fmt_num(b.init.vx) << ", \"vy\": " << fmt_num(b.init.vy)
-          << ", \"restitution\": " << fmt_num(b.restitution);
+          << ", \"restitution\": " << fmt_num(b.restitution)
+          << (b.on_curve ? ", \"on_curve\": true" : "");
       write_motion(b.motion);
       out << "}" << (i + 1 < setup.spare_singles.size() ? "," : "") << "\n";
     }
@@ -1256,6 +1288,9 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     if (const JsonValue* v = bv.get("single"); v != nullptr && v->kind == JsonValue::Kind::Bool) {
       ball.single = v->boolean; // B7.9
     }
+    if (const JsonValue* v = bv.get("on_curve"); v != nullptr && v->kind == JsonValue::Kind::Bool) {
+      ball.on_curve = v->boolean; // a single ball's only (checked once the balls are read)
+    }
     if (const auto* v = bv.get("shift_beats")) {
       double beats = 0.0;
       if (finite_number(v, beats) && std::abs(beats) <= kMaxShiftBeats) {
@@ -1367,6 +1402,8 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
     b.init.g = out.gravity;
     if (b.single) {
       b.motion.line_t = kArrangedOnLine; // a spot on the line is a line ball's
+    } else {
+      b.on_curve = false; // a ball line's ball sits on its ball line
     }
   }
   sync_shared_controls(out);
@@ -1450,7 +1487,8 @@ void LivePlayback::launch() {
       velocity_caps_[static_cast<std::size_t>(b.ball_id)] = b.motion.velocity_max;
       cap_count_ = std::max(cap_count_, b.ball_id + 1);
     }
-    if (!b.motion.own_clock()) {
+    const bool rolling = b.single && b.on_curve;
+    if (!b.motion.own_clock() && !rolling) {
       route_[i] = static_cast<int>(shared);
       launches_[shared++] = spec;
       continue;
@@ -1458,7 +1496,14 @@ void LivePlayback::launch() {
     auto& track = individual_[static_cast<std::size_t>(individual_count_++)];
     route_[i] = -individual_count_;
     track.gravity = b.motion.gravity;
-    track.clock.restart_with(b.motion.gravity_for(setup_.gravity), {&spec, 1});
+    track.rolling = rolling;
+    const double g = b.motion.gravity_for(setup_.gravity);
+    auto start = spec;
+    if (rolling) {
+      start.init = roll_start(spec.init, g); // a hair above the line: it skims (curve_roll.hpp)
+      track.zone = zone_of_x(spec.init.x0, zone_half_width_, zone_count_);
+    }
+    track.clock.restart_with(g, {&start, 1});
     track.offset = -b.motion.shift_beats / beats_per_second_;
     if (track.offset == 0.0) {
       continue;
@@ -1473,8 +1518,15 @@ void LivePlayback::launch() {
     // A non-repeating flight can wait at its launch point. For an advance,
     // consume earlier contacts silently, keeping a downbeat hit for sample zero.
     if (track.offset > 0.0) {
-      track.clock.advance_to(std::max(0.0, track.offset - 1e-12));
+      const double to = std::max(0.0, track.offset - 1e-12);
+      // A rolling ball skims hundreds of times a second: more than one advance takes.
+      while (track.clock.advance_to(to) == kMaxStepsPerAdvance) {
+        track.clock.clear_diag_events();
+      }
       track.clock.clear_diag_events();
+      if (rolling) {
+        track.zone = zone_of_x(track.clock.pose(0, to).pos.x, zone_half_width_, zone_count_);
+      }
     }
   }
   physics_.restart_with(setup_.gravity, {launches_.data(), shared});
@@ -1488,11 +1540,15 @@ void LivePlayback::reset(const LiveSetup& setup) {
   setup_.spare_singles.reserve(singles_.size());
   sync_shared_controls(setup_);
   pitch_map_ = sanitized(setup_.pitch);
+  set_zone_layout(pitch_map_);
   note_shape_ = sanitized(setup_.notes);
+  set_roll_legato(note_shape_.length == LengthMode::NextHit);
   lock_ref_ = tempo_lock_reference(setup_);
   beats_per_second_ = beats_per_physics_second(setup.tempo.lock && lock_ref_.ok(),
                                                sanitized(setup.tempo).bpm);
-  const auto custom = [](const LiveBallSpec& b) { return b.motion.own_clock(); };
+  const auto custom = [](const LiveBallSpec& b) {
+    return b.motion.own_clock() || (b.single && b.on_curve);
+  };
   const auto count = std::count_if(setup.balls.begin(), setup.balls.end(), custom) +
                      std::count_if(setup.spare_singles.begin(), setup.spare_singles.end(), custom);
   individual_.resize(static_cast<std::size_t>(count));
@@ -1607,54 +1663,77 @@ int LivePlayback::advance_to(double t) {
   const int begin = recorded_;
   // Merge into transport time before the beat grid, next-hit lengths, or display see
   // a contact. Use the same tie break as the engine, with no audio-thread allocation.
-  auto advance = [&](bounce::live::LivePlayback& clock, double offset) {
+  // A ball on the line (`rolling`) skims hundreds of times a second: its clock is advanced
+  // until it gets there, and only a skim into another zone, or a real bounce, is kept.
+  auto advance = [&](bounce::live::LivePlayback& clock, double offset, Individual* rolling) {
     if (t + offset < 0.0) {
       return;
     }
-    clock.clear_diag_events();
-    if (clock.advance_to(t + offset) == 0) {
-      return;
-    }
-    const auto hits = clock.diag_events();
-    const auto points = clock.diag_hit_points();
-    std::array<double, kMaxStepsPerAdvance> next;
-    clock.diag_next_hits(next);
-    for (std::size_t i = 0; i < hits.size(); ++i) {
-      auto hit = hits[i];
-      hit.t -= offset;
-      if (hit.t < -1e-12) {
-        continue;
+    for (;;) {
+      clock.clear_diag_events();
+      const int applied = clock.advance_to(t + offset);
+      if (applied == 0) {
+        return;
       }
-      hit.t = std::max(0.0, hit.t);
-      std::size_t at = static_cast<std::size_t>(recorded_);
-      while (at > static_cast<std::size_t>(begin)) {
-        const auto& prev = events_[at - 1];
-        if (prev.t < hit.t || (prev.t == hit.t && prev.ball_id <= hit.ball_id)) {
-          break;
+      const auto hits = clock.diag_events();
+      const auto points = clock.diag_hit_points();
+      std::array<double, kMaxStepsPerAdvance> next;
+      clock.diag_next_hits(next);
+      for (std::size_t i = 0; i < hits.size(); ++i) {
+        auto hit = hits[i];
+        double next_hit = next[i] - offset;
+        if (rolling != nullptr) {
+          const int zone = zone_of_x(hit.s, zone_half_width_, zone_count_);
+          if (is_skim(hit.impact_speed, points[i].ny, clock.gravity_now())) {
+            if (zone == rolling->zone) {
+              continue; // rolling on in its zone: no note
+            }
+            // Into another zone: a note as loud as the ball is fast. Its next note is not known
+            // (it is not the next skim): in Next hit mode it holds, at most the longest length,
+            // and the ball's next note ends it (set_roll_legato); else the Fixed length.
+            hit.impact_speed = skim_speed(hit.vx, hit.impact_speed, points[i].nx, points[i].ny);
+            next_hit = roll_legato_ ? hit.t - offset + kMaxLengthMs / 1000.0 : kNoNextHit;
+          }
+          rolling->zone = zone;
+        }
+        hit.t -= offset;
+        if (hit.t < -1e-12) {
+          continue;
+        }
+        hit.t = std::max(0.0, hit.t);
+        std::size_t at = static_cast<std::size_t>(recorded_);
+        while (at > static_cast<std::size_t>(begin)) {
+          const auto& prev = events_[at - 1];
+          if (prev.t < hit.t || (prev.t == hit.t && prev.ball_id <= hit.ball_id)) {
+            break;
+          }
+          if (at < events_.size()) {
+            events_[at] = prev;
+            points_[at] = points_[at - 1];
+            next_[at] = next_[at - 1];
+          }
+          --at;
         }
         if (at < events_.size()) {
-          events_[at] = prev;
-          points_[at] = points_[at - 1];
-          next_[at] = next_[at - 1];
+          events_[at] = hit;
+          points_[at] = points[i];
+          next_[at] = next_hit;
         }
-        --at;
+        if (recorded_ < kMaxStepsPerAdvance) {
+          ++recorded_;
+        } else {
+          ++dropped_;
+        }
       }
-      if (at < events_.size()) {
-        events_[at] = hit;
-        points_[at] = points[i];
-        next_[at] = next[i] - offset;
-      }
-      if (recorded_ < kMaxStepsPerAdvance) {
-        ++recorded_;
-      } else {
-        ++dropped_;
+      if (rolling == nullptr || applied < kMaxStepsPerAdvance) {
+        return;
       }
     }
   };
-  advance(physics_, 0.0);
+  advance(physics_, 0.0, nullptr);
   for (int i = 0; i < individual_count_; ++i) {
     auto& track = individual_[static_cast<std::size_t>(i)];
-    advance(track.clock, track.offset);
+    advance(track.clock, track.offset, track.rolling ? &track : nullptr);
   }
   for (int i = begin; i < recorded_; ++i) {
     auto& hit = events_[static_cast<std::size_t>(i)];

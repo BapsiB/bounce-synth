@@ -313,6 +313,16 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
   const double lo_t = p.horizon;
   const double hi_t = p.base_time + (last - 0.5) / rate;
   p.horizon = hi_t;
+  // B2.2: the setup's pitch mapping; B2.7: with the parameters' Pitch fields when bound.
+  // The balls on the line play as they roll into another of its zones.
+  const PitchMap pitch = params_ != nullptr && values_.has_pitch
+                             ? with_pitch_params(p.playback.pitch_map(), values_.pitch)
+                             : p.playback.pitch_map();
+  p.playback.set_zone_layout(pitch);
+  // B2.3: the note shape of the parameters when bound (read at the block's start), else
+  // the setup's. A rolling ball's notes hold until its next one in Next hit mode.
+  NoteShape shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
+  p.playback.set_roll_legato(shape.length == LengthMode::NextHit);
   p.playback.clear_diag_events();
   p.playback.advance_to(hi_t);
   p.playback.diag_next_hits(p.next_hits); // B2.3: for Next hit and Air time lengths
@@ -335,13 +345,6 @@ void RtEngine::advance(int from, int to, double sample_rate, MidiEmitBuffer& out
       }
     }
   }
-  // B2.2: the setup's pitch mapping; B2.7: with the parameters' Pitch fields when bound.
-  // B2.3: the note shape of the parameters when bound (read at the block's start), else
-  // the setup's.
-  const PitchMap pitch = params_ != nullptr && values_.has_pitch
-                             ? with_pitch_params(p.playback.pitch_map(), values_.pitch)
-                             : p.playback.pitch_map();
-  NoteShape shape = params_ != nullptr ? values_.notes : p.playback.note_shape();
   if (scale != 1.0) {
     shape.length_ms *= scale; // B2.6: a Fixed length stays in milliseconds of real time
     shape.repeat_ms *= scale; // and so does what counts as a repeat

@@ -50,6 +50,11 @@ struct LiveBallSpec {
   // B7.9: a single ball, placed (and thrown) by hand; false: one of the ball line's, placed
   // evenly on it at rest (line_ball()).
   bool single = false;
+  // A single ball put on the drawn line (curve_roll.hpp): its place is a point of the line,
+  // its throw along the line there, and it rolls. It plays a note only as it rolls into
+  // another zone (and at each real bounce, once it has left the line). In Next hit mode a
+  // note lasts until its next one (LivePlayback::set_roll_legato).
+  bool on_curve = false;
   BallMotion motion{};
 };
 
@@ -193,6 +198,19 @@ public:
   std::span<const int> velocity_caps() const {
     return {velocity_caps_.data(), static_cast<std::size_t>(cap_count_)};
   }
+  // The note zones a ball on the line rolls through (pitch_map.hpp): the mapping the notes
+  // are played with, so that a skim plays exactly when its note changes. reset() takes the
+  // setup's; RtEngine gives the parameters' before each advance. Allocation-free.
+  void set_zone_layout(const PitchMap& m) {
+    zone_half_width_ = m.field_half_width;
+    zone_count_ = zone_count(m);
+  }
+  // Whether notes last until the ball's next hit (LengthMode::NextHit). A rolling ball's next
+  // note is not known when it plays (it is not the next skim): in that mode its note is given
+  // the longest length, kMaxLengthMs, and its next note ends it, on one sample (a ball is one
+  // voice, collision_midi.hpp); in the other modes it plays the Fixed length. reset() takes the
+  // setup's; RtEngine gives the parameters' before each advance. Allocation-free.
+  void set_roll_legato(bool on) { roll_legato_ = on; }
 
   // Differential test controls.
   void set_collision_search(bounce::live::CollisionSearchFn fn) {
@@ -204,11 +222,17 @@ private:
   void launch();
   // The engine has one clock and one gravity per simulation. Only balls that need
   // independent settings get another clock. All storage is provisioned in reset().
+  // A ball on the line (LiveBallSpec::on_curve) gets one too: its skims are filtered here.
   struct Individual {
     bounce::live::LivePlayback clock;
     double offset = 0.0; // local physics time = transport time + offset
     double gravity = 0.0;
+    bool rolling = false; // on the line: a skim plays only in a new zone
+    int zone = 0;         // rolling: the zone of its last note (or of its start)
   };
+  double zone_half_width_ = kDefaultFieldHalfWidth;
+  int zone_count_ = 1;
+  bool roll_legato_ = false;
   std::vector<Individual> individual_;
   int individual_count_ = 0;
   std::array<int, kMaxLiveBalls> route_{}; // shared index, or -(individual index + 1)
@@ -244,6 +268,10 @@ double line_reach(const bounce::core::curve::CompiledPiecewiseBezier& line);
 // B7.11: with pitch.field_fit, W = the line's reach (at least kMinFieldHalfWidth); else
 // nothing. Call after the line changes.
 void fit_zones(LiveSetup& setup);
+// The balls on the line (LiveBallSpec::on_curve) kept on it as it changes: each moved to the
+// line's nearest point, its throw turned along the line there. A ball already on the line
+// stays bit for bit. recompute_domain() calls it.
+void follow_line(LiveSetup& setup);
 // Clamp line_count to [1,100] and rebuild balls on P0→P1: each at its own spot (line_t),
 // else at even t.
 // Defaults: vx=0, vy=0, restitution=1, g=setup.gravity; ball_id=0..N-1.
@@ -307,6 +335,9 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      Optional shift_beats and gravity on each ball default to zero shift and shared gravity.
 //      Optional "line_t" (0 … 1) on a line ball: its own spot on its ball line; without it
 //      the ball sits in its arranged slot. The explicit x, y still give its place.
+//      Optional "on_curve": true on a single ball: it is on the drawn line and rolls
+//      (curve_roll.hpp); its x, y are a point of the line. An older reader drops it a hair
+//      above the line instead, where it skims, playing a note at every skim.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all

@@ -103,6 +103,8 @@ target_sources(BouncePlugin
     proportion_snap.cpp
     proportion_snap.hpp
     single_balls.cpp
+    curve_roll.cpp
+    curve_roll.hpp
     path_preview.cpp
     loop_snap.cpp
     loop_snap.hpp
@@ -166,6 +168,7 @@ add_library(bounce-plugin-live STATIC
   presets.cpp
   ${_presets_cpp}
   single_balls.cpp
+  curve_roll.cpp
   path_preview.cpp
   loop_snap.cpp
   field_snap.cpp
@@ -256,6 +259,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_path_preview.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_loop_snap.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_field_snap.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_curve_roll.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink bounce-scenario doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)

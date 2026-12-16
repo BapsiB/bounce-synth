@@ -457,6 +457,8 @@ private:
   // Beats in a physics second, as the rack has the Tempo lock and the tempo now.
   double beatsPerPhysicsSecond() const;
   int drop_line_ = -1;
+  // The dragged single ball near the drawn line: put on it, where it rolls (curve_roll.hpp).
+  bool curve_snap_ = false;
   // A ball dragged onto ball line drop_line_: the spot it goes back to, and its arranged slot's
   // spot (drawn; `drop_in_slot_`: snapped onto it).
   double drop_t_ = 0.5;
