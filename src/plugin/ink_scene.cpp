@@ -672,10 +672,13 @@ void Scene::update(InkBuffer& buffer, const View& view, const curve::CompiledPie
                    const Strike* strikes, int n_strikes) {
   last_moves_ = 0;
   const bool new_view = !line_drawn_ || !(view == line_view_);
-  if (new_view) {
-    drop_hits(buffer); // in the old view's pixels (nothing after forget())
+  const bool new_line = new_view || !same_curve(line, line_curve_);
+  if (new_line) {
+    // In the old view's pixels (nothing after forget()). An edited line takes them too: the
+    // dust landed on, and the spots packed under, a surface that is no longer there.
+    drop_hits(buffer);
   }
-  if (new_view || !same_curve(line, line_curve_)) {
+  if (new_line) {
     line_curve_ = line;
     line_view_ = view;
     place_line(view, line);

@@ -272,7 +272,7 @@ bool PresetBar::loadEntry(const PresetEntry& e) {
   } else {
     notice(quoted(utf8(e.name)) + " opened as far as it could: " + juce::String(report.notes.size()) +
            (report.notes.size() == 1 ? " setting" : " settings") + " kept the default (" +
-           utf8(report.notes.front()) + (report.notes.size() > 1 ? ", …" : "") + ")");
+           utf8(report.notes.front()) + (report.notes.size() > 1 ? utf8(", …") : juce::String()) + ")");
   }
   refresh();
   return true;
@@ -292,7 +292,7 @@ void PresetBar::loadFile(const juce::File& f) {
   } else {
     notice(quoted(name) + " opened as far as it could: " + juce::String(report.notes.size()) +
            (report.notes.size() == 1 ? " setting" : " settings") + " kept the default (" +
-           utf8(report.notes.front()) + (report.notes.size() > 1 ? ", …" : "") + ")");
+           utf8(report.notes.front()) + (report.notes.size() > 1 ? utf8(", …") : juce::String()) + ")");
   }
   refresh();
 }
@@ -394,14 +394,14 @@ void PresetBar::showMenu() {
   }
   if (!any_user) {
     menu.addSectionHeader("Yours");
-    menu.addItem(juce::PopupMenu::Item("none yet: Save as… adds one").setEnabled(false));
+    menu.addItem(juce::PopupMenu::Item(utf8("none yet: Save as… adds one")).setEnabled(false));
   }
   menu.addSeparator();
   const bool user_current =
       cur >= 0 && list[static_cast<std::size_t>(cur)].kind == PresetEntry::Kind::User;
   menu.addItem(juce::PopupMenu::Item("Save").setID(kMenuSave).setEnabled(user_current));
-  menu.addItem(juce::PopupMenu::Item("Save as…").setID(kMenuSaveAs));
-  menu.addItem(juce::PopupMenu::Item("Open a file…").setID(kMenuOpen));
+  menu.addItem(juce::PopupMenu::Item(utf8("Save as…")).setID(kMenuSaveAs));
+  menu.addItem(juce::PopupMenu::Item(utf8("Open a file…")).setID(kMenuOpen));
   menu.addItem(juce::PopupMenu::Item("Show the folder").setID(kMenuFolder));
 
   auto safe = self_;

@@ -766,6 +766,24 @@ TEST_CASE("B5.4 ink hits: a storm of hits stays capped; odd hits and a new paper
   CHECK(fx.b.counts() == fx.fresh());
 }
 
+TEST_CASE("B5.4 ink hits: an edited line takes the hits' marks with it") {
+  HitFixture fx;
+  const Strike h = bottom_hit(12.0);
+  fx.strike(&h, 1);
+  for (int f = 0; f < 30; ++f) {
+    fx.frame(); // some dust lands, some still flies
+  }
+  REQUIRE(fx.scene.resting() > 0);
+  fx.centre(2.5);
+  fx.frame();
+  CHECK(fx.scene.dust_flying() == 0);
+  CHECK(fx.scene.resting() == 0);
+  for (int f = 0; f < 600 && fx.scene.raking() > 0; ++f) {
+    fx.frame();
+  }
+  CHECK(fx.b.counts() == fx.fresh()); // nothing left where the old line was
+}
+
 TEST_CASE("ink bank: beneath a sharp spike no grain shows above the line") {
   // A thin spike on a flat line: an upright riser at x = -2 up to y = 6, a slope back down to
   // y = 1 at x = 0. The bank fans out beneath each side by up to ~100 px; without clipping,

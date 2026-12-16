@@ -1,4 +1,4 @@
-BOUNCE — beta 0.1
+BOUNCE — beta 0.2
 Cuicui Instruments — www.cuicui-instruments.com
 
 Balls bounce on a line you shape, and every hit plays a note. Bounce makes no

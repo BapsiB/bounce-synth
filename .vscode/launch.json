@@ -16,6 +16,41 @@
       "request": "launch",
       "cwd": "${workspaceFolder}",
       "command": "/bin/bash .vscode/install-plugins.sh"
+    },
+    {
+      "name": "Make Bounce installer, local (macOS)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "/bin/bash tools/release/release.sh beta"
+    },
+    {
+      "name": "Make Bounce installer, notarised (macOS)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "/bin/bash tools/release/release.sh --notarise beta"
+    },
+    {
+      "name": "Build Bounce installer bundles, unsigned (macOS)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "/bin/bash tools/release/build.sh beta"
+    },
+    {
+      "name": "Sign Bounce installer, local (macOS)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "/bin/bash tools/release/sign.sh"
+    },
+    {
+      "name": "Sign and notarise Bounce installer (macOS)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "command": "/bin/bash tools/release/sign.sh --notarise"
     }
   ]
 }
