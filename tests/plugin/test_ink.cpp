@@ -67,6 +67,24 @@ int luminance(std::uint32_t c) {
 
 } // namespace
 
+TEST_CASE("soft ink follows fractional moves across tiles and lifts without erasing other ink") {
+  InkBuffer b;
+  b.resize(80, 80, 2.0);
+  b.stamp(34, 32, 3, 1);
+  const auto original = b.counts();
+  const std::uint8_t column[] = {200, 80, 28};
+  b.add_column(69, 63.25, column, 3, 1);
+  CHECK(b.count(69, 63) == original[63 * 160 + 69] + 150);
+  CHECK(b.count(69, 64) == original[64 * 160 + 69] + 110);
+  CHECK(b.count(69, 66) == original[66 * 160 + 69] + 7);
+  b.add_column(69, 63.25, column, 3, -1);
+  for (double y : {-2.7, -0.5, 0.0, 0.125, 64.999, 159.3, 160.0}) {
+    b.add_column(69, y, column, 3, 1);
+    b.add_column(69, y, column, 3, -1);
+    CHECK(b.counts() == original);
+  }
+}
+
 TEST_CASE("B5.2 ink: stamps and lifts cancel exactly, in any order") {
   InkBuffer b;
   b.resize(300, 200, 2.0);
@@ -594,6 +612,33 @@ Spread spread(const HitFixture& fx) {
 }
 
 } // namespace
+
+TEST_CASE("ink ripples disappear with reduced motion, timeout or a long frame gap") {
+  HitFixture active, quiet;
+  const Strike hit = bottom_hit(12.0, 5);
+  active.strike(&hit, 1);
+  quiet.strike(&hit, 1);
+  // Both scenes have identical dust in flight. Only the ring is removed.
+  active.frame();
+  quiet.frame(true);
+  CHECK(active.scene.ripples()[0].age > 0);
+  CHECK(quiet.scene.ripples()[0].age < 0);
+  CHECK(active.b.counts() == quiet.b.counts()); // coloured rings are a separate layer
+  active.t += 0.7;
+  quiet.t += 0.7;
+  active.frame();
+  quiet.frame();
+  CHECK(active.b.counts() == quiet.b.counts());
+
+  CHECK(active.scene.ripples()[0].age < 0);
+  active.strike(&hit, 1);
+  active.t += 20.0;
+  active.frame();
+  CHECK(active.scene.ripples()[1].age < 0);
+  REQUIRE(active.relax()); // let the original dust finish settling
+  CHECK(active.b.counts() == active.fresh());
+  CHECK(active.frame() == 0);
+}
 
 TEST_CASE("B5.4 ink hits: a spot darkens where the ball struck, dust flies as hard as the hit") {
   // A soft hit (a fall of about 0.2 units) and a hard one (a fall of 6.5).

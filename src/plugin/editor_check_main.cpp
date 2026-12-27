@@ -3151,6 +3151,162 @@ void deletable_rings() {
   }
 }
 
+// Every ball's throw can be grabbed: at rest, its anchor (a small ring on a stem) is pulled to
+// draw the arrow out, on the ball line as off it.
+void throw_anchors() {
+  std::printf("-- every ball's throw pulled out by its anchor\n");
+  using Point = juce::Point<float>;
+  using bounce::plugin::single_count;
+  const auto bits = [](double a, double b) {
+    return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b);
+  };
+  BounceAudioProcessor proc;
+  proc.setBallCount(5);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  view.refreshParts();
+  const Mouse mouse{view};
+  const auto drag = [&](Point from, std::initializer_list<Point> to) {
+    Point last = from;
+    view.mouseMove(mouse.at(from, from));
+    view.mouseDown(mouse.at(from, from));
+    for (const auto& p : to) {
+      view.mouseDrag(mouse.at(p, from));
+      last = p;
+    }
+    view.mouseUp(mouse.at(last, from));
+    view.refreshParts();
+  };
+  const auto same_balls = [&](const bounce::plugin::LiveSetup& a,
+                              const bounce::plugin::LiveSetup& b) {
+    bool same = a.line_count == b.line_count && a.balls.size() == b.balls.size();
+    for (std::size_t i = 0; same && i < a.balls.size(); ++i) {
+      const auto& x = a.balls[i];
+      const auto& y = b.balls[i];
+      same = x.single == y.single && bits(x.init.x0, y.init.x0) && bits(x.init.y0, y.init.y0) &&
+             bits(x.init.vx, y.init.vx) && bits(x.init.vy, y.init.vy) &&
+             bits(x.motion.line_t, y.motion.line_t);
+    }
+    return same;
+  };
+
+  // 1. The five of the ball line each show one, clear of the ball; a click changes nothing.
+  const auto s0 = proc.getSetup();
+  bool all = true;
+  for (int i = 0; i < 5; ++i) {
+    all = all && view.throwAnchorShown(i) &&
+          view.throwHead(i).getDistanceFrom(view.ballCentre(i)) > 20.0f;
+  }
+  check(s0.line_count == 5 && all, "every ball of the ball line shows an anchor");
+  view.mouseMove(mouse.at(view.throwHead(1), view.throwHead(1)));
+  check(view.hoverBall() == 1 && view.hoverThrow() && view.statusText().contains("pull this ring"),
+        "the mouse on an anchor: lit, and the status line says to pull it");
+  drag(view.throwHead(1), {});
+  check(same_balls(s0, proc.getSetup()) && view.selectedBall() == 1,
+        "a click on an anchor only chooses the ball");
+
+  // 2. Pulled and brought back onto the ball: at rest, the line bit for bit as it was.
+  {
+    const auto c = view.ballCentre(1);
+    drag(view.throwHead(1), {c + Point(50.0f, -50.0f), c + Point(2.0f, -3.0f)});
+    check(same_balls(s0, proc.getSetup()) && view.selectedBall() == 1,
+          "an anchor pulled and let go back on the ball: the ball line as it was");
+  }
+
+  // 3. Pulled out: thrown from where it is, single; the arrow's head under the hand.
+  const auto aim = view.ballCentre(1) + Point(84.0f, -30.0f);
+  drag(view.throwHead(1), {aim});
+  const auto s1 = proc.getSetup();
+  const int b = static_cast<int>(s1.balls.size()) - 1;
+  const auto thrown = s1.balls.back();
+  bool stayed = s1.balls.size() == 5 && s1.line_count == 4;
+  for (int i : {0, 2, 3, 4}) {
+    const auto& was = s0.balls[static_cast<std::size_t>(i)].init;
+    const auto& now = s1.balls[static_cast<std::size_t>(i < 1 ? i : i - 1)].init;
+    stayed = stayed && bits(was.x0, now.x0) && bits(was.y0, now.y0);
+  }
+  std::printf("editor_check: line ball 2's anchor pulled: vx %.4g, vy %.4g at (%.4g, %.4g), "
+              "single %d, the head %.2f px from the hand; status \"%s\"\n", thrown.init.vx,
+              thrown.init.vy, thrown.init.x0, thrown.init.y0, thrown.single ? 1 : 0,
+              view.throwHead(b).getDistanceFrom(aim), view.statusText().toRawUTF8());
+  check(thrown.single && thrown.init.vx > 0.0 && thrown.init.vy > 0.0 &&
+            bits(thrown.init.x0, s0.balls[1].init.x0) && bits(thrown.init.y0, s0.balls[1].init.y0) &&
+            view.throwHead(b).getDistanceFrom(aim) < 1.5f,
+        "a line ball's anchor pulled throws it from where it is, the head under the hand");
+  check(stayed && proc.ballCount() == 5, "the line's others stay, Balls the same");
+  check(view.selectedBall() == b && view.selectedThrow() && view.pathShown().has_value(),
+        "its throw is chosen, and its path shown");
+
+  // 4. A single ball at rest: the same.
+  check(view.throwBall(b, 0.0, 0.0) && view.throwAnchorShown(b), "at rest again: its anchor back");
+  drag(view.throwHead(b), {view.ballCentre(b) + Point(-60.0f, -30.0f)});
+  check(proc.getSetup().balls[static_cast<std::size_t>(b)].init.vx < 0.0 &&
+            single_count(proc.getSetup()) == 1,
+        "a single ball's anchor pulled throws it");
+
+  // 4b. Thrown up past the paper: the head stays on its edge; grabbed there, the throw goes on
+  //     from what it was (it does not drop to the arrow drawn).
+  float left = 0.0f, top = 0.0f;
+  view.worldToScreen(0.0, 8.0, left, top);
+  drag(view.throwHead(b), {view.ballCentre(b) + Point(60.0f, -150.0f)});
+  const auto up = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  const auto edge = view.throwHead(b);
+  drag(edge, {edge + Point(20.0f, 0.0f)});
+  const auto on = proc.getSetup().balls[static_cast<std::size_t>(b)].init;
+  std::printf("editor_check: thrown past the paper: vy %.4g, the head at y %.1f (the paper's top "
+              "%.1f); grabbed there and moved 20 px across: vx %.4g -> %.4g, vy %.4g\n", up.vy,
+              edge.y, top, up.vx, on.vx, on.vy);
+  check(up.vy > 8.0 && edge.y > top && edge.getDistanceFrom(view.ballCentre(b)) > 20.0f,
+        "a throw past the paper keeps its head on the paper's edge");
+  check(on.vx > up.vx && std::abs(on.vy - up.vy) < 0.5,
+        "grabbed there, it moves from where it really lies");
+
+  // 5. A ball at the paper's top: its anchor is on the paper all the same, and pulls.
+  check(view.takeBallOff(0, 1.0, 7.9), "a ball placed at the paper's top");
+  const int high = view.selectedBall();
+  const auto at_top = view.throwHead(high);
+  std::printf("editor_check: at the top: ball y %.1f, anchor y %.1f, the paper's top %.1f\n",
+              view.ballCentre(high).y, at_top.y, top);
+  check(at_top.y > top + 4.0f, "a ball at the paper's top has its anchor on the paper");
+  drag(at_top, {at_top + Point(40.0f, 30.0f)});
+  check(proc.getSetup().balls[static_cast<std::size_t>(high)].init.vx > 0.0, "and it pulls");
+
+  // 6. A hundred on the line: only the anchor of the ball under the mouse, all the way up to it.
+  proc.setBallCount(100);
+  view.refreshParts();
+  view.selectBall(-1);
+  view.mouseExit(mouse.at({}, {}));
+  const auto crowd = proc.getSetup();
+  int shown = 0;
+  for (int i = 0; i < crowd.line_count; ++i) {
+    shown += view.throwAnchorShown(i) ? 1 : 0;
+  }
+  const int k = crowd.line_count / 2;
+  const auto from = view.ballCentre(k);
+  const auto to = view.throwHead(k);
+  bool kept = true;
+  for (int i = 0; i <= 24; ++i) {
+    const auto p = from + (to - from) * (static_cast<float>(i) / 24.0f);
+    view.mouseMove(mouse.at(p, p));
+    kept = kept && view.hoverBall() == k && view.throwAnchorShown(k);
+  }
+  int shown_now = 0;
+  for (int i = 0; i < crowd.line_count; ++i) {
+    shown_now += view.throwAnchorShown(i) ? 1 : 0;
+  }
+  std::printf("editor_check: %d on the line: %d anchors shown, %d with the mouse on ball %d; kept "
+              "on the way to it: %s\n", crowd.line_count, shown, shown_now, k + 1,
+              kept ? "yes" : "no");
+  check(crowd.line_count > 90 && shown == 0 && shown_now == 1 && kept && view.hoverThrow(),
+        "crowded balls show only the anchor of the one under the mouse, and it can be reached");
+  drag(to, {to + Point(40.0f, -20.0f)});
+  const auto pulled = proc.getSetup();
+  check(pulled.line_count == crowd.line_count - 1 &&
+            bits(pulled.balls.back().init.x0, crowd.balls[static_cast<std::size_t>(k)].init.x0) &&
+            pulled.balls.back().init.vx > 0.0,
+        "that ball, and no other, is thrown");
+}
+
 // B7.9: single balls and throws. Real presses through the window (TopWindow): a ball of the
 // ball line dragged off, its throw's head dragged, double-clicked (at rest), the ball dropped
 // back on the ball line; the keyboard ("The balls": +, the arrows, Enter, Delete); Alt and a
@@ -4843,6 +4999,7 @@ int main() {
   real_double_clicks();
   deletable_rings();
   single_balls();
+  throw_anchors();
   curve_snaps();
   path_shown();
   height_shares();

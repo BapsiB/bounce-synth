@@ -206,6 +206,23 @@ void InkBuffer::add_patch(const InkPatch& patch, int ax, int ay, int sign) noexc
              static_cast<int>(y1 - 1));
 }
 
+void InkBuffer::add_column(int x, double top, const std::uint8_t* src, int n, int sign) noexcept {
+  if (x < 0 || x >= pw_ || n <= 0 || !(top < ph_ && top > -n)) return;
+  const int base = static_cast<int>(std::floor(top));
+  const int frac = static_cast<int>(std::lround((top - base) * 256));
+  const int start = std::max(0, -base);
+  const int end = std::min(n, ph_ - 1 - base);
+  for (int d = start; d <= end; ++d) {
+    const int prev = d > 0 ? src[d - 1] : 0;
+    const int here = d < n ? src[d] : 0;
+    const int alpha = (here * (256 - frac) + prev * frac + 128) >> 8;
+    auto& pixel = counts_[static_cast<std::size_t>(base + d) * static_cast<std::size_t>(pw_) +
+                          static_cast<std::size_t>(x)];
+    pixel = static_cast<std::uint16_t>(pixel + sign * alpha);
+  }
+  mark_tiles(x, x, base + start, base + end);
+}
+
 PixelRect InkBuffer::tile_rect(int tile) const noexcept {
   const int x = (tile % tw_) * kTile;
   const int y = (tile / tw_) * kTile;

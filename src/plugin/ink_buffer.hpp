@@ -99,6 +99,10 @@ public:
   // Clipped at the edges; the same call with the other sign undoes it exactly.
   void add_patch(const InkPatch& patch, int ax, int ay, int sign) noexcept;
 
+  // One vertical strip of soft ink in device pixels. A fractional top
+  // interpolates between rows. The opposite sign lifts it exactly.
+  void add_column(int x, double top, const std::uint8_t* src, int n, int sign) noexcept;
+
   // Every tile dirty (after a paper change).
   void mark_all() noexcept;
   // All counts to zero, every tile dirty.

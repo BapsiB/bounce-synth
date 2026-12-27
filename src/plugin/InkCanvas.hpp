@@ -14,6 +14,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <vector>
+
 namespace bounce::plugin {
 
 class InkCanvas final : public juce::Component {
@@ -23,6 +25,13 @@ public:
   // D33: white (the house style) or dark paper. Redraws every tile.
   void setPaper(ink::Paper paper);
   ink::Paper paper() const noexcept { return paper_; }
+
+  void setSoftInk(bool on) {
+    if (soft_ != on) {
+      soft_ = on;
+      needs_rebuild_ = true;
+    }
+  }
 
   // Device px per logical px. 0 (the default) follows the display the canvas is on (2 on a
   // Retina screen) times the editor's size, at most kMaxDensity; tools fix it to measure at a
@@ -87,6 +96,17 @@ private:
   ink::OrbitTrace trace_; // B5.5
   ink::View trace_view_{}; // the view the trace's grains were laid in
   juce::Image image_;
+  juce::Path edge_;
+  bool soft_ = false;
+  // Flat coverage, indexed by device column then depth below the curve.
+  std::vector<juce::uint8> strip_;
+  std::vector<double> surface_y_, stamped_y_;
+  int strip_width_ = 0, strip_depth_ = 0;
+  double strip_density_ = 0;
+  void prepareStrip();
+  void fitStripToCurve();
+  void drawImpacts(juce::Graphics&) const;
+  juce::Rectangle<int> impacts_;
   ink::Paper paper_ = ink::Paper::White;
   double fixed_density_ = 0.0;
   bool needs_rebuild_ = true;

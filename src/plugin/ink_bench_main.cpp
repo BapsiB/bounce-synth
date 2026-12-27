@@ -7,7 +7,7 @@
 // CoreGraphics bitmap at the same density, as the window would be painted.
 //
 // Not a ctest: timings depend on the machine. Run it by hand; the numbers go into the journal.
-//   bounce-ink-bench [--density 2] [--seconds 60] [--fps 60] [--scale 1]
+//   bounce-ink-bench [--ink soft|normal] [--density 2] [--seconds 60] [--fps 60] [--scale 1]
 //   bounce-ink-bench --window <file.png>
 //                    [--preset NAME] [--shape NAME[:STEPS]] [--balls N]  (B7.5: a starting shape)
 //                    [--stopped]  (B7.6: stopped, the handles show)
@@ -85,6 +85,7 @@ using bounce::plugin::LiveSetup;
 // in the editor).
 bounce::plugin::guide::Look g_guide = bounce::plugin::guide::Look::Keys;
 // B7.6 (--window): the window stays stopped (the handles show, pinned where off the paper).
+bool g_controls = true, g_soft = false, g_reopen = false;
 bool g_stopped = false;
 bool g_values = false; // B7.7
 // B7.8 (--drag): what is grabbed ('p' a point of the line, 'm' a piece's middle handle, 't' a
@@ -392,6 +393,7 @@ Series play(const Options& o, bool bowl, bool hits = true, bool trace = true,
   ed.view().setNoteGuide(g_guide); // B7.2
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
+  ed.inkCanvas().setSoftInk(g_soft);
   ed.inkCanvas().setFixedDensity(o.density);
   ed.setOrbitTrace(trace);
   juce::Image target(juce::Image::ARGB, static_cast<int>(std::lround(ed.getWidth() * o.density)),
@@ -469,6 +471,7 @@ EditRun edit(const Options& o, float amplitude, float rate) {
   ed.view().setNoteGuide(g_guide); // B7.2
   ed.setSize(static_cast<int>(std::lround(BounceView::kBaseWidth * o.scale)),
              static_cast<int>(std::lround(BounceView::kBaseHeight * o.scale)));
+  ed.inkCanvas().setSoftInk(g_soft);
   ed.inkCanvas().setFixedDensity(o.density);
   juce::Image target(juce::Image::ARGB, static_cast<int>(std::lround(ed.getWidth() * o.density)),
                      static_cast<int>(std::lround(ed.getHeight() * o.density)), true,
@@ -603,6 +606,20 @@ bool window_check(const char* png, double seconds = 3.0, double scale = 1.0,
   std::unique_ptr<juce::AudioProcessorEditor> base(proc.createEditor());
   auto& ed = dynamic_cast<BounceAudioProcessorEditor&>(*base);
   ed.view().setNoteGuide(g_guide); // B7.2
+  if (!g_controls) {
+    for (auto* child : ed.view().getChildren()) {
+      if (child->getTitle() != "Hide controls") continue;
+      juce::Component::SafePointer<juce::Button> tab(dynamic_cast<juce::Button*>(child));
+      const auto click = [tab] { if (tab != nullptr) tab->triggerClick(); };
+      juce::Timer::callAfterDelay(240, click);
+      if (g_reopen) juce::Timer::callAfterDelay(900, click);
+    }
+  }
+  if (g_soft) {
+    for (auto* child : ed.view().getChildren())
+      if (child->getTitle() == "Soft ink")
+        if (auto* btn = dynamic_cast<juce::Button*>(child)) btn->triggerClick();
+  }
   // B7.5: a starting shape (NAME[:STEPS], e.g. steps-in-time:4), chosen as the menu does.
   if (!shape.empty()) {
     int steps = bounce::plugin::kDefaultShapeSteps;
@@ -913,6 +930,11 @@ int main(int argc, char** argv) {
         seconds = std::atof(argv[i + 1]);
       } else if (std::strcmp(argv[i], "--scale") == 0) {
         scale = std::atof(argv[i + 1]);
+      } else if (std::strcmp(argv[i], "--ink") == 0) {
+        g_soft = std::strcmp(argv[i + 1], "soft") == 0;
+      } else if (std::strcmp(argv[i], "--controls") == 0) {
+        g_reopen = std::strcmp(argv[i + 1], "reopen") == 0;
+        g_controls = !g_reopen && std::strcmp(argv[i + 1], "hide") != 0;
       } else if (std::strcmp(argv[i], "--preset") == 0) {
         preset = argv[i + 1];
       } else if (std::strcmp(argv[i], "--shape") == 0) {
@@ -979,6 +1001,8 @@ int main(int argc, char** argv) {
       o.fps = v;
     } else if (std::strcmp(argv[i], "--scale") == 0) {
       o.scale = v;
+    } else if (std::strcmp(argv[i], "--ink") == 0) {
+      g_soft = std::strcmp(argv[i + 1], "soft") == 0;
     } else if (std::strcmp(argv[i], "--hits-ab") == 0) {
       o.hits_ab = v != 0.0;
     } else if (std::strcmp(argv[i], "--trace-ab") == 0) {

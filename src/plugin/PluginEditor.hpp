@@ -83,6 +83,7 @@ public:
   bool setupPending() const noexcept { return setup_pending_; }
   InkCanvas& inkCanvas() noexcept { return ink_canvas_; }
   // B5.5 (bench): the Orbit trace switch, set as a click would.
+  void setControlsVisible(bool visible);
   void setOrbitTrace(bool on) { trace_btn_.setToggleState(on, juce::dontSendNotification); }
   // B1.7: the cached overlay blitted only where it has ink (on; off only for the bench's A/B,
   // which paints the same pixels the slower way).
@@ -227,10 +228,15 @@ public:
   // the centre, as the line's points do; ⌘ none). Within 8 px of a ball line it sits on the
   // line, anywhere along it, and snaps into its arranged slot within 8 px of it (a ring marks
   // the slot); let go there, it is the line's again, at that spot.
-  // Each single ball shows its throw: an arrow from its centre, the head a handle (at rest a
-  // small head above it); the head dragged aims the throw (its tip: where the ball would be
-  // kThrowArrowSeconds later without gravity; back onto the ball: at rest), the first flight
-  // drawn dotted down to its first hit. Double-click a single ball: removed (Balls one fewer);
+  // Each ball shows its throw: an arrow from its centre, the head a handle. At rest (a ball of
+  // the ball line always is) a small ring on a stem above it, its anchor (below it where the
+  // paper ends), is pulled to draw the arrow out. The head dragged aims the throw (its tip:
+  // where the ball would be kThrowArrowSeconds later without gravity; back onto the ball: at
+  // rest), the first flight drawn dotted down to its first hit. A ball of the ball line thrown
+  // so is single from then on, where it was (the line's others stay); let go back on the ball,
+  // it is the line's as before. Balls too close for their anchors to be told apart show only
+  // the anchor of the ball under the mouse, or chosen (throwAnchorShown()).
+  // Double-click a single ball: removed (Balls one fewer);
   // its head: at rest. Alt-double-click (or Enter): x and y, or the throw's vx and vy. On the
   // keyboard: "The balls" on the Tab path (after the line's points): Left / Right choose a
   // ball, Shift the throw too; Enter types; Delete removes a single ball or stops the throw;
@@ -274,7 +280,14 @@ public:
   // Where ball `ball` is drawn (its circle's centre) and where its throw's head is (view
   // coordinates).
   juce::Point<float> ballCentre(int ball) const;
+  // A throw reaching past the paper has its head on the paper's edge, where the arrow crosses
+  // it, so it can be seen and grabbed; grabbed there, it moves from where it really lies.
   juce::Point<float> throwHead(int ball) const;
+  // Whether that head (at rest: the anchor) is drawn and can be grabbed.
+  bool throwAnchorShown(int ball) const;
+  // The ball under the mouse, or whose head is (−1: none; `hoverThrow`: on its head).
+  int hoverBall() const noexcept { return hover_ball_; }
+  bool hoverThrow() const noexcept { return hover_throw_; }
   // The path ahead (path_preview.hpp), drawn while stopped: the chosen ball's next 10 hits,
   // dotted and fading, each hit marked and named by its note. It follows a drag of the ball
   // or of its throw, stays when the ball is let go, and stays while the drawn line is edited,
@@ -450,6 +463,18 @@ private:
   int selected_ball_ = -1;     // line ball or single ball (−1: none)
   bool selected_throw_ = false; // B7.9: its throw (the arrow's head) rather than its place
   int selected_line_ = -1;      // a ball line chosen by a click on an end (−1: none)
+  int hover_ball_ = -1;         // the ball under the mouse, stopped (−1: none)
+  bool hover_throw_ = false;    // the mouse is on its throw's head, or its anchor
+  // The ball and head under the mouse at `at` (none: the mouse is gone, or it plays).
+  void updateHover(std::optional<juce::Point<float>> at);
+  // A ball of the ball line being thrown by its anchor: the line and the spot it came off, to
+  // go back to if it is let go at rest (−1: none).
+  int pulled_line_ = -1;
+  double pulled_t_ = 0.0;
+  // The throw's head where it really lies, on the paper or off it; and how far that was from
+  // the head drawn, when it was grabbed (none: it was on the paper).
+  juce::Point<float> throwHeadUnpinned(int ball) const;
+  juce::Point<float> throw_grab_{};
   class BallKeys;
   BallKeys* ball_keys_ = nullptr;
   class BallPanel;
@@ -558,6 +583,18 @@ private:
   // The header: play / pause, reset; the trace switch (B5.5, saved with the setup's view).
   GlyphButton play_btn_;
   GlyphButton reset_btn_;
+  InkToggle soft_btn_{"Soft ink"};
+  struct ControlsTab : juce::Button {
+    explicit ControlsTab(InkLookAndFeel& style) : juce::Button("Controls"), look(style) {}
+    InkLookAndFeel& look;
+    void paintButton(juce::Graphics&, bool, bool) override;
+  } controls_btn_{look_};
+  int rack_offset_ = 0, slide_from_ = 0;
+  double slide_start_ = 0;
+  bool rack_open_ = true;
+  void slideControls(double now);
+  void showRackParts(bool visible);
+  bool controls_visible_ = true;
   GlyphButton trace_btn_;
   GlyphButton shapes_btn_; // B7.5: left of play
   // B6.1: the preset menu, between reset and the trace switch; what it says on loading or

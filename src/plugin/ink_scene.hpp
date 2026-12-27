@@ -146,6 +146,16 @@ public:
               int count, double now, bool calm = false, const Strike* strikes = nullptr,
               int n_strikes = 0);
 
+  struct Ripple {
+    double x = 0, y = 0, start = 0, age = -1;
+  };
+  const auto& ripples() const noexcept { return ripples_; }
+  // Set only when rebuilding an empty buffer.
+  void setBakedBank(bool on) { baked_ = on; }
+  bool changedLine() const { return changed_line_; }
+  const auto& surface() const { return surface_; }
+  const auto& edgeX() const { return px_; }
+  const auto& edgeY() const { return py_; }
   int line_grains() const noexcept { return static_cast<int>(line_spec_.size()); }
   int pebble_grains(int ball) const;
   // Grains of the bank not yet in their places (raking goes on while this is not zero).
@@ -207,7 +217,11 @@ private:
   std::vector<int> moving_, moved_;      // grains being raked, oldest first; scratch
   int n_moving_ = 0;
   int last_moves_ = 0;
+  // Keep the most recent impacts. No allocation during playback.
+  Ripple ripples_[16]{};
+  unsigned next_ripple_ = 0;
   double last_now_ = 0.0;
+  bool baked_ = false, changed_line_ = false;
   bool line_drawn_ = false;
   bounce::core::curve::CompiledPiecewiseBezier line_curve_{};
   View line_view_{};

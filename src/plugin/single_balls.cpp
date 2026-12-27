@@ -213,6 +213,14 @@ double line_spot(const LiveSetup& s, int ball) {
   return BallLine::arranged_t(ball - r.first, r.count);
 }
 
+int line_of_ball(const LiveSetup& s, int ball) {
+  return is_line_ball(s, ball) ? line_holding(s, ball) : -1;
+}
+
+int first_ball_of_line(const LiveSetup& s, int line) {
+  return line >= 0 && line < s.lineCount() ? line_range(s, line).first : -1;
+}
+
 int return_slot(const LiveSetup& s, int line, double t) {
   if (line < 0 || line >= s.lineCount()) {
     return 0;

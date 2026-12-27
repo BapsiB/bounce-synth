@@ -125,6 +125,7 @@ Scene::Scene() {
 }
 
 void Scene::forget() noexcept {
+  for (auto& ring : ripples_) ring = {};
   line_drawn_ = false;
   n_dust_ = 0; // the buffer was cleared: nothing to lift
   rest_head_ = 0;
@@ -188,6 +189,8 @@ void Scene::place_line(const View& view, const curve::CompiledPiecewiseBezier& l
       top = std::min(top, static_cast<float>(y));
     }
   }
+  // Soft ink uses the sampled edge and dust surface, not the movable grains.
+  if (baked_) return;
   const std::size_t n = line_spec_.size();
   if (px_.empty()) {
     std::fill(line_tx_.begin(), line_tx_.end(), std::nanf(""));
@@ -556,6 +559,10 @@ void Scene::strike(InkBuffer& buffer, const View& view, const Strike& h, double 
   const double ty = nx;
   const double sp = strength(h.speed, h.gravity);
   const double g = std::isfinite(h.gravity) && h.gravity > 0.0 ? h.gravity : 11.0;
+  if (!calm) {
+    auto& ring = ripples_[next_ripple_++ % 16];
+    ring = {X, Y, now, 0.0};
+  }
   Rng r(h.seed);
   auto gauss = [&r] { return (r.next() + r.next() + r.next() - 1.5) * 2.0; };
 
@@ -673,9 +680,11 @@ void Scene::update(InkBuffer& buffer, const View& view, const curve::CompiledPie
   last_moves_ = 0;
   const bool new_view = !line_drawn_ || !(view == line_view_);
   const bool new_line = new_view || !same_curve(line, line_curve_);
+  changed_line_ = new_line;
   if (new_line) {
     // In the old view's pixels (nothing after forget()). An edited line takes them too: the
     // dust landed on, and the spots packed under, a surface that is no longer there.
+    for (auto& ring : ripples_) ring = {};
     drop_hits(buffer);
   }
   if (new_line) {
@@ -683,7 +692,10 @@ void Scene::update(InkBuffer& buffer, const View& view, const curve::CompiledPie
     line_view_ = view;
     place_line(view, line);
     const std::size_t n = line_spec_.size();
-    if (new_view) {
+    if (baked_) {
+      n_moving_ = 0;
+      line_drawn_ = true;
+    } else if (new_view) {
       // A first draw, or the paper changed size: every grain straight to its place.
       if (line_drawn_) {
         stamp_line(buffer, -1);
@@ -713,6 +725,11 @@ void Scene::update(InkBuffer& buffer, const View& view, const curve::CompiledPie
   // B5.4: what the hits leave: new spots and dust, the dust's flight, the spots relaxing.
   for (int i = 0; strikes != nullptr && i < n_strikes; ++i) {
     strike(buffer, view, strikes[i], now, calm);
+  }
+  for (auto& ring : ripples_) {
+    if (ring.age < 0) continue;
+    ring.age = now - ring.start;
+    if (calm || !(ring.age >= 0 && ring.age < 0.7)) ring = {};
   }
   if (n_dust_ > 0) {
     fly_dust(buffer, now);

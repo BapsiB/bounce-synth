@@ -63,6 +63,9 @@ double line_spot(const LiveSetup& s, int ball);
 // of its arranged slot there (the place it snaps to: where it was, when it came off the line
 // and the others stayed).
 int return_slot(const LiveSetup& s, int line, double t);
+// The ball line holding line ball `ball`, and the index of a line's first ball; -1 for none.
+int line_of_ball(const LiveSetup& s, int ball);
+int first_ball_of_line(const LiveSetup& s, int line);
 double return_arranged_spot(const LiveSetup& s, int line, double t);
 // A new line starts with one ball. A count edit removes an extra line
 // at zero on release. During a drag, keep it available for further changes.
