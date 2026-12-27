@@ -22,6 +22,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -183,6 +184,22 @@ public:
   // closed: a field that is not a number keeps it open (Enter), unless the focus left it
   // (`left`: a click elsewhere), which closes it with nothing changed.
   bool closeValues(bool apply, bool left = false);
+  // A note zone's note set by hand (the user: "double click on a note (D3...) and set that
+  // note manually"). A double-click on a key of the keyboard along the paper's foot opens a
+  // small box over it with the zone's note: a name ("D3", "f#4", "Bb2") or a MIDI number.
+  // Enter sets it (on both sides of the centre: the zone is mirrored), Escape leaves it, a
+  // click elsewhere applies. An empty box, or the scale's own note, gives the zone back to
+  // the scale. A name set by hand is drawn in italics and underlined, and always shown. Also
+  // while playing: the next hits play it. Tools call these as the mouse does.
+  // The zone of the guide's key at (view_x, view_y), else −1 (no keyboard: Classic).
+  int guideKeyAt(float view_x, float view_y);
+  // Opens the box for zone `zone`, over its key nearest `view_x` (NaN: the right-hand one).
+  bool openZoneNote(int zone, float view_x = std::numeric_limits<float>::quiet_NaN());
+  bool zoneNoteOpen() const;
+  juce::TextEditor* zoneNoteField() const;
+  // Closes the box; with `apply`, the zone plays what it says. Not a note: the box stays open
+  // (Enter) and the diagnostic text says so, unless the focus left it (`left`).
+  bool closeZoneNote(bool apply, bool left = false);
   int selectedMiddle() const noexcept { return selected_middle_; }
   void selectMiddle(int piece);
   // B7.7: the time grid. A dragged point of the line (an end, a joint, a middle handle)
@@ -468,6 +485,8 @@ private:
   BallLine draft_line_{};
   class PointValues;
   PointValues* point_values_ = nullptr; // B7.7
+  class ZoneNoteBox;
+  ZoneNoteBox* zone_note_box_ = nullptr; // a zone's note set by hand
   // B7.7: the setup as the drag started (its time grid), the grid at the point, what it gives.
   LiveSetup drag_start_;
   std::vector<TimeStep> time_grid_;

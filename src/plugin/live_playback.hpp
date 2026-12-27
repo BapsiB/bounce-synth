@@ -338,6 +338,9 @@ LiveBallSpec line_ball(const LiveSetup& setup, int i, int n);
 //      Optional "on_curve": true on a single ball: it is on the drawn line and rolls
 //      (curve_roll.hpp); its x, y are a point of the line. An older reader drops it a hair
 //      above the line instead, where it skims, playing a note at every skim.
+//      Optional "pitch"."zone_notes": [[zone, semitones], ...]: note zones whose note was set
+//      by hand (PitchMap::zone_notes), each as semitones above the sounding Root (root +
+//      transpose). An older reader drops it and plays those zones' scale notes.
 // Reading: every field is optional and a missing or unusable one keeps the default
 // setup's value (noted in the report); unknown fields are skipped, so a state written by
 // a later Bounce loads what this one knows. Only text that is not a Bounce setup at all

@@ -166,7 +166,16 @@ PitchParams BounceAudioProcessor::pitchFromParams() const noexcept {
   pp.transpose = transpose_param_->get();
   pp.custom_mask = custom_mask_.load(std::memory_order_relaxed); // B7.3
   pp.field_half_width = field_half_width_.load(std::memory_order_relaxed); // B7.11
+  for (std::size_t z = 0; z < pp.zone_notes.size(); ++z) {
+    pp.zone_notes[z] = zone_notes_[z].load(std::memory_order_relaxed);
+  }
   return pp;
+}
+
+void BounceAudioProcessor::storeZoneNotes(const ZoneNotes& notes) noexcept {
+  for (std::size_t z = 0; z < notes.size(); ++z) {
+    zone_notes_[z].store(notes[z], std::memory_order_relaxed);
+  }
 }
 
 void BounceAudioProcessor::pushPitchToParams(const PitchMap& pitch) {
@@ -178,6 +187,7 @@ void BounceAudioProcessor::pushPitchToParams(const PitchMap& pitch) {
   setParam(*transpose_param_, static_cast<float>(m.transpose));
   custom_mask_.store(m.custom_mask, std::memory_order_relaxed); // B7.3
   field_half_width_.store(m.field_half_width, std::memory_order_relaxed); // B7.11
+  storeZoneNotes(m.zone_notes);
 }
 
 void BounceAudioProcessor::setCustomMask(std::uint16_t mask) {
@@ -209,6 +219,26 @@ void BounceAudioProcessor::setZoneWidth(double w, bool fit) {
     }
     field_half_width_.store(m.field_half_width, std::memory_order_relaxed);
   }
+  updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
+}
+
+void BounceAudioProcessor::setZoneNote(int zone, int note) {
+  if (zone < 0 || zone >= kMaxZones) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(setup_mutex_);
+    // Against the key in use now (the Root and Transpose parameters).
+    const PitchMap now = with_pitch_params(setup_.pitch, pitchFromParams());
+    const PitchMap next = with_zone_note(now, zone, note);
+    if (next.zone_notes == now.zone_notes) {
+      return;
+    }
+    setup_.pitch.zone_notes = next.zone_notes;
+    zone_notes_[static_cast<std::size_t>(zone)].store(
+        next.zone_notes[static_cast<std::size_t>(zone)], std::memory_order_relaxed);
+  }
+  // No parameter moved: tell the host its saved state is out of date.
   updateHostDisplay(ChangeDetails().withNonParameterStateChanged(true));
 }
 
@@ -353,6 +383,7 @@ BounceAudioProcessor::BounceAudioProcessor()
   normalise(setup_);
   custom_mask_.store(sanitized(setup_.pitch).custom_mask); // B7.3
   field_half_width_.store(sanitized(setup_.pitch).field_half_width); // B7.11
+  storeZoneNotes(sanitized(setup_.pitch).zone_notes);
   syncSetupFromParamsLocked();
   rt_ = std::make_unique<RtEngine>(setup_);
   rt_->bind_params(param_source_.get());

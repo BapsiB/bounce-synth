@@ -135,6 +135,7 @@ void build(NoteGuide& out, Look look, const PitchMap& pitch_in, const CompiledPi
     key.zone = z;
     key.black = is_black(key.note);
     key.root = z % k == 0;
+    key.manual = zone_note_set(m, z);
     if (z == 0) {
       key.side = 0;
       key.x0 = view.sx(-hi);

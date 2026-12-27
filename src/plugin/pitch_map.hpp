@@ -25,6 +25,9 @@
 //   degree d = zone; octave = d / k, step = d % k; semitones = 12 × octave + (the step-th
 //   set bit of the mask, counting from bit 0)
 //   note = root + transpose + semitones, then moved by whole octaves into 0 … 127
+//   A zone set by hand (zone_notes, asked by the user: "double click on a note (D3...) and set
+//   that note manually") plays root + transpose + its own semitones instead, folded the same
+//   way: it follows the key (Root, Transpose) as the scale's notes do, not the scale or Range.
 //
 // Nothing is invalid (AGENTS.md § 3): a non-finite x, or a W that is not finite and > 0,
 // plays zone 0 (the Root); every field is clamped into its range by sanitized().
@@ -83,6 +86,21 @@ inline constexpr double kDefaultFieldHalfWidth = 6.0; // the default line's edge
 // B7.11: the narrowest field the editor sets (world units; a setup may hold any W > 0).
 inline constexpr double kMinFieldHalfWidth = 0.25;
 
+// The most zones a mapping has: Range 4 of the chromatic scale.
+inline constexpr int kMaxZones = kMaxRangeOctaves * 12 + 1;
+// A zone's note set by hand: semitones above the Root as it sounds (root + transpose), so it
+// moves with the key; kZoneNoteAuto: the scale's note. Kept by zone, whatever the zone count:
+// a zone past it is not played, and plays its note again when the Range or scale bring it back.
+inline constexpr std::int16_t kZoneNoteAuto = std::numeric_limits<std::int16_t>::min();
+inline constexpr int kMinZoneNoteOffset = -(127 + kMaxTranspose); // any note from any key
+inline constexpr int kMaxZoneNoteOffset = 127 - kMinTranspose;
+using ZoneNotes = std::array<std::int16_t, kMaxZones>;
+inline constexpr ZoneNotes kNoZoneNotes = [] {
+  ZoneNotes z{};
+  z.fill(kZoneNoteAuto);
+  return z;
+}();
+
 struct PitchMap {
   PitchSource source = PitchSource::Position;
   int root = kDefaultPitchRoot;  // MIDI note at the centre, 0 … 127
@@ -94,6 +112,7 @@ struct PitchMap {
   // B7.11: W follows the line's outermost reach (live_playback.hpp, fit_zones); when set,
   // field_half_width holds the reach of the setup's own line.
   bool field_fit = false;
+  ZoneNotes zone_notes = kNoZoneNotes; // the zones set by hand (see kZoneNoteAuto)
 
   bool operator==(const PitchMap&) const = default;
 };
@@ -146,6 +165,11 @@ inline PitchMap sanitized(PitchMap m) {
   if (!(std::isfinite(m.field_half_width) && m.field_half_width > 0.0)) {
     m.field_half_width = kDefaultFieldHalfWidth;
   }
+  for (auto& z : m.zone_notes) {
+    if (z != kZoneNoteAuto) {
+      z = static_cast<std::int16_t>(std::clamp<int>(z, kMinZoneNoteOffset, kMaxZoneNoteOffset));
+    }
+  }
   return m;
 }
 
@@ -163,13 +187,14 @@ struct PitchParams {
   int transpose = 0;
   std::uint16_t custom_mask = kAllSemitones; // B7.3
   double field_half_width = kDefaultFieldHalfWidth; // B7.11
+  ZoneNotes zone_notes = kNoZoneNotes; // the zones set by hand, held like the Custom notes
 
   bool operator==(const PitchParams&) const = default;
 };
 
 inline PitchParams pitch_params_of(const PitchMap& m) {
   return {m.source, m.root, m.scale, m.range_octaves, m.transpose, m.custom_mask,
-          m.field_half_width};
+          m.field_half_width, m.zone_notes};
 }
 
 // `m` with the parameters' fields, sanitized. No allocation (the audio thread calls it).
@@ -181,6 +206,7 @@ inline PitchMap with_pitch_params(PitchMap m, const PitchParams& p) {
   m.transpose = p.transpose;
   m.custom_mask = p.custom_mask;
   m.field_half_width = p.field_half_width; // B7.11
+  m.zone_notes = p.zone_notes;
   return sanitized(m);
 }
 
@@ -302,11 +328,48 @@ inline int fold_into_midi_range(int note) {
   return note;
 }
 
-// The note for zone z.
+// The Root as it sounds before folding: root + transpose (each clamped into its range).
+inline int sounding_root(const PitchMap& m) {
+  return std::clamp(m.root, 0, 127) + std::clamp(m.transpose, kMinTranspose, kMaxTranspose);
+}
+
+// Whether zone z's note was set by hand.
+inline bool zone_note_set(const PitchMap& m, int z) {
+  return z >= 0 && z < kMaxZones && m.zone_notes[static_cast<std::size_t>(z)] != kZoneNoteAuto;
+}
+
+// The note for zone z: the one set by hand, else the scale's.
 inline int zone_pitch(const PitchMap& m, int z) {
-  return fold_into_midi_range(std::clamp(m.root, 0, 127) +
-                              std::clamp(m.transpose, kMinTranspose, kMaxTranspose) +
-                              degree_semitones(scale_mask(m), std::max(z, 0)));
+  z = std::max(z, 0);
+  if (zone_note_set(m, z)) {
+    const int off = std::clamp<int>(m.zone_notes[static_cast<std::size_t>(z)],
+                                    kMinZoneNoteOffset, kMaxZoneNoteOffset);
+    return fold_into_midi_range(sounding_root(m) + off);
+  }
+  return fold_into_midi_range(sounding_root(m) + degree_semitones(scale_mask(m), z));
+}
+
+// The scale's note for zone z, whether or not it was set by hand.
+inline int zone_scale_pitch(const PitchMap& m, int z) {
+  return fold_into_midi_range(sounding_root(m) + degree_semitones(scale_mask(m), std::max(z, 0)));
+}
+
+// `m` with zone z playing MIDI note `note` (0 … 127), or the scale's note again when `note` is
+// negative or is the scale's own note (so a zone typed back to its note is no longer "set").
+// A zone outside 0 … kMaxZones − 1 changes nothing. The note is kept as semitones above the
+// sounding Root, so it moves with the key from then on.
+inline PitchMap with_zone_note(PitchMap m, int z, int note) {
+  if (z < 0 || z >= kMaxZones) {
+    return m;
+  }
+  auto& slot = m.zone_notes[static_cast<std::size_t>(z)];
+  if (note < 0 || note > 127 || note == zone_scale_pitch(m, z)) {
+    slot = kZoneNoteAuto;
+  } else {
+    slot = static_cast<std::int16_t>(std::clamp(note - sounding_root(m), kMinZoneNoteOffset,
+                                                kMaxZoneNoteOffset));
+  }
+  return m;
 }
 
 // Position source: the note of a hit at x.

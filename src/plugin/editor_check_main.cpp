@@ -1588,6 +1588,126 @@ void zone_width() {
   check(!right->isVisible() && !left->isVisible(), "Classic: no grips");
 }
 
+// A note zone's note set by hand: a double-click on a key of the keyboard, a note typed, Enter.
+void zone_notes() {
+  std::printf("-- a zone's note set by hand\n");
+  using bounce::plugin::zone_pitch;
+  using bounce::plugin::zone_note_set;
+  BounceAudioProcessor proc;
+  proc.setBallCount(6);
+  auto ed = open_editor(proc);
+  auto& view = ed->view();
+  juce::Image img(juce::Image::ARGB, BounceView::kBaseWidth, BounceView::kBaseHeight, true);
+  const auto paint = [&] {
+    view.refreshParts();
+    juce::Graphics g(img);
+    view.paintEntireComponent(g, false);
+  };
+  paint();
+  auto source = juce::Desktop::getInstance().getMainMouseSource();
+  auto event = [&](juce::Point<float> p, int clicks) {
+    return juce::MouseEvent(source, p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &view, &view,
+                            juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), clicks,
+                            false);
+  };
+  auto double_click = [&](juce::Point<float> p) {
+    view.mouseDown(event(p, 1));
+    view.mouseUp(event(p, 1));
+    view.mouseDown(event(p, 2));
+    view.mouseUp(event(p, 2));
+    view.mouseDoubleClick(event(p, 2));
+    view.refreshParts();
+  };
+  auto press = [&](int key) {
+    view.zoneNoteField()->keyPressed(juce::KeyPress(key));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
+    view.refreshParts();
+  };
+  // Zone 3's key right of the centre, found as the mouse finds it.
+  const int zone = 3;
+  const float y = static_cast<float>(view.noteNamesBand().getCentreY());
+  float lo = -1.0f, hi = -1.0f;
+  for (float x = static_cast<float>(view.getWidth()) - 1.0f; x >= 0.0f; x -= 0.5f) {
+    if (view.guideKeyAt(x, y) == zone) {
+      hi = hi < 0.0f ? x : hi;
+      lo = x;
+    } else if (hi >= 0.0f) {
+      break;
+    }
+  }
+  check(hi > lo, "the key of zone 3 is under the mouse");
+  const juce::Point<float> key(0.5f * (lo + hi), y);
+  const int balls = static_cast<int>(proc.getSetup().balls.size());
+  const int scale_note = zone_pitch(proc.pitchMap(), zone); // F3 in C major
+  double_click(key);
+  const bool opened = view.zoneNoteOpen();
+  const juce::String shown = opened ? view.zoneNoteField()->getText() : juce::String();
+  std::printf("editor_check: double-click on zone %d's key at (%.1f, %.1f): box %s, showing "
+              "\"%s\"\n", zone, key.x, key.y, opened ? "open" : "closed", shown.toRawUTF8());
+  check(opened && shown == juce::String(bounce::plugin::note_name(scale_note).c_str()),
+        "a double-click on a key opens its zone's note");
+  check(static_cast<int>(proc.getSetup().balls.size()) == balls,
+        "a double-click on a key adds no ball");
+
+  // D3, Enter: the zone plays it (both sides: one zone), the key says so.
+  view.zoneNoteField()->setText("D3", juce::sendNotification);
+  press(juce::KeyPress::returnKey);
+  paint();
+  const auto m = proc.pitchMap();
+  bool keys_ok = true;
+  int keys = 0;
+  for (const auto& k : view.noteGuideShown().keys) {
+    if (k.zone == zone) {
+      ++keys;
+      keys_ok = keys_ok && k.note == 50 && k.manual;
+    } else {
+      keys_ok = keys_ok && !k.manual;
+    }
+  }
+  std::printf("editor_check: typed D3: box %s, zone %d plays %d (set by hand: %s), %d keys "
+              "show it\n", view.zoneNoteOpen() ? "open" : "closed", zone, zone_pitch(m, zone),
+              zone_note_set(m, zone) ? "yes" : "no", keys);
+  check(!view.zoneNoteOpen() && zone_pitch(m, zone) == 50 && zone_note_set(m, zone) &&
+            keys == 2 && keys_ok,
+        "Enter sets the zone's note, on both sides of the centre");
+  check(zone_pitch(m, zone + 1) == zone_pitch(bounce::plugin::PitchMap{}, zone + 1),
+        "the other zones keep their notes");
+
+  // Not a note: still open, nothing changed; Escape leaves.
+  double_click(key);
+  view.zoneNoteField()->setText("H9", juce::sendNotification);
+  press(juce::KeyPress::returnKey);
+  const bool still = view.zoneNoteOpen();
+  press(juce::KeyPress::escapeKey);
+  check(still && !view.zoneNoteOpen() && zone_pitch(proc.pitchMap(), zone) == 50,
+        "a word that is not a note keeps the box open and changes nothing");
+
+  // Saved with the host's state.
+  juce::MemoryBlock state;
+  proc.getStateInformation(state);
+  BounceAudioProcessor other;
+  other.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+  check(zone_pitch(other.pitchMap(), zone) == 50 && zone_note_set(other.pitchMap(), zone),
+        "the zone's note is saved with the host's state");
+
+  // While playing too; emptied: the scale's note again.
+  proc.play();
+  run_messages(60);
+  double_click(key);
+  const bool open_playing = view.zoneNoteOpen();
+  view.zoneNoteField()->setText("", juce::sendNotification);
+  press(juce::KeyPress::returnKey);
+  paint();
+  bool none_manual = true;
+  for (const auto& k : view.noteGuideShown().keys) {
+    none_manual = none_manual && !k.manual;
+  }
+  check(open_playing && zone_pitch(proc.pitchMap(), zone) == scale_note &&
+            !zone_note_set(proc.pitchMap(), zone) && none_manual,
+        "while playing too; an empty box gives the zone back to the scale");
+  proc.pause();
+}
+
 // B7.4: adding and removing the line's points, through the real processor and editor.
 void line_points() {
   std::printf("-- the line's points (B7.4)\n");
@@ -4714,6 +4834,7 @@ int main() {
   custom_notes();
   note_guide();
   zone_width();
+  zone_notes();
   line_points();
   line_shapes();
   paper_room();

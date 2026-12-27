@@ -136,6 +136,12 @@ public:
   // next hits follow. With fit, W comes from the line (and follows it in setSetup); without,
   // W = max(w, kMinFieldHalfWidth). Tells the host its state changed. Message thread.
   void setZoneWidth(double w, bool fit);
+  // A note zone's note set by hand (double-click on its name under the paper): MIDI note
+  // `note` (0 … 127) for zone `zone`, or the scale's note again when `note` is negative.
+  // Like the Custom notes: setup state, no host parameter; the audio thread reads the zones'
+  // notes at each block, so the next hits follow. Tells the host its state changed. Message
+  // thread.
+  void setZoneNote(int zone, int note);
   double zoneWidth() const noexcept { return field_half_width_.load(std::memory_order_relaxed); }
   // B5.7: the editor's paper, orbit trace and size, saved with the setup (setSetup keeps
   // them as they are). Message thread.
@@ -243,6 +249,11 @@ private:
   static_assert(std::atomic<std::uint16_t>::is_always_lock_free);
   std::atomic<double> field_half_width_{kDefaultFieldHalfWidth}; // B7.11; the audio thread reads it
   static_assert(std::atomic<double>::is_always_lock_free);
+  // The zones set by hand (PitchMap::zone_notes); the audio thread reads them. One zone's
+  // change is one store: a block reads each zone as it was or as it is.
+  std::array<std::atomic<std::int16_t>, kMaxZones> zone_notes_{};
+  static_assert(std::atomic<std::int16_t>::is_always_lock_free);
+  void storeZoneNotes(const ZoneNotes& notes) noexcept;
   std::atomic<std::uint64_t> blk_count_{0}, blk_cpu_sum_{0}, blk_cpu_max_{0}, blk_wall_max_{0},
       blk_over_cpu_{0}, blk_over_wall_{0};
   std::atomic<int> blk_samples_{0};

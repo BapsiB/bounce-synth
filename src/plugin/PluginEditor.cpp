@@ -2337,6 +2337,195 @@ bool BounceView::closeValues(bool apply, bool left) {
   return true;
 }
 
+// ---- A zone's note set by hand -----------------------------------------------------------
+
+// A small box over a key of the keyboard: "note [ D3 ]". Enter applies, Escape leaves; a
+// click elsewhere applies (BounceView::closeZoneNote).
+class BounceView::ZoneNoteBox : public juce::Component, private juce::TextEditor::Listener {
+public:
+  static constexpr int kW = 112;
+  static constexpr int kH = 30;
+
+  explicit ZoneNoteBox(BounceView& view) : view_(view) {
+    setTitle("The zone's note");
+    setDescription("Type a note (D3, F#4, Bb2) or a MIDI number; Enter sets it, Escape leaves "
+                   "it. Empty: the scale's note again");
+    setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+    setWantsKeyboardFocus(false);
+    field_.setTitle("note");
+    field_.setDescription("a note name or MIDI number; empty for the scale's note");
+    field_.setFont(InkLookAndFeel::type(13.0f));
+    field_.setJustification(juce::Justification::centredLeft);
+    field_.setSelectAllWhenFocused(true);
+    field_.setIndents(4, 4);
+    field_.addListener(this);
+    addAndMakeVisible(field_);
+    setInterceptsMouseClicks(true, true);
+  }
+
+  // Shows zone `zone`'s note, over (centred on) `at_x`, its foot on `foot_y` (view px).
+  void show(int zone, const juce::String& note, float at_x, float foot_y) {
+    zone_ = zone;
+    shown_ = note;
+    field_.setText(note, juce::dontSendNotification);
+    const auto paper = view_.canvasBounds().reduced(4);
+    const auto box = juce::Rectangle<int>(kW, kH).withPosition(juce::roundToInt(at_x) - kW / 2,
+                                                               juce::roundToInt(foot_y) - kH - 4);
+    setBounds(box.constrainedWithin(paper));
+    open_ = true;
+    setVisible(true);
+    toFront(false);
+    if (isShowing()) {
+      field_.grabKeyboardFocus();
+    }
+    field_.selectAll();
+  }
+  void hide() {
+    open_ = false;
+    setVisible(false);
+  }
+  bool isOpen() const noexcept { return open_; }
+  int zone() const noexcept { return zone_; }
+  juce::TextEditor& field() { return field_; }
+  bool edited() const { return field_.getText().trim() != shown_; }
+
+  void paint(juce::Graphics& g) override {
+    const auto r = getLocalBounds().toFloat();
+    g.setColour(view_.look_.paperColour());
+    g.fillRect(r);
+    g.setColour(view_.look_.inkColour(0.45f));
+    g.drawRect(r, 1.0f);
+    g.setColour(view_.look_.inkColour(0.8f));
+    g.setFont(InkLookAndFeel::type(13.0f, juce::Font::italic));
+    g.drawText("note", label_, juce::Justification::centred, false);
+  }
+  void resized() override {
+    auto r = getLocalBounds().reduced(4, 4);
+    label_ = r.removeFromLeft(34).toFloat();
+    field_.setBounds(r);
+  }
+
+private:
+  void textEditorReturnKeyPressed(juce::TextEditor&) override { view_.closeZoneNote(true); }
+  void textEditorEscapeKeyPressed(juce::TextEditor&) override { view_.closeZoneNote(false); }
+  void textEditorFocusLost(juce::TextEditor&) override {
+    if (open_ && !isParentOf(juce::Component::getCurrentlyFocusedComponent())) {
+      view_.closeZoneNote(true, true);
+    }
+  }
+
+  BounceView& view_;
+  juce::TextEditor field_;
+  juce::String shown_;
+  juce::Rectangle<float> label_;
+  int zone_ = -1;
+  bool open_ = false;
+};
+
+int BounceView::guideKeyAt(float view_x, float view_y) {
+  if (sanitized(edit_setup_.pitch).source != PitchSource::Position) {
+    return -1;
+  }
+  ensureGuide();
+  if (guide_.look == guide::Look::Off) {
+    return -1;
+  }
+  const auto canvas = canvasBounds().toFloat();
+  const double x = static_cast<double>(view_x - canvas.getX());
+  const double y = static_cast<double>(view_y - canvas.getY());
+  if (y < guide_.band_top - 1.0 || y > guide_.band_top + guide_.band_h + 1.0) {
+    return -1;
+  }
+  for (const auto& k : guide_.keys) {
+    if (x >= k.x0 && x < k.x1) {
+      return k.zone;
+    }
+  }
+  return -1;
+}
+
+bool BounceView::openZoneNote(int zone, float view_x) {
+  if (zone_note_box_ == nullptr || sanitized(edit_setup_.pitch).source != PitchSource::Position) {
+    return false;
+  }
+  ensureGuide();
+  if (zone < 0 || zone >= guide_.zones) {
+    return false;
+  }
+  closeValues(true, true); // one box at a time
+  // Over the key of that zone nearest the click (else the right-hand one, or the centre's).
+  const auto canvas = canvasBounds().toFloat();
+  const guide::Key* best = nullptr;
+  double best_d = std::numeric_limits<double>::infinity();
+  for (const auto& k : guide_.keys) {
+    if (k.zone != zone) {
+      continue;
+    }
+    const double mid = static_cast<double>(canvas.getX()) + 0.5 * (k.x0 + k.x1);
+    const double d = std::isnan(view_x) ? (k.side >= 0 ? 0.0 : 1.0)
+                                        : std::abs(mid - static_cast<double>(view_x));
+    if (best == nullptr || d < best_d) {
+      best = &k;
+      best_d = d;
+    }
+  }
+  if (best == nullptr) {
+    return false;
+  }
+  const PitchMap m = sanitized(edit_setup_.pitch);
+  const float at_x = canvas.getX() + static_cast<float>(0.5 * (best->x0 + best->x1));
+  const float foot_y = canvas.getY() + static_cast<float>(guide_.band_top);
+  zone_note_box_->show(zone, juce::String(note_name(zone_pitch(m, zone)).c_str()), at_x, foot_y);
+  return true;
+}
+
+bool BounceView::zoneNoteOpen() const {
+  return zone_note_box_ != nullptr && zone_note_box_->isOpen();
+}
+
+juce::TextEditor* BounceView::zoneNoteField() const {
+  return zone_note_box_ != nullptr ? &zone_note_box_->field() : nullptr;
+}
+
+bool BounceView::closeZoneNote(bool apply, bool left) {
+  if (!zoneNoteOpen()) {
+    return false;
+  }
+  const int zone = zone_note_box_->zone();
+  auto close = [&] {
+    zone_note_box_->hide();
+    repaint(canvasBounds());
+  };
+  if (!apply || !zone_note_box_->edited()) {
+    close();
+    return true;
+  }
+  const auto text = zone_note_box_->field().getText().trim();
+  int note = -1; // empty: the scale's note again
+  if (text.isNotEmpty() && !parse_note(text.toStdString(), note)) {
+    say("\"" + text + "\" is not a note (D3, F#4, Bb2 or 0 to 127); nothing changed");
+    if (!left) {
+      if (zone_note_box_->isShowing()) {
+        zone_note_box_->field().grabKeyboardFocus();
+      }
+      zone_note_box_->field().selectAll();
+      return false; // still open: the hand corrects it
+    }
+    close();
+    return true;
+  }
+  close();
+  proc_.setZoneNote(zone, note);
+  syncFromParameters();
+  updateParts();
+  repaint(canvasBounds());
+  const PitchMap m = sanitized(edit_setup_.pitch);
+  const juce::String name(note_name(zone_pitch(m, zone)).c_str());
+  say(zone_note_set(m, zone) ? "this zone plays " + name + ", set by hand"
+                             : "this zone plays the scale's " + name + " again");
+  return true;
+}
+
 void BounceView::selectMiddle(int piece) {
   const int n = static_cast<int>(edit_setup_.curve.segments.size());
   const int m = piece < 0 || n == 0 ? -1 : std::min(piece, n - 1);
@@ -2807,6 +2996,8 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   ball_panel_->setVisible(false);
   point_values_ = &keep(std::make_unique<PointValues>(*this)); // B7.7: over the paper, hidden
   point_values_->setVisible(false);
+  zone_note_box_ = &keep(std::make_unique<ZoneNoteBox>(*this)); // over the keyboard, hidden
+  zone_note_box_->setVisible(false);
 
   // ---- Notes: length and velocity.
   length_words_ = &keep(WordChoice::onChoice(look_, ctx_, "Note length", length_mode,
@@ -4148,13 +4339,16 @@ void BounceView::paintGuideKeys(juce::Graphics& g) const {
     g.setColour(overlayInk(0.35f));
     g.drawRect(r.reduced(0.25f, 0.0f), 0.8f);
   }
+  // A note set by hand: in italics, underlined, and shown even where it does not fit.
+  const auto hand = InkLookAndFeel::type(10.0f, juce::Font::italic);
   for (const auto& k : guide_.keys) {
     const juce::String name(note_name(k.note).c_str());
     const float x0 = ox + static_cast<float>(k.x0);
     const float x1 = ox + static_cast<float>(k.x1);
-    const float tw = juce::GlyphArrangement::getStringWidth(font, name);
+    const auto& f = k.manual ? hand : font;
+    const float tw = juce::GlyphArrangement::getStringWidth(f, name);
     const bool fits = tw + 3.0f <= x1 - x0;
-    if (!k.root && !fits) {
+    if (!k.root && !k.manual && !fits) {
       continue;
     }
     const juce::Rectangle<float> box(0.5f * (x0 + x1) - 0.5f * tw - 2.0f, top + 3.0f, tw + 4.0f,
@@ -4169,9 +4363,16 @@ void BounceView::paintGuideKeys(juce::Graphics& g) const {
       g.fillRect(box);
     }
     g.setColour(k.black && fits ? paper_colour(ink_canvas_.paper()).withAlpha(0.95f)
-                                : overlayInk(k.root ? 0.9f : 0.5f));
+                                : overlayInk(k.root || k.manual ? 0.9f : 0.5f));
+    g.setFont(f);
     g.drawText(name, box.withY(top).withHeight(band), juce::Justification::centred, false);
+    if (k.manual) {
+      const float cx = 0.5f * (x0 + x1);
+      const float base = top + 0.5f * band + 0.5f * f.getAscent() + 1.5f;
+      g.fillRect(juce::Rectangle<float>(cx - 0.5f * tw, base, tw, 0.8f));
+    }
   }
+  g.setFont(font);
 }
 
 // The lines (they follow the line, so they are drawn at every paint, from what ensureGuide
@@ -4426,12 +4627,20 @@ void BounceView::mouseDown(const juce::MouseEvent& e) {
 }
 
 void BounceView::mouseDoubleClick(const juce::MouseEvent& e) {
+  const auto x = static_cast<float>(e.x);
+  const auto y = static_cast<float>(e.y);
+  auto h = hitTestHandle(x, y); // none while playing
+  // On a key of the keyboard (and no handle over it): its zone's note, by hand. Also while
+  // playing: the next hits play it.
+  if (!h.valid()) {
+    if (const int zone = guideKeyAt(x, y); zone >= 0) {
+      openZoneNote(zone, x);
+      return;
+    }
+  }
   if (proc_.isPlaying()) {
     return;
   }
-  const auto x = static_cast<float>(e.x);
-  const auto y = static_cast<float>(e.y);
-  auto h = hitTestHandle(x, y);
   if (h.ball >= 0) {
     // B7.9: Alt: its x and y, or its throw's vx and vy; else a single ball removed, a throw
     // stopped. A ball of the line: what to do instead.
@@ -4732,6 +4941,7 @@ void BounceView::timerCallback() {
     selected_middle_ = -1;
     selected_line_ = -1;
     point_values_->hide(); // B7.7: the box's handle may be gone
+    zone_note_box_->hide(); // its zone may be gone
     setup_pending_ = false; // B1.8: the restored setup wins over a drag not yet handed over
     peer_snap_active_ = false;
     proportions_ = {}; // B7.8

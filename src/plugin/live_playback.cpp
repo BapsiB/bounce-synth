@@ -532,6 +532,18 @@ std::string setup_to_json(const LiveSetup& setup) {
     if (m.field_fit) {
       out << ", \"field_fit\": true"; // B7.11; absent: false (setups saved before)
     }
+    // The zones set by hand, [zone, semitones above the sounding Root]; absent: none.
+    bool any = false;
+    for (int z = 0; z < kMaxZones; ++z) {
+      const auto off = m.zone_notes[static_cast<std::size_t>(z)];
+      if (off != kZoneNoteAuto) {
+        out << (any ? ", " : ", \"zone_notes\": [") << "[" << z << ", " << off << "]";
+        any = true;
+      }
+    }
+    if (any) {
+      out << "]";
+    }
     out << "},\n";
   }
   {
@@ -1086,6 +1098,28 @@ bool parse_setup_json(std::string_view text, LiveSetup& setup, SetupLoadReport& 
           m.field_fit = v->boolean;
         } else {
           note("pitch.field_fit unusable (true or false): false kept");
+        }
+      }
+      // The zones set by hand (absent in setups saved before: none).
+      if (const JsonValue* v = p->get("zone_notes")) {
+        bool ok = v->kind == JsonValue::Kind::Array;
+        ZoneNotes notes = kNoZoneNotes;
+        for (std::size_t i = 0; ok && i < v->items.size(); ++i) {
+          const JsonValue& pair = v->items[i];
+          double z = 0.0, off = 0.0;
+          ok = pair.kind == JsonValue::Kind::Array && pair.items.size() == 2 &&
+               finite_number(&pair.items[0], z) && z == std::floor(z) && z >= 0.0 &&
+               z < static_cast<double>(kMaxZones) && finite_number(&pair.items[1], off) &&
+               off == std::floor(off) && off >= static_cast<double>(kMinZoneNoteOffset) &&
+               off <= static_cast<double>(kMaxZoneNoteOffset);
+          if (ok) {
+            notes[static_cast<std::size_t>(z)] = static_cast<std::int16_t>(off);
+          }
+        }
+        if (ok) {
+          m.zone_notes = notes;
+        } else {
+          note("pitch.zone_notes unusable ([zone, semitones] pairs): none kept");
         }
       }
     }

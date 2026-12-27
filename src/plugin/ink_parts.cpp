@@ -945,7 +945,8 @@ bool KeysDrawing::customEditable() const {
 }
 
 int KeysDrawing::noteOfSemitone(int s) const {
-  return zone_pitch(ctx_.pitch, 0) + std::clamp(s, 0, 11); // the Root as it sounds, then up
+  // The Root as it sounds, then up (not zone 0's note: that one may be set by hand).
+  return fold_into_midi_range(sounding_root(ctx_.pitch)) + std::clamp(s, 0, 11);
 }
 
 juce::Rectangle<float> KeysDrawing::keyBounds(int note) const {

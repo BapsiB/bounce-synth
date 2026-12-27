@@ -43,6 +43,7 @@ struct Key {
   double x1 = 0.0;
   bool black = false;
   bool root = false; // an octave of the Root + Transpose
+  bool manual = false; // its note set by hand (PitchMap::zone_notes)
 };
 
 struct Line {

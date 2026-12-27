@@ -260,6 +260,7 @@ add_executable(bounce-plugin-tests
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_loop_snap.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_field_snap.cpp
   ${CMAKE_SOURCE_DIR}/tests/plugin/test_curve_roll.cpp
+  ${CMAKE_SOURCE_DIR}/tests/plugin/test_zone_notes.cpp
 )
 target_link_libraries(bounce-plugin-tests PRIVATE bounce-plugin-live bounce-plugin-ink bounce-scenario doctest::doctest)
 target_include_directories(bounce-plugin-tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/plugin)
