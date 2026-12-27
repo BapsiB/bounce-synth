@@ -35,7 +35,7 @@ constexpr int kPaperX = 12;
 constexpr int kPaperW = BounceView::kBaseWidth - 2 * kPaperX;
 constexpr int kRackH = 196;
 constexpr int kRackTop = BounceView::kBaseHeight - 8 - kRackH;
-constexpr int kTabW = 86;
+constexpr int kTabW = 34;
 constexpr int kTabH = 22;
 constexpr int kSlide = BounceView::kBaseHeight - kRackTop;
 constexpr int kPaperH = kRackTop - 6 - kHeaderHeight;
@@ -2975,14 +2975,6 @@ void BounceView::layoutZoneGrips() {
                      sanitized(edit_setup_.pitch).source == PitchSource::Position;
   const auto band = noteNamesBand();
   const auto paper = canvasBounds();
-  // Share the Rhythm heading when open. Fold into the corner above the keys
-  // as the rack slides offscreen, without reserving a strip of the canvas.
-  const int tabX = panel(3).getRight() - kTabW;
-  const int openY = kRackTop + kTitleInset - 4;
-  const int closedY = sanitized(edit_setup_.pitch).source == PitchSource::Position
-                          ? kBaseHeight - 6 - band.getHeight() - 4 - kTabH
-                          : kBaseHeight - kTabH;
-  controls_btn_.setBounds(tabX, openY + (closedY - openY) * rack_offset_ / kSlide, kTabW, kTabH);
   const double w = sanitized(edit_setup_.pitch).field_half_width;
   for (int i = 0; i < 2; ++i) {
     auto* grip = grips_[static_cast<std::size_t>(i)];
@@ -3023,14 +3015,10 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
     addAndMakeVisible(b);
     b->addListener(this);
   }
-  addAndMakeVisible(soft_btn_);
-  soft_btn_.setTitle("Soft ink");
-  soft_btn_.setClickingTogglesState(true);
-  soft_btn_.setTooltip("Use the Ducklings background instead of the moving grains");
-  soft_btn_.onClick = [this] { ink_canvas_.setSoftInk(soft_btn_.getToggleState()); };
   addAndMakeVisible(controls_btn_);
+  controls_btn_.setPaintingIsUnclipped(true);
   controls_btn_.setTitle("Hide controls");
-  controls_btn_.setTooltip("Hide or show the four control panels below the curve");
+  controls_btn_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
   controls_btn_.onClick = [this] { setControlsVisible(!rack_open_); };
   shapes_btn_.setTooltip("Starting shapes: replace the line with a bowl, a ramp, a hump, a box "
                          "or steps (while stopped)");
@@ -3226,7 +3214,8 @@ BounceView::BounceView(BounceAudioProcessor& p, InkLookAndFeel& look)
   {
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*>{
-             &controls_btn_, &shapes_btn_, &play_btn_, &reset_btn_, preset_bar_.get(), &soft_btn_, &trace_btn_, line_points_, ball_keys_, balls_num_, &reset_balls_btn_, time_words_, gravity_num_,
+             &shapes_btn_, &play_btn_, &reset_btn_, preset_bar_.get(), &trace_btn_,
+             line_points_, ball_keys_, &controls_btn_, balls_num_, &reset_balls_btn_, time_words_, gravity_num_,
              fall_words_, tempo_num_, source_words_, scale_words_, keys_, grips_[1],
              length_words_, length_num_, air_num_, vmin_num_, vmax_num_,
              vcurve_num_, grid_words_, &triplets_btn_, swing_num_, restart_words_}) {
@@ -3520,7 +3509,9 @@ void BounceView::paintHeader(juce::Graphics& g) const {
 void BounceView::paintRack(juce::Graphics& g) const {
   const auto rule = look_.inkColour(0.13f);
   g.setColour(rule);
-  g.fillRect(kPaperX, kRackTop, kPaperW, 1);
+  // Break the separator at the tab so it meets the panel without a seam.
+  g.fillRect(kPaperX, kRackTop, controls_btn_.getX() - kPaperX, 1);
+  g.fillRect(controls_btn_.getRight(), kRackTop, kPaperX + kPaperW - controls_btn_.getRight(), 1);
   for (int i = 1; i < 4; ++i) {
     g.fillRect(kPaperX + i * (kPaperW / 4), kRackTop, 1, kRackH);
   }
@@ -4599,21 +4590,35 @@ void BounceView::paintGuideLines(juce::Graphics& g, bool still, bool lit) const 
 }
 
 void BounceView::ControlsTab::paintButton(juce::Graphics& g, bool hover, bool down) {
-  const auto ink = hover || down || hasKeyboardFocus(true) ? look.accentColour() : look.inkColour();
-  const auto r = getLocalBounds().toFloat().reduced(0.5f);
-  if (getToggleState()) {
-    // Paper backing keeps the tab readable over the animated grains.
-    g.setColour(look.paperColour());
-    g.fillRoundedRectangle(r, 6);
-    g.setColour(ink.withAlpha(0.26f));
-    g.drawRoundedRectangle(r, 6, 1);
+  const bool active = hover || down || hasKeyboardFocus(true);
+  const auto ink = active ? look.accentColour() : look.inkColour();
+  // Only the shoulders are rounded. The base is open to the rack below.
+  const float w = static_cast<float>(getWidth());
+  const float h = static_cast<float>(getHeight());
+  juce::Path tab;
+  tab.startNewSubPath(0.5f, h);
+  tab.lineTo(0.5f, 6.5f);
+  tab.quadraticTo(0.5f, 0.5f, 6.5f, 0.5f);
+  tab.lineTo(w - 6.5f, 0.5f);
+  tab.quadraticTo(w - 0.5f, 0.5f, w - 0.5f, 6.5f);
+  tab.lineTo(w - 0.5f, h);
+  g.setColour(look.paperColour());
+  g.fillPath(tab);
+  if (active) {
+    g.setColour(ink.withAlpha(down ? 0.12f : 0.06f));
+    g.fillPath(tab);
   }
-  g.setColour(ink.withAlpha(hover || down ? 1.0f : 0.8f));
-  g.setFont(InkLookAndFeel::type(13.0f, juce::Font::plain));
-  g.drawText("Controls", 6, 0, 56, kTabH, juce::Justification::centred, false);
-  const float d = getToggleState() ? -2.0f : 2.0f;
-  g.drawLine(66, 11-d, 70, 11+d, 1.3f);
-  g.drawLine(70, 11+d, 74, 11-d, 1.3f);
+  g.setColour(ink.withAlpha(active ? 0.6f : 0.25f));
+  g.strokePath(tab, juce::PathStrokeType(1.0f));
+  const float x = w * 0.5f, y = h * 0.5f + 0.5f;
+  const float d = getToggleState() ? -2.5f : 2.5f;
+  juce::Path chevron;
+  chevron.startNewSubPath(x - 5, y - d);
+  chevron.lineTo(x, y + d);
+  chevron.lineTo(x + 5, y - d);
+  g.setColour(ink.withAlpha(active ? 1.0f : 0.82f));
+  g.strokePath(chevron, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
 }
 
 void BounceView::setControlsVisible(bool visible) {
@@ -4658,13 +4663,15 @@ void BounceView::showRackParts(bool visible) {
 }
 
 void BounceView::resized() {
-  soft_btn_.setBounds(1030, 11, 84, 30);
+  // Keep the tab on the same edge throughout the slide, clear of the resize corner.
+  controls_btn_.setBounds(kBaseWidth - 20 - kTabW, kRackTop + rack_offset_ - kTabH,
+                          kTabW, kTabH);
   // The header: play / pause and reset in the middle; the trace switch at the right.
   play_btn_.setBounds(kBaseWidth / 2 - 39, 7, 38, 38);
   reset_btn_.setBounds(kBaseWidth / 2 + 11, 10, 32, 32);
   trace_btn_.setBounds(kBaseWidth - 22 - 84, 11, 84, 30);
   shapes_btn_.setBounds(kBaseWidth / 2 - 39 - 30 - 96, 11, 96, 30); // B7.5: left of play
-  preset_bar_->setBounds(kBaseWidth / 2 + 70, 8, 348, 34); // B6.1: right of reset
+  preset_bar_->setBounds(kBaseWidth / 2 + 70, 8, 400, 34); // B6.1: right of reset
 
   ink_canvas_.setBounds(canvasBounds());
   layoutZoneGrips(); // B7.11

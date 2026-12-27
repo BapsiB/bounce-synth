@@ -64,7 +64,7 @@ double InkCanvas::densityFor(double scale) {
 void InkCanvas::rebuild(double density) {
   buffer_.resize(getWidth(), getHeight(), density);
   scene_.forget();
-  scene_.setBakedBank(soft_);
+  scene_.setBakedBank(true);
   stamped_y_.clear();
   trace_.forget();
   image_ = buffer_.device_width() > 0 && buffer_.device_height() > 0
@@ -98,7 +98,7 @@ InkCanvas::FrameStats InkCanvas::frame(const ink::View& world,
   view.width = getWidth();
   view.height = getHeight();
   scene_.update(buffer_, view, line, balls, count, now, calm, strikes, n_strikes);
-  if (soft_ && scene_.changedLine()) {
+  if (scene_.changedLine()) {
     const auto previousEdge = edge_.getBounds();
     edge_.clear();
     bool pen = false;
@@ -292,7 +292,7 @@ void InkCanvas::drawImpacts(juce::Graphics& g) const {
     const float t = static_cast<float>(hit.age / 0.7), fade = 1 - t;
     const float x = static_cast<float>(hit.x), y = static_cast<float>(hit.y);
     const float radius = scale * (6 + 50 * std::sqrt(t));
-    g.setColour(amber.withAlpha(0.75f * fade * fade));
+    g.setColour(amber.withAlpha(0.45f * fade * fade));
     g.drawEllipse(x-radius, y-radius, 2*radius, 2*radius, scale*(2.6f*fade + 0.3f));
   }
 }
@@ -306,11 +306,9 @@ void InkCanvas::paint(juce::Graphics& g) {
     // One image pixel on one device pixel (the image is at the display's density).
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
     g.drawImage(image_, getLocalBounds().toFloat());
-    if (soft_) {
-      const auto& c = ink::paper_style(paper_).ink;
-      g.setColour(juce::Colour(c.r, c.g, c.b));
-      g.strokePath(edge_, juce::PathStrokeType(2.6f, juce::PathStrokeType::curved));
-    }
+    const auto& c = ink::paper_style(paper_).ink;
+    g.setColour(juce::Colour(c.r, c.g, c.b));
+    g.strokePath(edge_, juce::PathStrokeType(2.6f, juce::PathStrokeType::curved));
     drawImpacts(g);
   }
   paint_ms_ = ms_since(t0);

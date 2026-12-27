@@ -583,7 +583,6 @@ private:
   // The header: play / pause, reset; the trace switch (B5.5, saved with the setup's view).
   GlyphButton play_btn_;
   GlyphButton reset_btn_;
-  InkToggle soft_btn_{"Soft ink"};
   struct ControlsTab : juce::Button {
     explicit ControlsTab(InkLookAndFeel& style) : juce::Button("Controls"), look(style) {}
     InkLookAndFeel& look;

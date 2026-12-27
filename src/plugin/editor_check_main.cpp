@@ -10,8 +10,8 @@
 //      Follow host is retained for DAW automation and saved state.
 //   3. The view: white paper only; the trace switch and the size go into the host's state and
 //      come back from it, also into an editor that is open when the host restores.
-//   4. Reduced motion: an edit of the line is raked over many frames (eased), or with reduced
-//      motion jumps into place within the per-frame cap's few frames.
+//   4. The soft bank follows the handle on each frame in both motion modes.
+//      The chevron stays attached to the rack and reaches the bottom when folded.
 //   5. B5.9: the parts get the real hits: after 3 s of processBlock, the view's hit feed holds
 //      hits whose notes are the zones' and whose velocities lie between Vel min and max.
 //   6. B1.8 (D49): a drag hands its setup to the processor at most once a frame (the vertical
@@ -520,7 +520,7 @@ void view_state() {
         "an open editor follows a restored state (size, trace)");
 }
 
-int frames_to_settle(bool calm) {
+void soft_bank_drag(bool calm) {
   BounceAudioProcessor proc;
   auto ed = open_editor(proc);
   auto& view = ed->view();
@@ -542,32 +542,50 @@ int frames_to_settle(bool calm) {
   };
   const juce::Point<float> down(hx, hy);
   view.mouseDown(event(down, down));
-  view.mouseDrag(event(down + juce::Point<float>(0.0f, -60.0f), down));
-  view.mouseUp(event(down, down));
-  for (int f = 1; f <= 600; ++f) {
-    t += 1.0 / 60.0;
-    if (ed->inkFrame(t).raking == 0) {
-      return f;
+  const auto& canvas = ed->inkCanvas();
+  const auto& ink = canvas.buffer();
+  const int x = static_cast<int>(std::lround((hx - canvas.getX()) * ink.density()));
+  const auto has_grains = [&](float y) {
+    const int top = static_cast<int>(std::lround((y - canvas.getY()) * ink.density()));
+    int count = 0;
+    for (int col = x - 12; col <= x + 12; ++col) {
+      for (int row = top + 5; row < top + 30; ++row) {
+        if (row >= 0 && row < ink.device_height() && col >= 0 && col < ink.device_width() &&
+            ink.count(col, row) > 0) ++count;
+      }
     }
+    return count > 40;
+  };
+  bool follows = has_grains(hy);
+  for (int step = 1; step <= 12; ++step) {
+    const float dy = -5.0f * static_cast<float>(step);
+    view.mouseDrag(event(down + juce::Point<float>(0, dy), down));
+    ed->inkFrame(t += 1.0 / 60.0);
+    follows = follows && has_grains(hy + dy);
   }
-  return -1;
+  view.mouseUp(event(down + juce::Point<float>(0, -60), down));
+  check(follows, calm ? "soft ink tracks every edit with reduced motion"
+                      : "soft ink tracks every edit during a drag");
 }
 
-void reduced_motion() {
-  std::printf("-- reduced motion\n");
+void controls_tab() {
   BounceAudioProcessor proc;
   auto ed = open_editor(proc);
-  std::printf("editor_check: the system asks for reduced motion: %s\n",
-              ed->view().reducedMotion() ? "yes" : "no");
-  const int raked = frames_to_settle(false);
-  const int calm = frames_to_settle(true);
-  std::printf("editor_check: a 60 px edit of the line settles after %d frames (%d with reduced "
-              "motion)\n",
-              raked, calm);
-  check(raked > 10, "the bank is raked into its new shape over many frames");
-  // Reduced motion: no easing; each grain jumps to its place, at most kRakeMovesPerFrame
-  // (5000) a frame, so the 23 693 grains of the bank land within 5 frames.
-  check(calm >= 1 && calm <= 5 && calm * 5 < raked, "with reduced motion it lands at once (no easing)");
+  auto& view = ed->view();
+  view.setReducedMotion(true);
+  auto* tab = find_titled<juce::Button>(view, "Hide controls");
+  check(tab != nullptr && !find_titled<juce::Button>(view, "Soft ink"),
+        "one named panel tab and no ink switch");
+  if (tab == nullptr) return;
+  const auto open = tab->getBounds();
+  check(open.getX() > view.getWidth() * 9 / 10 && open.getBottom() == ed->inkCanvas().getBottom() + 6,
+        "tab sits on the right end of the rack");
+  view.setControlsVisible(false);
+  check(tab->getX() == open.getX() && tab->getBottom() == view.getHeight() &&
+            tab->getTitle() == "Show controls" && view.getComponentAt(tab->getBounds().getCentre()) == tab,
+        "the same tab remains clickable on the bottom edge");
+  view.setControlsVisible(true);
+  check(tab->getBounds() == open, "tab returns to the rack");
 }
 
 // Mouse events on the view, as JUCE would send them.
@@ -4981,7 +4999,9 @@ int main() {
   sizes();
   controls();
   view_state();
-  reduced_motion();
+  soft_bank_drag(false);
+  soft_bank_drag(true);
+  controls_tab();
   part_hits();
   drag_handover();
   paint_caches();
